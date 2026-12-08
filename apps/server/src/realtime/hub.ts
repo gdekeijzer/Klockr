@@ -11,7 +11,7 @@ import {
   type ApplicationEvent,
   type DevicePresence,
   type EventPublisher,
-  type PlatformDeps,
+  type AccountDeps,
 } from '@klockr/application';
 import {
   realtimeEvents,
@@ -51,12 +51,12 @@ type Io = Server<ClientToServerEvents, ServerToClientEvents>;
  */
 export class RealtimeHub implements EventPublisher, DevicePresence {
   #io: Io | null = null;
-  #deps: PlatformDeps | null = null;
+  #deps: AccountDeps | null = null;
   readonly #connected = new Map<string, number>();
 
   constructor(private readonly clock: Clock) {}
 
-  attach(io: Io, deps: PlatformDeps): void {
+  attach(io: Io, deps: AccountDeps): void {
     this.#io = io;
     this.#deps = deps;
   }

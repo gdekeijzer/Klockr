@@ -1,4 +1,10 @@
-import { createDatabase, PgIdempotencyStore, PgShowStore, runMigrations } from '@klockr/db';
+import {
+  createDatabase,
+  PgAccountStore,
+  PgIdempotencyStore,
+  PgShowStore,
+  runMigrations,
+} from '@klockr/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cookieFrom, nextEvent, startTestServer } from './testing/harness';
 
@@ -7,6 +13,7 @@ const handle = createDatabase(url);
 const persistence = () => ({
   store: new PgShowStore(handle.db),
   idempotency: new PgIdempotencyStore(handle.db),
+  accounts: new PgAccountStore(handle.db),
 });
 
 beforeAll(async () => {

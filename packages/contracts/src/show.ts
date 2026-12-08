@@ -43,9 +43,11 @@ export const showStateSnapshotSchema = z.object({
   show: z.object({
     id: idSchema,
     title: z.string(),
-    ownership: z.enum(['anonymous']),
+    /** M6: `account` once claimed; then `expiresAt` is null. */
+    ownership: z.enum(['anonymous', 'account']),
     createdAt: epochMsSchema,
-    expiresAt: epochMsSchema,
+    expiresAt: epochMsSchema.nullable(),
+    claimedAt: epochMsSchema.nullable(),
     revision: revisionSchema,
     primaryQueueId: idSchema,
     /** M5: optional Event / Room context (breadcrumb); null for a standalone Show. */

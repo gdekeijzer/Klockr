@@ -137,3 +137,13 @@ Anonymous cleanup verifies expiry, active-use protection and grace/safety policy
 - Share links: labelled, listable, revocable; revocation is immediate for HTTP and realtime.
 - Event/Room Boards use the same server-side scoped projection as Show Boards (audience filtering, no hidden items, no management metadata).
 - All new management actions are capability-checked and audited (Event, Room, Show move/duplicate, Device pair/assign/revoke, share create/revoke).
+
+## Implemented in M6 — slice 6a
+
+- Magic links: 15 min, single use, hashed at rest, consumed only by an explicit POST (link scanners do not burn them), token in the URL fragment (never sent to the server by the browser or in a Referer; the verify page uses `no-referrer` and removes it from the address bar).
+- Link base comes from `KLOCKR_PUBLIC_URL`, never from the request Host (no Host-header poisoning).
+- No account enumeration: the request endpoint always answers 202; per-address limit (5/hour) plus per-client rate limits on request and verify.
+- `returnTo` is restricted to relative paths (no `//`, backslashes or control characters).
+- Session cookie HttpOnly, SameSite=Strict, Secure in production; sessions hashed and revocable (logout).
+- Claim requires both a session and the anonymous owner capability; a Show/Event owned by another account cannot be claimed (409).
+- SMTP requires TLS (STARTTLS) unless implicit TLS is configured; credentials only in the runtime environment.

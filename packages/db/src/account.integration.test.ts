@@ -1,0 +1,332 @@
+import {
+  authenticateSession,
+  authenticateToken,
+  claimEvent,
+  claimShow,
+  createEvent,
+  createQuickTimer,
+  createShowInEvent,
+  getAccountOverview,
+  getShowStateWithContext,
+  GrantAuthorizer,
+  requestMagicLink,
+  verifyMagicLink,
+  type AccountDeps,
+} from '@klockr/application';
+import { FakeTokenService, RecordingEventPublisher } from '@klockr/application/testing';
+import { EventId, ManualClock, MINUTE_MS, ShowId } from '@klockr/domain';
+import { randomUUID } from 'node:crypto';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PgAccountStore } from './account-store';
+import { createDatabase, type DatabaseHandle } from './client';
+import { migrationsFolder, runMigrations } from './migrate';
+import { PgIdempotencyStore, PgShowStore } from './repositories';
+
+/** Narrow a value the test just established (instead of a non-null assertion). */
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error('expected a value');
+  return value;
+}
+
+const url = process.env.DATABASE_URL ?? 'postgres://klockr:klockr@localhost:54329/klockr_dev';
+const handle = createDatabase(url);
+const tokens = new FakeTokenService(randomUUID().slice(0, 8));
+
+beforeAll(async () => {
+  await runMigrations(handle);
+});
+afterAll(async () => {
+  await handle.close();
+});
+
+/** Fresh adapters per call = a server restart (nothing kept in memory). */
+function services(clock: ManualClock, db: DatabaseHandle = handle): AccountDeps {
+  const store = new PgShowStore(db.db);
+  const accounts = new PgAccountStore(db.db);
+  return {
+    clock,
+    shows: store,
+    state: store,
+    timers: store,
+    grants: store,
+    audit: store,
+    locator: store,
+    tokens,
+    ids: { uuid: () => randomUUID() },
+    idempotency: new PgIdempotencyStore(db.db),
+    events: new RecordingEventPublisher(),
+    authorizer: new GrantAuthorizer({ grants: store, locator: store, clock }),
+    eventStore: store,
+    deviceStore: store,
+    presence: { isConnected: () => false },
+    accounts,
+    claims: accounts,
+    publicUrl: 'http://localhost:3000',
+  };
+}
+
+/** Read the newest magic link token for an address from the outbox (as the worker would send). */
+async function linkTokenFor(email: string): Promise<string> {
+  const { rows } = await handle.pool.query<{ body: string }>(
+    'select body from email_outbox where recipient = $1 order by created_at desc limit 1',
+    [email],
+  );
+  const match = /#token=(\S+)/.exec(rows[0]?.body ?? '');
+  if (!match?.[1]) throw new Error('no magic link');
+  return match[1];
+}
+
+const uniqueEmail = () => `user-${randomUUID().slice(0, 8)}@example.com`;
+
+describe('M6 accounts on PostgreSQL', () => {
+  const clock = new ManualClock(Date.UTC(2026, 11, 8, 9, 0));
+
+  async function login(email: string) {
+    clock.advance(1_000); // newest-first lookup of the outbox needs distinct timestamps
+    expect((await requestMagicLink({ email }, services(clock))).ok).toBe(true);
+    const verified = await verifyMagicLink(
+      await linkTokenFor(email.toLowerCase()),
+      services(clock),
+    );
+    if (!verified.ok) throw new Error(verified.error.message);
+    return verified.value;
+  }
+
+  it('stores only hashes; login creates the Account once and survives a restart', async () => {
+    const email = uniqueEmail();
+    const first = await login(email);
+    const second = await login(email.toUpperCase());
+    expect(second.account.id).toBe(first.account.id);
+    const { rows } = await handle.pool.query<{ token_hash: string }>(
+      'select token_hash from account_sessions where account_id = $1',
+      [first.account.id],
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows.every((r) => !r.token_hash.includes(first.sessionToken))).toBe(true);
+    const authenticated = await authenticateSession(first.sessionToken, services(clock));
+    expect(authenticated?.account.email).toBe(email);
+  });
+
+  it('a magic link can be consumed by only one of two concurrent requests', async () => {
+    const email = uniqueEmail();
+    await requestMagicLink({ email }, services(clock));
+    const token = await linkTokenFor(email);
+    const results = await Promise.all([
+      verifyMagicLink(token, services(clock)),
+      verifyMagicLink(token, services(clock)),
+    ]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    const { rows } = await handle.pool.query<{ n: number }>(
+      'select count(*)::int as n from accounts where email = $1',
+      [email],
+    );
+    expect(rows[0]?.n).toBe(1);
+  });
+
+  it('claims a Show and an Event (with its Shows) atomically; the Account manages them', async () => {
+    const deps = services(clock);
+    const { account } = await login(uniqueEmail());
+    const user = { actor: { kind: 'user' as const, id: account.id } };
+
+    const quick = await createQuickTimer({ durationMs: 5 * MINUTE_MS }, deps);
+    if (!quick.ok) throw new Error('setup');
+    const owner = await authenticateToken(quick.value.ownerToken, 'owner', deps);
+    const showId = ShowId(quick.value.showId);
+    expect(await claimShow(showId, { actor: must(owner).actor }, account.id, deps)).toMatchObject({
+      ok: true,
+      value: { claimed: true },
+    });
+    expect(await new PgShowStore(handle.db).getShow(showId)).toMatchObject({
+      ownership: 'account',
+      expiresAt: null,
+    });
+    expect((await getShowStateWithContext(showId, user, services(clock))).ok).toBe(true);
+
+    const event = await createEvent({ name: 'Congress', timeZone: 'Europe/Amsterdam' }, deps);
+    if (!event.ok) throw new Error('setup');
+    const eventOwner = await authenticateToken(event.value.ownerToken, 'event', deps);
+    const inside = await createShowInEvent(
+      event.value.eventId,
+      { title: 'Main stage' },
+      { actor: must(eventOwner).actor },
+      deps,
+    );
+    if (!inside.ok) throw new Error('setup');
+    const claimed = await claimEvent(
+      EventId(event.value.eventId),
+      { actor: must(eventOwner).actor },
+      account.id,
+      services(clock),
+    );
+    expect(claimed).toEqual({ ok: true, value: { claimed: true, showIds: [inside.value.showId] } });
+    const loaded = await new PgShowStore(handle.db).loadEvent(EventId(event.value.eventId));
+    expect(loaded?.event).toMatchObject({ ownership: 'account', claimedAt: clock.now() });
+
+    const overview = await getAccountOverview(account.id, services(clock));
+    expect(
+      overview.ok && overview.value.scopes.map((s) => [s.kind, s.title, s.grant.role]).sort(),
+    ).toEqual([
+      ['event', 'Congress', 'owner'],
+      ['show', 'Main stage', 'owner'],
+      ['show', 'Quick Timer', 'owner'],
+    ]);
+    const { rows } = await handle.pool.query<{ action: string }>(
+      `select action from audit_events where actor_kind = 'user' and actor_id = $1 order by seq`,
+      [account.id],
+    );
+    expect(rows.map((r) => r.action)).toEqual(['show.claim', 'event.claim', 'show.claim']);
+
+    // A second claim by another Account is rejected by the database compare-and-set as well.
+    const other = await login(uniqueEmail());
+    expect(
+      await new PgAccountStore(handle.db).claimShow(
+        showId,
+        clock.now(),
+        {
+          id: randomUUID() as never,
+          kind: 'member',
+          showId,
+          eventId: null,
+          boardId: null,
+          label: null,
+          accountId: other.account.id,
+          role: 'owner',
+          createdAt: clock.now(),
+          expiresAt: null,
+          revokedAt: null,
+        },
+        [],
+      ),
+    ).toMatchObject({ ok: false, error: { code: 'invalid_transition' } });
+  });
+
+  it('the outbox hands each e-mail to one worker and erases the body once sent', async () => {
+    const email = uniqueEmail();
+    await requestMagicLink({ email }, services(clock));
+    const store = new PgAccountStore(handle.db);
+    const later = clock.now() + MINUTE_MS;
+    const [a, b] = await Promise.all([
+      store.takePending(500, later),
+      store.takePending(500, later),
+    ]);
+    const mine = [...a, ...b].filter((m) => m.to === email);
+    expect(mine).toHaveLength(1);
+    expect(mine[0]?.text).toContain('#token=');
+    // Leased: not handed out again right away.
+    expect((await store.takePending(500, later)).some((m) => m.to === email)).toBe(false);
+    await store.markSent(must(mine[0]).id, later);
+    const { rows } = await handle.pool.query<{ body: string | null; sent_at: Date | null }>(
+      'select body, sent_at from email_outbox where id = $1',
+      [must(mine[0]).id],
+    );
+    expect(rows[0]).toMatchObject({ body: null });
+    expect(rows[0]?.sent_at).not.toBeNull();
+  });
+});
+
+describe('M5 -> M6 migration on a database with M5 data', () => {
+  const dbName = `klockr_m6mig_${randomUUID().slice(0, 8)}`;
+  const admin = new pg.Pool({ connectionString: url, max: 1 });
+  const target = url.replace(/\/[^/?]+(\?|$)/, `/${dbName}$1`);
+  let m5: DatabaseHandle;
+  let folder: string;
+
+  beforeAll(async () => {
+    await admin.query(`create database ${dbName}`);
+    m5 = createDatabase(target);
+    // Migrations 0000-0007 only (= the schema ACC runs with M5).
+    folder = mkdtempSync(join(tmpdir(), 'klockr-m5-'));
+    cpSync(migrationsFolder, folder, { recursive: true });
+    const journalPath = join(folder, 'meta', '_journal.json');
+    const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as { entries: { idx: number }[] };
+    writeFileSync(
+      journalPath,
+      JSON.stringify({ ...journal, entries: journal.entries.filter((e) => e.idx <= 7) }),
+    );
+    await runMigrations(m5, folder);
+  });
+  afterAll(async () => {
+    await m5.close();
+    for (let i = 0; i < 50; i++) {
+      const { rows } = await admin.query<{ n: number }>(
+        'select count(*)::int as n from pg_stat_activity where datname = $1',
+        [dbName],
+      );
+      if (rows[0]?.n === 0) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    await admin.query(`drop database if exists ${dbName}`);
+    await admin.end();
+    rmSync(folder, { recursive: true, force: true });
+  });
+
+  it('keeps M5 Shows/Events anonymous with their credentials; they can then be claimed', async () => {
+    const show = randomUUID();
+    const queue = randomUUID();
+    const event = randomUUID();
+    const ownerToken = tokens.issue('owner');
+    const eventToken = tokens.issue('event');
+    const now = new Date('2026-12-01T10:00:00Z');
+    const q = (sql: string, params: unknown[]) => m5.pool.query(sql, params);
+    await q(
+      `insert into events (id, name, time_zone, status, created_at, updated_at) values ($1, 'ACC Event', 'Europe/Amsterdam', 'draft', $2, $2)`,
+      [event, now],
+    );
+    await q(
+      `insert into shows (id, title, ownership, primary_queue_id, created_at, last_active_at, expires_at, time_zone, revision, event_id)
+       values ($1, 'ACC Show', 'anonymous', $2, $3, $3, $3::timestamptz + interval '7 days', 'Europe/Amsterdam', 4, $4)`,
+      [show, queue, now, event],
+    );
+    await q(
+      `insert into queues (id, show_id, name, discipline, position, current_item_id, revision) values ($1, $2, 'Program', 'Program', 0, null, 0)`,
+      [queue, show],
+    );
+    await q(
+      `insert into access_grants (id, kind, show_id, event_id, token_hash, created_at) values
+       ($1, 'anonymous_owner', $2, null, $3, $4), ($5, 'anonymous_event_owner', null, $6, $7, $4)`,
+      [randomUUID(), show, ownerToken.hash, now, randomUUID(), event, eventToken.hash],
+    );
+
+    // Upgrade to M6 (what the ACC `migrate` job does).
+    await runMigrations(m5);
+
+    const clock = new ManualClock(now.getTime() + MINUTE_MS);
+    const deps = services(clock, m5);
+    const store = new PgShowStore(m5.db);
+    expect(await store.getShow(ShowId(show))).toMatchObject({
+      ownership: 'anonymous',
+      claimedAt: null,
+      expiresAt: now.getTime() + 7 * 24 * 60 * MINUTE_MS,
+    });
+    expect((await store.loadEvent(EventId(event)))?.event).toMatchObject({
+      ownership: 'anonymous',
+      claimedAt: null,
+    });
+    const owner = await authenticateToken(ownerToken.token, 'owner', deps);
+    const eventOwner = await authenticateToken(eventToken.token, 'event', deps);
+    expect(owner?.grant).toMatchObject({ accountId: null, role: null });
+    expect(eventOwner).not.toBeNull();
+
+    const email = uniqueEmail();
+    expect((await requestMagicLink({ email }, deps)).ok).toBe(true);
+    const { rows } = await m5.pool.query<{ body: string }>(
+      'select body from email_outbox where recipient = $1',
+      [email],
+    );
+    const token = /#token=(\S+)/.exec(rows[0]?.body ?? '')?.[1] ?? '';
+    const verified = await verifyMagicLink(token, deps);
+    if (!verified.ok) throw new Error('login');
+    const claimed = await claimEvent(
+      EventId(event),
+      { actor: must(eventOwner).actor },
+      verified.value.account.id,
+      deps,
+    );
+    expect(claimed).toEqual({ ok: true, value: { claimed: true, showIds: [show] } });
+    expect(await store.getShow(ShowId(show))).toMatchObject({ ownership: 'account' });
+  });
+});

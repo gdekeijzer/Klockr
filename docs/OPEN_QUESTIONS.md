@@ -32,10 +32,10 @@ These questions are deliberately deferred. Claude must not silently invent produ
 
 Product behavior is accepted: magic-link primary, social later, temporary role links supported. Remaining implementation choices:
 
-12. Concrete auth library/provider.
-13. Transactional email provider.
+12. ~~Concrete auth library/provider~~ — **Resolved (2026-12-08):** own implementation (opaque prefixed tokens, SHA-256 hashes in PostgreSQL, behind ports). ADR-0012.
+13. ~~Transactional email provider~~ — **Resolved (2026-12-08):** own SMTP server, delivered by the worker from an outbox; `MAIL_TRANSPORT=log` for local development. ADR-0012.
 14. Whether passkeys/MFA enter MVP hardening or post-MVP.
-15. Whether a formal account/team/workspace hierarchy is needed in MVP beyond scoped ownership/membership.
+15. ~~Account/team/workspace hierarchy~~ — **Resolved (2026-12-08):** none in V1; Accounts own Shows/Events directly, collaboration per Show/Event.
 
 ## Boards/assets
 
@@ -50,7 +50,7 @@ Product behavior is accepted: magic-link primary, social later, temporary role l
 
 ## API
 
-21. Final API scope presets and credential UX.
+21. ~~API scope presets~~ — **Resolved (2026-12-08):** closed scope list `show.read`, `timer.control`, `item.control`, `message.send`, per Show or Event; only an Account with `api.manage` (Owner) on a claimed scope creates credentials. ADR-0012.
 22. Public API rate limits.
 23. Import/export (CSV/JSON) roadmap position; not currently committed to V1.
 
@@ -81,11 +81,11 @@ Remaining:
 36. ~~Group collapse state~~ — **Resolved:** collapsed/expanded is local UI state per browser; it is not part of authoritative Show State and is not persisted.
 37. ~~"On previous END" in M2~~ — **Resolved:** `startMode = on_previous_end` belongs in M2 because END + NEXT may only start the next timer automatically when explicitly configured. It stays a plain Queue Item property; no extra object, type or hierarchy.
 
-## Raised during M3 (Scheduling + Master) — #41-42 resolved in the M3 review; #38-40 open
+## Raised during M3 (Scheduling + Master) — #41-42 resolved in the M3 review; #39-40 resolved for M6; #38 open
 
 38. **Midnight.** Planned times are entered as HH:MM on one Show date in the Show timezone. Rundowns crossing midnight need a per-item date (not in the UI yet; the model stores absolute UTC instants, so this is a UI extension only).
-39. **Request Unlock delivery.** Requests are persisted, shown on the lock and audited, but there is no notification channel (and with only the anonymous owner the requester and the lock owner are the same person). Decide the delivery/UX once role links/accounts exist.
-40. **Who has `lock.override` without `lock.manage`?** The anonymous owner holds all lock capabilities. Override is fully permission-gated and audited (tested with a restricted actor), but a role that may override yet not unlock arrives only with role links/accounts.
+39. ~~Request Unlock delivery~~ — **Resolved (2026-12-08):** in-app (realtime + badge) to everyone holding `lock.manage` on the target; no e-mail in V1. Original question: Requests are persisted, shown on the lock and audited, but there is no notification channel (and with only the anonymous owner the requester and the lock owner are the same person). Decide the delivery/UX once role links/accounts exist.
+40. ~~Who has `lock.override`~~ — **Resolved (2026-12-08):** Owner and Master hold `lock.override` (and `lock.manage`); Operator only `lock.request`; Viewer none. Original question: The anonymous owner holds all lock capabilities. Override is fully permission-gated and audited (tested with a restricted actor), but a role that may override yet not unlock arrives only with role links/accounts.
 41. ~~Strict when running ahead~~ — **Resolved (2026-11-10, M3 review):** in STRICT a Queue Item with an explicit Planned start is never projected earlier than that Planned start; when the production runs ahead this creates buffer/waiting time before it. Planned never changes. SLIDING may move future Projected starts earlier.
 42. ~~Planned duration of timed items~~ — **Resolved (2026-11-10, M3 review):** for a Queue Item with a timer the configured timer duration is also its Planned duration. Live adjustments (+10, +30, -10, …) never change Planned duration; they only affect live/projected timing. A deliberate configuration edit of the timer duration is a planning edit and changes Planned duration (audited). Only items without a timer store a separate `plannedDurationMs`; timed items never have two competing duration values.
 
@@ -96,9 +96,13 @@ Remaining:
 45. ~~Default sources of the Production preset~~ — **Resolved (M4 review):** Board source modes are `primary` (follows the Primary Queue), `all` (dynamic: every Queue, Queues added later appear automatically) and `selected` (an explicit selection; only that selection is followed). FOH / Production defaults to `all`; Speaker Confidence stays `primary`. Existing Boards keep their behaviour (migration `0006_board_source_mode`).
 46. ~~Several Messages at once~~ — **Resolved (M4 review):** several Messages may be active at once (all are stored and manageable). A Board renders at most one dominant Message: filter by Board/audience → only active (not cleared, not expired) → highest priority → at equal priority the most recently created. When it is cleared or expires the next valid Message appears automatically, otherwise the normal layout returns.
 
-## Raised during M5 (Events, Rooms & Devices) — open
+## Raised during M5 (Events, Rooms & Devices) — #47 resolved for M6; #48-50 open
 
-47. **Anonymous Event lifetime.** Event management is bound to the creating browser via a cookie with the anonymous lifetime (8 days, like Show owners); Events themselves have no expiry/cleanup yet. Should anonymous Events get a longer lifetime, an explicit expiry, or require an account (M6) for multi-day events?
+47. ~~Anonymous Event lifetime~~ — **Resolved (2026-12-08):** anonymous Events keep the 8-day cookie lifetime; claiming to an Account is the path for multi-day events, and claiming an Event also claims every anonymous Show placed in it. Original question: Event management is bound to the creating browser via a cookie with the anonymous lifetime (8 days, like Show owners); Events themselves have no expiry/cleanup yet. Should anonymous Events get a longer lifetime, an explicit expiry, or require an account (M6) for multi-day events?
 48. **"Current Show" of a Room.** The Central Agenda and Room View derive it (a Show with a running timer, else the first unfinished Show in display order). Should the operator be able to mark a Room's current Show explicitly?
 49. **Event date entry.** The New Event form takes start/end in the browser's local time; the Event keeps one IANA timezone. Enter them in the Event timezone instead (relevant when planning remotely)?
 50. **Device scope for Shows inside an Event.** Devices belong to the Event (or a standalone Show). When a standalone Show with its own Devices is attached to an Event, those Devices stay Show-scoped (still working and managed on the Show's Boards page; the Event's Device list shows only Event Devices). Move them into the Event scope automatically, or keep them separate?
+
+## Raised during M6 (Accounts / collaboration / RBAC / API)
+
+51. **Platform Admin login (V1.1).** V1 designates Platform Admins by e-mail in `KLOCKR_PLATFORM_ADMINS`. V1.1 must replace this with a real Platform Admin login and management. Decided direction (2026-12-08), design still open.

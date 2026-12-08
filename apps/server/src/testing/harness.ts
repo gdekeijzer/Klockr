@@ -16,12 +16,24 @@ import { createServices, type Persistence } from '../services';
 export type ClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
 /** Full server (HTTP + realtime) on an ephemeral port. In-memory persistence unless given. */
-export async function startTestServer(options: { clock?: Clock; persistence?: Persistence } = {}) {
+export async function startTestServer(
+  options: { clock?: Clock; persistence?: Persistence; publicUrl?: string | null } = {},
+) {
   const clock = options.clock ?? systemClock;
   const store = new InMemoryStore();
-  const persistence = options.persistence ?? { store, idempotency: new InMemoryIdempotencyStore() };
+  const persistence = options.persistence ?? {
+    store,
+    idempotency: new InMemoryIdempotencyStore(),
+    accounts: store,
+  };
   const hub = new RealtimeHub(clock);
-  const services = createServices({ clock, events: hub, presence: hub, persistence });
+  const services = createServices({
+    clock,
+    events: hub,
+    presence: hub,
+    persistence,
+    publicUrl: options.publicUrl === undefined ? 'http://localhost:3000' : options.publicUrl,
+  });
   const app = await buildApp({ version: 'test', logLevel: 'silent', clock, services });
   const io = attachRealtime(app.server, services, hub);
   await app.listen({ host: '127.0.0.1', port: 0 });

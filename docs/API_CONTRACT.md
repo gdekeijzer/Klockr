@@ -200,3 +200,14 @@ Presets (Timer, Speaker, Note, Break) are UI only and all send `item.add`. `GET 
 - Share links: `GET /api/v1/{shows|events}/:id/board-shares`, `POST /api/v1/shows/:showId/board-shares` and `POST /api/v1/events/:eventId/board-shares` (`{ boardId?, label? }` → `{ shareId, boardId, boardShareToken }`), `POST …/board-shares/:shareId/revoke`.
 - `GET /api/v1/shows/:showId/state` and command responses carry `show.context` (Event/Room breadcrumb). Show endpoints accept the Show owner cookie OR the owner cookie of the Event the Show is placed in.
 - New capabilities: `event.read`, `event.manage`, `room.manage`, `show.create`, `show.move`, `show.duplicate`, `device.read`, `device.manage`, `device.pair`, `board.share.manage`.
+
+## Implemented in M6 — slice 6a (accounts, magic link, claiming)
+
+- `POST /api/v1/auth/magic-link` `{ email, returnTo? }` → always `202` (no account enumeration); at most 5 links per address per hour (extra requests are dropped silently), 5 requests/min per client. `503 not_configured` when the server has no `KLOCKR_PUBLIC_URL`. The link is `${KLOCKR_PUBLIC_URL}/auth/verify#token=klm_…`; the request Host is never used.
+- `POST /api/v1/auth/verify` `{ token }` → `200 { account, returnTo }` and sets the `klockr_session` cookie (HttpOnly, SameSite=Strict, 30 days); `410 expired` for an expired, used or unknown link. The token is consumed only by this explicit POST (the page shows a Sign in button), so mail scanners cannot burn it. `returnTo` accepts relative paths only.
+- `POST /api/v1/auth/logout` → `204`, revokes the session and clears the cookie.
+- `GET /api/v1/me` → `{ account, events, shows }` (scopes the account holds a member grant on, with role); `401 unauthenticated` without a session.
+- `POST /api/v1/shows/:showId/claim` and `POST /api/v1/events/:eventId/claim` → `{ claimed: boolean, showIds }` (`claimed: false` when this account already owned it). Needs a session (`401`) AND the anonymous owner cookie with `show.claim` / `event.claim` (`403`). Idempotent for the same account; `409 invalid_transition` when another account owns it. Claiming an Event also claims its anonymous Shows.
+- Show and Event endpoints accept a session whose account holds a member grant with the needed capability, next to the existing anonymous owner cookies.
+- Snapshots carry `ownership: 'anonymous' | 'account'`, `expiresAt` (null once claimed) and `claimedAt` on the Show and on the Event.
+- New error codes: `unauthenticated` (401), `expired` (410), `rate_limited` (429), `not_configured` (503).

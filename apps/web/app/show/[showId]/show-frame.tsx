@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Chip } from '../../../components/Chip';
+import { ClaimNotice } from '../../../components/ClaimNotice';
 import { connectionChip } from '../../../components/connection';
 import type { ShowRealtime } from '../../../lib/use-realtime';
 import styles from './show.module.css';
@@ -27,8 +28,10 @@ export function ShowFrame(props: {
         <div className={styles.brand}>KLOCKR</div>
         <h1>No control access in this browser</h1>
         <p>
-          This Show can only be operated from the browser that created it. Ask for the Speaker Board
-          link to follow along, or <Link href="/">create a new Quick Timer</Link>.
+          An anonymous Show can only be operated from the browser that created it. If it was saved
+          to an account, <Link href={`/login?returnTo=/show/${showId}/master`}>sign in</Link>.
+          Otherwise ask for the Speaker Board link to follow along, or{' '}
+          <Link href="/">create a new Quick Timer</Link>.
         </p>
       </main>
     );
@@ -101,6 +104,16 @@ export function ShowFrame(props: {
           <strong>Connection to the KLOCKR server lost.</strong> Controls are disabled until the
           connection is restored. Timers shown continue from the last confirmed state.
         </div>
+      )}
+
+      {view === 'master' && rt.show && (
+        <ClaimNotice
+          scope={{ kind: 'show', id: showId }}
+          ownership={rt.show.ownership}
+          expiresAt={rt.show.expiresAt}
+          now={now}
+          variant="bar"
+        />
       )}
 
       {props.children}

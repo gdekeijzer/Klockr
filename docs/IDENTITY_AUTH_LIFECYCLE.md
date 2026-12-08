@@ -127,3 +127,11 @@ Rules:
 - never log raw secrets;
 - store hashes of long-lived opaque tokens where practical;
 - permission and scope checks are server-side on every mutation.
+
+## Implemented in M6 — slice 6a
+
+- Sign in at `/login` (e-mail → magic link → `/auth/verify` → Sign in button → `/account` or the `returnTo` page).
+- Claim from the anonymous notice in Master, Operator and the Event Dashboard; a claimed Show/Event no longer expires.
+- A Show created by a signed-in user, or inside a claimed Event, is account-owned from the start (Owner member grant for the creator / the Event's owners).
+- A duplicated Show is anonymous with a fresh lifetime unless one of those owners applies.
+- Note for the M7 cleanup job: never delete anonymous Shows that are placed in a claimed Event.

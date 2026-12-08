@@ -1,4 +1,5 @@
 import {
+  AccountId,
   BoardId,
   DeviceId,
   EventId,
@@ -6,6 +7,7 @@ import {
   grantPermits,
   QueueItemId,
   ShowId,
+  type AccessGrant,
   type Clock,
   type GrantResource,
   type Permission,
@@ -28,12 +30,30 @@ export class GrantAuthorizer implements Authorizer {
   ) {}
 
   async can(actor: Actor, permission: Permission, resource: ResourceRef): Promise<boolean> {
-    if (actor.kind !== 'management_grant' && actor.kind !== 'board_share') return false;
-    const grant = await this.deps.grants.findById(GrantId(actor.id));
-    if (!grant) return false;
+    const grants = await this.grantsOf(actor);
+    if (grants.length === 0) return false;
     const scoped = await this.resolve(resource);
     if (!scoped) return false;
-    return grantPermits(grant, permission, scoped, this.deps.clock.now());
+    const now = this.deps.clock.now();
+    return grants.some((grant) => grantPermits(grant, permission, scoped, now));
+  }
+
+  /**
+   * Grants an actor holds: the one credential grant (anonymous owner, Board share), or (M6)
+   * every member grant of an Account — any one of them may permit.
+   */
+  private async grantsOf(actor: Actor): Promise<readonly AccessGrant[]> {
+    switch (actor.kind) {
+      case 'management_grant':
+      case 'board_share': {
+        const grant = await this.deps.grants.findById(GrantId(actor.id));
+        return grant ? [grant] : [];
+      }
+      case 'user':
+        return this.deps.grants.listGrantsForAccount(AccountId(actor.id));
+      default:
+        return [];
+    }
   }
 
   private async resolve(resource: ResourceRef): Promise<GrantResource | null> {

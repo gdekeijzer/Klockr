@@ -67,7 +67,7 @@ const TOKEN_KIND = {
 /** New grant record + its secret (returned once; only the hash is persisted). */
 export function newGrant(
   deps: Pick<ShowServiceDeps, 'tokens' | 'ids' | 'clock'>,
-  kind: GrantKind,
+  kind: Exclude<GrantKind, 'member'>,
   scope: ShowId | { readonly showId: ShowId | null; readonly eventId: EventId | null },
   boardId: BoardId | null,
   label: string | null = null,
@@ -81,6 +81,8 @@ export function newGrant(
     eventId,
     boardId,
     label,
+    accountId: null,
+    role: null,
     createdAt: deps.clock.now(),
     // Grants live as long as the Show; anonymous cleanup (worker) removes them with it.
     expiresAt: null,

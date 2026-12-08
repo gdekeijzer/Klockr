@@ -1,5 +1,6 @@
 import {
   createDatabase,
+  PgAccountStore,
   PgIdempotencyStore,
   PgShowStore,
   pingDatabase,
@@ -33,7 +34,9 @@ const services = createServices({
   persistence: {
     store: new PgShowStore(database.db),
     idempotency: new PgIdempotencyStore(database.db),
+    accounts: new PgAccountStore(database.db),
   },
+  publicUrl: config.KLOCKR_PUBLIC_URL ?? null,
 });
 
 const app = await buildApp({

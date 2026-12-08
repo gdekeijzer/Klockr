@@ -78,6 +78,11 @@ Notes:
 | `COOKIE_SECURE`       | server                   | `true`                                          | HTTPS via Cloudflare → Secure credential cookies                      |
 | `MIGRATE_ON_START`    | server                   | `false`                                         | migrations only via `migrate`                                         |
 | `LOG_LEVEL`           | server, worker           | `info`                                          |                                                                       |
+| `MAIL_TRANSPORT`      | worker                   | `smtp`                                          | M6 sign-in e-mail; `log` is for local development only (prints links) |
+| `MAIL_FROM`           | worker                   | `KLOCKR ACC <noreply@your-domain>`              | sender address your SMTP server may send as                           |
+| `SMTP_HOST` / `SMTP_PORT` | worker               | your SMTP server / `587`                        | own SMTP server (OPEN_QUESTIONS #13)                                  |
+| `SMTP_SECURE`         | worker                   | `false` (STARTTLS, required) or `true` (465)    | login links are never sent without TLS                                |
+| `SMTP_USER` / `SMTP_PASSWORD` | worker           | credentials of the SMTP account                 | secret: only in the Composer project, never in the repository         |
 | `NODE_ENV`            | all app services         | `production`                                    |                                                                       |
 | `TZ`                  | all                      | `Europe/Amsterdam`                              | `PGTZ` as well on `db`                                                |
 | `KLOCKR_VERSION`      | images                   | Git SHA (set at build)                          | reported by `/health` and `/healthz`                                  |
@@ -175,3 +180,16 @@ No configuration change and no reset: the Compose file is unchanged.
 5. New routes are served by the existing Cloudflare rules (`/api/v1/*` and `/realtime/*` → server; `/event/*`, `/device` → web). No new tunnel route is needed.
 
 Rehearsed locally: M4 stack (built from `dac40bc`) with a running timer, then the M5 images on the same storage — migration applied, data intact, the M4 Show could join a new Event.
+
+## Upgrading ACC to M6 (accounts)
+
+One configuration change: the worker sends sign-in e-mail.
+
+1. Wait for the GitHub Actions run of the M6 commit (images `latest` + the commit SHA).
+2. In the Composer project, add to service `worker` the variables `MAIL_TRANSPORT=smtp`, `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, and attach it to the `edge` network too (outbound SMTP). See `deploy/acc/compose.yml`.
+3. Check `KLOCKR_PUBLIC_URL: https://acc.klockr.live` on the server: sign-in links are built from it (never from the request Host). Without it, sign-in answers 503 `not_configured`.
+4. Pull and redeploy. `migrate` applies `0008_accounts_claims` (additive: accounts, sessions, magic links, e-mail outbox, ownership columns) and exits 0.
+5. Existing Shows and Events stay anonymous with their cookies and share links; they can be claimed after signing in.
+6. Check: `/login` → e-mail arrives within seconds (`docker compose logs worker` shows `e-mail delivery`), link → Sign in → `/account`.
+7. New paths `/login`, `/auth/verify`, `/account` are web routes; `/api/v1/auth/*`, `/api/v1/me` are API routes. The existing Cloudflare rules cover them.
+

@@ -18,6 +18,8 @@ export class ApiServer {
         SERVER_HOST: '127.0.0.1',
         LOG_LEVEL: 'warn',
         MIGRATE_ON_START: 'true',
+        // M6: magic links point at the web app under test.
+        KLOCKR_PUBLIC_URL: 'http://localhost:3000',
         DATABASE_URL:
           process.env.DATABASE_URL ?? 'postgres://klockr:klockr@localhost:54329/klockr_dev',
       },

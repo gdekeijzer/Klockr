@@ -1,6 +1,10 @@
 import {
   authenticateDevice,
+  authenticateSession,
   authenticateToken,
+  type AccountDeps,
+  type Actor,
+  type AuthenticatedAccount,
   type AuthenticatedPrincipal,
   type PlatformDeps,
   type ShowServiceDeps,
@@ -40,11 +44,27 @@ export async function eventOwnerFromCookies(
   return token ? authenticateToken(token, 'event', services) : null;
 }
 
+/** M6: the Account session cookie (HttpOnly, SameSite=Strict). */
+export const SESSION_COOKIE = 'klockr_session';
+
+/** Who acts on a management request: an anonymous owner grant or (M6) a logged-in Account. */
+export interface ManagementPrincipal {
+  readonly actor: Actor;
+}
+
+export async function sessionFromCookies(
+  cookies: Cookies,
+  services: AccountDeps,
+): Promise<AuthenticatedAccount | null> {
+  const token = cookies[SESSION_COOKIE];
+  return token ? authenticateSession(token, services) : null;
+}
+
 /**
- * Management credential for a Show: its own owner cookie, or (M5) the owner cookie of the Event
- * the Show is currently placed in. What that credential may do is decided by the authorizer.
+ * Anonymous management credential for a Show: its own owner cookie, or (M5) the owner cookie of
+ * the Event the Show is currently placed in. What it may do is decided by the authorizer.
  */
-export async function managementFromCookies(
+export async function anonymousManagementFromCookies(
   cookies: Cookies,
   showId: string,
   services: ShowServiceDeps,
@@ -56,20 +76,56 @@ export async function managementFromCookies(
   return eventId ? eventOwnerFromCookies(cookies, eventId, services) : null;
 }
 
+/**
+ * Management principal of a Show. A logged-in Account that has access to the Show (any member
+ * grant covering it) acts as itself, so its actions are attributed to the Account; otherwise
+ * the anonymous owner cookie of the Show (or its Event) is used.
+ */
+export async function managementFromCookies(
+  cookies: Cookies,
+  showId: string,
+  services: AccountDeps,
+): Promise<ManagementPrincipal | null> {
+  const session = await sessionFromCookies(cookies, services);
+  if (
+    session &&
+    (await services.authorizer.can(session.actor, 'show.read', { kind: 'show', id: showId }))
+  ) {
+    return { actor: session.actor };
+  }
+  return anonymousManagementFromCookies(cookies, showId, services);
+}
+
+/** Management principal of an Event: a logged-in Account with access, else the Event cookie. */
+export async function eventManagementFromCookies(
+  cookies: Cookies,
+  eventId: string,
+  services: AccountDeps,
+): Promise<ManagementPrincipal | null> {
+  const session = await sessionFromCookies(cookies, services);
+  if (
+    session &&
+    (await services.authorizer.can(session.actor, 'event.read', { kind: 'event', id: eventId }))
+  ) {
+    return { actor: session.actor };
+  }
+  return eventOwnerFromCookies(cookies, eventId, services);
+}
+
 export function managementFromRequest(
   request: FastifyRequest,
   showId: string,
-  services: ShowServiceDeps,
-): Promise<AuthenticatedPrincipal | null> {
+  services: AccountDeps,
+): Promise<ManagementPrincipal | null> {
   return managementFromCookies(request.cookies, showId, services);
 }
 
 export function eventOwnerFromRequest(
   request: FastifyRequest,
   eventId: string,
-  services: ShowServiceDeps,
-): Promise<AuthenticatedPrincipal | null> {
-  return eventOwnerFromCookies(request.cookies, eventId, services);
+  services: AccountDeps,
+): Promise<ManagementPrincipal | null> {
+  return eventManagementFromCookies(request.cookies, eventId, services);
 }
 
 function bearer(request: FastifyRequest): string | null {

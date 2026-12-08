@@ -1,4 +1,5 @@
 export * from './access';
+export * from './account';
 export * from './audience';
 export * from './board';
 export * from './clock';

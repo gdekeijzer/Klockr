@@ -393,6 +393,8 @@ describe('grants with Event scope; share revocation', () => {
     eventId: EventId('e1'),
     boardId: null,
     label: null,
+    accountId: null,
+    role: null,
     createdAt: 0,
     expiresAt: null,
     revokedAt: null,

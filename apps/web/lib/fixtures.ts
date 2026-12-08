@@ -103,6 +103,7 @@ export function showFixture(queues: QueueSnapshot[], revision = 1): ShowStateSna
       ownership: 'anonymous',
       createdAt: 0,
       expiresAt: 0,
+      claimedAt: null,
       revision,
       context: null,
       primaryQueueId: queues[0]?.id ?? 'q',

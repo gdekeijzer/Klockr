@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ManualClock } from '../clock';
 import { BoardId, QueueId, QueueItemId, ShowId } from '../ids';
 import { MINUTE_MS } from '../time';
-import { ANONYMOUS_SHOW_TTL_MS, createQuickTimerShow } from './show';
+import { ANONYMOUS_SHOW_TTL_MS, claim, createQuickTimerShow } from './show';
 
 const ids = {
   showId: ShowId('s1'),
@@ -44,5 +44,25 @@ describe('createQuickTimerShow', () => {
 
   it('rejects an invalid duration', () => {
     expect(createQuickTimerShow(ids, 0, 0).ok).toBe(false);
+  });
+});
+
+describe('claim (M6)', () => {
+  const anonymous = { ownership: 'anonymous' as const, claimedAt: null, expiresAt: 1_000 };
+  it('makes an anonymous target account-owned and clears its expiry', () => {
+    expect(claim(anonymous, 50)).toEqual({
+      outcome: 'claimed',
+      next: { ownership: 'account', claimedAt: 50, expiresAt: null },
+    });
+  });
+  it('leaves an already claimed target untouched', () => {
+    const claimed = { ownership: 'account' as const, claimedAt: 10, expiresAt: null };
+    expect(claim(claimed, 50)).toEqual({ outcome: 'already_claimed', next: claimed });
+  });
+  it('works for targets without expiry (Events)', () => {
+    expect(claim({ ownership: 'anonymous' as const, claimedAt: null }, 5).next).toEqual({
+      ownership: 'account',
+      claimedAt: 5,
+    });
   });
 });

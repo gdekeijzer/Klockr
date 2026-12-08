@@ -14,6 +14,7 @@ export type GrantId = Brand<string, 'GrantId'>;
 export type EventId = Brand<string, 'EventId'>;
 export type RoomId = Brand<string, 'RoomId'>;
 export type DeviceId = Brand<string, 'DeviceId'>;
+export type AccountId = Brand<string, 'AccountId'>;
 
 export const ShowId = (value: string): ShowId => value as ShowId;
 export const QueueId = (value: string): QueueId => value as QueueId;
@@ -24,3 +25,4 @@ export const GrantId = (value: string): GrantId => value as GrantId;
 export const EventId = (value: string): EventId => value as EventId;
 export const RoomId = (value: string): RoomId => value as RoomId;
 export const DeviceId = (value: string): DeviceId => value as DeviceId;
+export const AccountId = (value: string): AccountId => value as AccountId;

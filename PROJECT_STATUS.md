@@ -2,9 +2,28 @@
 
 ## Phase
 
-**M5 complete (2026-11-09) — Events, Rooms & Devices**, awaiting review. M4 approved; ACC runs on the UGREEN NAS at `https://acc.klockr.live`. Workflow: local checks → commit directly on `main` → push → verify CI + GHCR publish on `main` (PRs only on explicit request).
+**M6 in progress — Accounts / collaboration / RBAC / API.** Slice 6a (accounts, magic link, claiming) delivered 2026-12-08; next 6b (roles, members, invitations, role links), 6c (API credentials + public control API), 6d (platform support / impersonation). M5 approved (2026-12-08); ACC runs on the UGREEN NAS at `https://acc.klockr.live`. Decisions: ADR-0012. Workflow: local checks → commit directly on `main` → push → verify CI + GHCR publish on `main` (PRs only on explicit request).
 
-## M5 delivered
+## M6 slice 6a delivered (2026-12-08) — accounts, magic link, claiming
+
+- own magic-link sign-in (ADR-0012): `/login` → e-mail → `/auth/verify` (token in the URL fragment, consumed only by an explicit Sign in) → 30-day session cookie; logout; `/account` lists the account's Events and Shows
+- no account enumeration (always 202), 5 links per address per hour, per-client rate limits, `returnTo` relative only, link base from `KLOCKR_PUBLIC_URL` only
+- e-mail via a transactional outbox; the worker sends via own SMTP (TLS required) with retry and body erasure; `MAIL_TRANSPORT=log` for development
+- claiming Shows and Events (Event claim includes its anonymous Shows): needs session + anonymous owner capability, idempotent, audited; claimed scopes no longer expire; the claim notice in Master, Operator and the Event Dashboard shows the remaining lifetime
+- role bundles as data (Viewer / Operator / Master / Owner; Master carries `lock.override`), grant kind `member` with account + role; sessions authorize through member grants next to the anonymous cookies
+- Shows created by a signed-in user or inside a claimed Event are account-owned from the start
+- migration `0008_accounts_claims` (additive), tested against an M5-filled database
+- tests: 441 unit/component (domain 230, contracts 19, application 99, ui 18, server 38, worker 4, web 33), 30 PostgreSQL integration (db 29, server 1), 14 Playwright E2E (sign-in + claim flow added)
+
+## Known limitations after M6 slice 6a
+
+- No member management, invitations or role links yet (6b); Request Unlock still only reaches operators who are online in the Show (#39 delivery in-app follows in 6b).
+- No API credentials yet (6c); no platform support (6d).
+- Platform Admin will be configured through `KLOCKR_PLATFORM_ADMINS` in V1; a normal Platform Admin login is wanted for V1.1 (OPEN_QUESTIONS #51).
+- No cleanup job yet (M7); it must never delete anonymous Shows placed in a claimed Event.
+- ACC needs SMTP settings on the worker and the `edge` network (`docs/DEPLOYMENT_UGREEN_ACC.md`, "Upgrading ACC to M6").
+
+## M5 delivered (approved 2026-12-08)
 
 - optional Event (name, dates, IANA timezone, status) and flat Rooms / Areas (order, active/inactive); a Show is standalone, in an Event without Room, or in exactly one Room (enforced by a composite FK); Quick Timer unchanged
 - Event planning: add/rename/reorder/delete (empty) Rooms; new Show in the Event (inherits its timezone); attach an existing Show (owner of both); move between Rooms / out of a Room / reorder; detach; duplicate — structural only, never touching timers or Current
@@ -212,12 +231,10 @@ OPEN_QUESTIONS #34-37 resolved in the review.
 
 ## Next milestone
 
-**M6 — Accounts / collaboration / RBAC / API** (see `docs/IMPLEMENTATION_PLAN.md`). Start only on explicit instruction after the M5 review; OPEN_QUESTIONS #38-40 and #47-50 remain open.
+**M6 — Accounts / collaboration / RBAC / API** (see `docs/IMPLEMENTATION_PLAN.md`, ADR-0012), slices 6b-6d. OPEN_QUESTIONS #38, #48-51 remain open.
 
-## Decisions that do not block M6
+## Decisions that do not block M6 / M7
 
-- concrete magic-link/auth library;
-- transactional email provider;
 - object storage (only if/when uploaded Board assets enter scope);
 - registry/reverse proxy details;
 - backup target and retention;

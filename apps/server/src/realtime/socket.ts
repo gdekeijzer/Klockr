@@ -7,7 +7,7 @@ import {
   readSharedBoard,
   recordDevicePresence,
   type Actor,
-  type PlatformDeps,
+  type AccountDeps,
 } from '@klockr/application';
 import {
   REALTIME_PATH,
@@ -20,7 +20,7 @@ import { LAST_SEEN_WRITE_INTERVAL_MS, ShowId, type BoardId, type Device } from '
 import { parseCookie } from 'cookie';
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
-import { eventOwnerFromCookies, managementFromCookies } from '../http/auth';
+import { eventManagementFromCookies, managementFromCookies } from '../http/auth';
 import { FixedWindowLimiter } from '../infra/rate-limiter';
 import { boardRoom, deviceRoom, eventRoom, grantRoom, operatorRoom, type RealtimeHub } from './hub';
 
@@ -67,7 +67,7 @@ const silentLogger: RealtimeLogger = { info: () => undefined, warn: () => undefi
 
 export function attachRealtime(
   httpServer: HttpServer,
-  services: PlatformDeps,
+  services: AccountDeps,
   hub: RealtimeHub,
   logger: RealtimeLogger = silentLogger,
 ): KlockrServer {
@@ -111,7 +111,11 @@ export function attachRealtime(
           break;
         }
         case 'event': {
-          const principal = await eventOwnerFromCookies(cookies(), auth.data.eventId, services);
+          const principal = await eventManagementFromCookies(
+            cookies(),
+            auth.data.eventId,
+            services,
+          );
           if (!principal) throw new Error('unauthorized');
           socket.data.subscription = {
             role: 'event',

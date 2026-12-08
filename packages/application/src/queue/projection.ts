@@ -166,6 +166,7 @@ export function toShowStateSnapshot(
       ownership: meta.ownership,
       createdAt: meta.createdAt,
       expiresAt: meta.expiresAt,
+      claimedAt: meta.claimedAt,
       revision: show.revision,
       primaryQueueId: show.primaryQueueId,
       context,

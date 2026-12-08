@@ -11,7 +11,7 @@ import {
   timerCommandFromDto,
   toShowStateSnapshot,
   toTimerSnapshot,
-  type PlatformDeps,
+  type AccountDeps,
 } from '@klockr/application';
 import {
   createQuickTimerRequestSchema,
@@ -30,11 +30,12 @@ import { ANONYMOUS_SHOW_TTL_MS, ShowId } from '@klockr/domain';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { boardFromRequest, managementFromRequest, ownerCookieName } from './auth';
+import { registerAccountRoutes } from './account-routes';
 import { registerM5Routes } from './m5-routes';
 import { errorBody, httpStatusOf, unauthenticated } from './errors';
 
 export interface ApiOptions {
-  readonly services: PlatformDeps;
+  readonly services: AccountDeps;
   /** Set the Secure attribute on credential cookies (true behind HTTPS). */
   readonly secureCookies: boolean;
 }
@@ -221,6 +222,7 @@ export function registerApiRoutes(app: FastifyInstance, options: ApiOptions): vo
   );
 
   registerM5Routes(app, options);
+  registerAccountRoutes(app, options);
 }
 
 /** HttpOnly owner credential cookie (Show or Event). */

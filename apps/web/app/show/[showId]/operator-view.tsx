@@ -19,6 +19,7 @@ import type { ItemSchedule } from '@klockr/domain';
 import Link from 'next/link';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import { Chip } from '../../../components/Chip';
+import { ClaimNotice } from '../../../components/ClaimNotice';
 import { ProgressBar } from '../../../components/ProgressBar';
 import { ScheduleBar } from '../../../components/ScheduleBar';
 import { useShowSchedule } from '../../../lib/use-schedule';
@@ -192,13 +193,13 @@ export function OperatorView({ showId }: { showId: string }) {
           )}
           <SharePanel showId={showId} disabled={!live} />
           {rt.show && (
-            <section className={styles.panel}>
-              <span className="label">Anonymous show</span>
-              <p className={styles.muted}>
-                Kept until {new Date(rt.show.expiresAt).toLocaleDateString()} (7 days). Only this
-                browser can control it.
-              </p>
-            </section>
+            <ClaimNotice
+              scope={{ kind: 'show', id: showId }}
+              ownership={rt.show.ownership}
+              expiresAt={rt.show.expiresAt}
+              now={now}
+              variant="panel"
+            />
           )}
         </aside>
       </main>

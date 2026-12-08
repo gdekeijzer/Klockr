@@ -24,6 +24,9 @@ export interface Event {
   /** One IANA timezone: the operational truth for Shows created inside the Event. */
   readonly timeZone: string;
   readonly status: EventStatus;
+  /** M6: anonymous (creating browser) or claimed by an Account. Not part of the Event revision. */
+  readonly ownership: 'anonymous' | 'account';
+  readonly claimedAt: EpochMs | null;
   readonly createdAt: EpochMs;
   readonly updatedAt: EpochMs;
   readonly revision: number;
@@ -127,6 +130,8 @@ export function createEvent(id: EventId, fields: EventFields, now: EpochMs): Eve
     endsAt: fields.endsAt ?? null,
     timeZone: fields.timeZone,
     status: fields.status ?? 'draft',
+    ownership: 'anonymous',
+    claimedAt: null,
     createdAt: now,
     updatedAt: now,
     revision: 0,

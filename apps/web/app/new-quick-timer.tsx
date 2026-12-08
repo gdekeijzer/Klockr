@@ -93,7 +93,8 @@ export function NewQuickTimer() {
           </p>
         )}
         <p className={styles.note}>
-          Anonymous timers are kept for 7 days. Only this browser can control it.
+          Anonymous timers are kept for 7 days and only this browser can control them. Sign in and
+          claim a timer to keep it.
         </p>
       </section>
       <p className={styles.note}>
@@ -103,6 +104,10 @@ export function NewQuickTimer() {
         </Link>
         {' · '}
         <Link href="/device">Set up a display Device</Link>
+        {' · '}
+        <Link href="/account" data-testid="your-shows">
+          Your Shows
+        </Link>
       </p>
     </main>
   );

@@ -15,7 +15,8 @@ import {
 /** Nominal anonymous retention (docs/IDENTITY_AUTH_LIFECYCLE.md). Expiry = cleanup eligibility. */
 export const ANONYMOUS_SHOW_TTL_MS: DurationMs = 7 * 24 * 60 * 60 * 1_000;
 
-export type ShowOwnership = 'anonymous';
+/** `anonymous`: management via the creating browser's grant; `account`: claimed (M6). */
+export type ShowOwnership = 'anonymous' | 'account';
 
 /** Standalone operational unit. Only the fields the Quick Timer slice needs exist yet. */
 export interface Show {
@@ -25,8 +26,13 @@ export interface Show {
   readonly primaryQueueId: QueueId;
   readonly createdAt: EpochMs;
   readonly lastActiveAt: EpochMs;
-  /** When the anonymous Show becomes eligible for cleanup; not a deletion time. */
-  readonly expiresAt: EpochMs;
+  /**
+   * When the anonymous Show becomes eligible for cleanup; not a deletion time. Null once the
+   * Show is claimed by an Account (M6).
+   */
+  readonly expiresAt: EpochMs | null;
+  /** M6: when the Show was claimed by an Account (null while anonymous). */
+  readonly claimedAt: EpochMs | null;
   /** Show default warning thresholds (top of Show -> Queue -> Queue Item inheritance). */
   readonly warning: TimerThresholds;
   /** Schedule settings: timing mode default, timezone, show date, tolerance. */
@@ -71,6 +77,7 @@ export function createQuickTimerShow(
       createdAt: now,
       lastActiveAt: now,
       expiresAt: now + ANONYMOUS_SHOW_TTL_MS,
+      claimedAt: null,
       warning: DEFAULT_TIMER_THRESHOLDS,
       schedule: { ...DEFAULT_SHOW_SCHEDULE, ...schedule },
       eventId: null,
@@ -133,5 +140,34 @@ function speakerBoard(ids: QuickTimerIds, now: EpochMs): Board {
     createdAt: now,
     updatedAt: now,
     revision: 0,
+  };
+}
+
+/** Shared claim rule for Shows and Events (M6, ADR-0012). */
+export interface Claimable {
+  readonly ownership: ShowOwnership;
+  readonly claimedAt: EpochMs | null;
+}
+
+export type ClaimOutcome = 'claimed' | 'already_claimed';
+
+/**
+ * Claiming turns an anonymous Show/Event into an Account-owned one: ownership `account`, no
+ * anonymous expiry. Whether an already claimed target belongs to the same Account (idempotent)
+ * or another one (conflict) is decided by the caller from the Owner grant.
+ */
+export function claim<T extends Claimable & { readonly expiresAt?: EpochMs | null }>(
+  target: T,
+  now: EpochMs,
+): { readonly outcome: ClaimOutcome; readonly next: T } {
+  if (target.ownership === 'account') return { outcome: 'already_claimed', next: target };
+  return {
+    outcome: 'claimed',
+    next: {
+      ...target,
+      ownership: 'account',
+      claimedAt: now,
+      ...('expiresAt' in target ? { expiresAt: null } : {}),
+    },
   };
 }

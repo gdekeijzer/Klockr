@@ -39,7 +39,6 @@ import {
   eventOwnerFromRequest,
   managementFromRequest,
   ownerCookieName,
-  ownerFromRequest,
 } from './auth';
 import { errorBody, httpStatusOf, unauthenticated } from './errors';
 import { badRequest, setOwnerCookie, type ApiOptions } from './routes';
@@ -149,7 +148,7 @@ export function registerM5Routes(app: FastifyInstance, options: ApiOptions): voi
     const body = attachShowRequestSchema.safeParse(request.body);
     if (!body.success) return badRequest(reply, body.error);
     const event = await eventOwnerFromRequest(request, params.data.eventId, services);
-    const show = await ownerFromRequest(request, body.data.showId, services);
+    const show = await managementFromRequest(request, body.data.showId, services);
     if (!event || !show) return reply.code(401).send(unauthenticated);
     const attached = await attachShowToEvent(
       params.data.eventId,

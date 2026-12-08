@@ -15,6 +15,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
+import { accounts } from './account';
 
 const tstz = (name: string) => timestamp(name, { withTimezone: true, mode: 'date', precision: 3 });
 
@@ -43,6 +44,9 @@ export const events = pgTable(
     endsAt: tstz('ends_at'),
     timeZone: text('time_zone').notNull(),
     status: text('status').notNull().default('draft'),
+    /** M6: anonymous or claimed by an Account. Written only by the claim (not the revision). */
+    ownership: text('ownership').notNull().default('anonymous'),
+    claimedAt: tstz('claimed_at'),
     createdAt: tstz('created_at').notNull(),
     updatedAt: tstz('updated_at').notNull(),
     detailsRevision: integer('details_revision').notNull().default(0),
@@ -50,6 +54,7 @@ export const events = pgTable(
   },
   (t) => [
     check('events_status_check', sql`${t.status} in ('draft', 'active', 'completed', 'archived')`),
+    check('events_ownership_check', sql`${t.ownership} in ('anonymous', 'account')`),
   ],
 );
 
@@ -107,8 +112,10 @@ export const shows = pgTable(
     primaryQueueId: uuid('primary_queue_id').notNull(),
     createdAt: tstz('created_at').notNull(),
     lastActiveAt: tstz('last_active_at').notNull(),
-    /** Anonymous cleanup eligibility, not a deletion time. */
-    expiresAt: tstz('expires_at').notNull(),
+    /** Anonymous cleanup eligibility, not a deletion time. Null once claimed (M6). */
+    expiresAt: tstz('expires_at'),
+    /** M6: when an Account claimed the Show. */
+    claimedAt: tstz('claimed_at'),
     /** Show default warning thresholds (top of the inheritance chain). */
     warningRule: jsonb('warning_rule').$type<ThresholdRuleJson>().notNull().default(DEFAULT_RULE),
     /** M3 schedule settings. Human times are entered in `time_zone` on `schedule_date`. */
@@ -136,7 +143,8 @@ export const shows = pgTable(
       foreignColumns: [rooms.eventId, rooms.id],
     }),
     index('shows_event_idx').on(t.eventId),
-    check('shows_ownership_check', sql`${t.ownership} in ('anonymous')`),
+    check('shows_ownership_check', sql`${t.ownership} in ('anonymous', 'account')`),
+    check('shows_expiry_check', sql`(${t.ownership} = 'anonymous') = (${t.expiresAt} is not null)`),
     index('shows_expires_at_idx').on(t.expiresAt),
   ],
 );
@@ -437,7 +445,11 @@ export const accessGrants = pgTable(
     boardId: uuid('board_id').references(() => boards.id, { onDelete: 'cascade' }),
     /** M5: optional label of a Board share link (management only). */
     label: text('label'),
-    tokenHash: text('token_hash').notNull().unique(),
+    /** M6: the Account of a `member` grant, and its role (permission bundle key). */
+    accountId: uuid('account_id').references(() => accounts.id, { onDelete: 'cascade' }),
+    role: text('role'),
+    /** Null for grants without a secret of their own (member grants). */
+    tokenHash: text('token_hash').unique(),
     createdAt: tstz('created_at').notNull(),
     expiresAt: tstz('expires_at'),
     revokedAt: tstz('revoked_at'),
@@ -445,8 +457,17 @@ export const accessGrants = pgTable(
   (t) => [
     check(
       'access_grants_kind_check',
-      sql`${t.kind} in ('anonymous_owner', 'anonymous_event_owner', 'board_share')`,
+      sql`${t.kind} in ('anonymous_owner', 'anonymous_event_owner', 'board_share', 'member')`,
     ),
+    check(
+      'access_grants_member_check',
+      sql`(${t.kind} = 'member') = (${t.accountId} is not null and ${t.role} is not null and ${t.tokenHash} is null)`,
+    ),
+    check(
+      'access_grants_role_check',
+      sql`${t.role} is null or ${t.role} in ('owner', 'master', 'operator', 'viewer')`,
+    ),
+    index('access_grants_account_idx').on(t.accountId),
     check('access_grants_owner_check', sql`(${t.showId} is null) <> (${t.eventId} is null)`),
     index('access_grants_event_idx').on(t.eventId),
     check(

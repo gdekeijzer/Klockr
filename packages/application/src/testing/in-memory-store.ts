@@ -1,6 +1,11 @@
 import {
+  isGrantActive,
   ok,
   type AccessGrant,
+  type Account,
+  type AccountId,
+  type AccountSession,
+  type MagicLinkChallenge,
   type Board,
   type BoardId,
   type Device,
@@ -24,6 +29,11 @@ import {
 } from '@klockr/domain';
 import { appError, type AppError } from '../errors';
 import type {
+  AccountRepository,
+  AccountScopeRow,
+  ClaimRepository,
+  EmailOutbox,
+  OutgoingEmail,
   AuditRecord,
   AuditRepository,
   DeviceRepository,
@@ -53,14 +63,21 @@ export class InMemoryStore
     GrantRepository,
     AuditRepository,
     EventRepository,
-    DeviceRepository
+    DeviceRepository,
+    AccountRepository,
+    ClaimRepository,
+    EmailOutbox
 {
   readonly shows = new Map<string, Show>();
   readonly events = new Map<string, EventAggregate>();
   readonly devices = new Map<string, { device: Device; credentialHash: string | null }>();
   readonly pairings = new Map<string, PairingSession>();
   readonly aggregates = new Map<string, ShowAggregate>();
-  readonly grants = new Map<string, { grant: AccessGrant; tokenHash: string }>();
+  readonly grants = new Map<string, { grant: AccessGrant; tokenHash: string | null }>();
+  readonly accounts = new Map<string, Account>();
+  readonly sessions = new Map<string, { session: AccountSession; tokenHash: string }>();
+  readonly magicLinks = new Map<string, { challenge: MagicLinkChallenge; tokenHash: string }>();
+  readonly outbox: { email: OutgoingEmail; sentAt: EpochMs | null; attempts: number }[] = [];
   readonly audit: AuditRecord[] = [];
 
   /** All Queues of all Shows (compatibility view for tests). */
@@ -269,7 +286,9 @@ export class InMemoryStore
   }
 
   findByTokenHash(tokenHash: string): Promise<AccessGrant | null> {
-    const found = [...this.grants.values()].find((g) => g.tokenHash === tokenHash);
+    const found = [...this.grants.values()].find(
+      (g) => g.tokenHash !== null && g.tokenHash === tokenHash,
+    );
     return Promise.resolve(found?.grant ?? null);
   }
 
@@ -303,6 +322,180 @@ export class InMemoryStore
     return Promise.resolve();
   }
 
+  listGrantsForAccount(accountId: AccountId): Promise<readonly AccessGrant[]> {
+    return Promise.resolve(
+      [...this.grants.values()].map((r) => r.grant).filter((g) => g.accountId === accountId),
+    );
+  }
+
+  listMemberGrants(scope: OwnerScope): Promise<readonly AccessGrant[]> {
+    return Promise.resolve(
+      [...this.grants.values()]
+        .map((r) => r.grant)
+        .filter(
+          (g) =>
+            g.kind === 'member' &&
+            (scope.showId !== null ? g.showId === scope.showId : g.eventId === scope.eventId),
+        )
+        .sort((a, b) => a.createdAt - b.createdAt),
+    );
+  }
+
+  // --- Accounts (M6) ----------------------------------------------------------------------------
+
+  findAccountById(id: AccountId): Promise<Account | null> {
+    return Promise.resolve(this.accounts.get(id) ?? null);
+  }
+
+  findAccountByEmail(email: string): Promise<Account | null> {
+    return Promise.resolve([...this.accounts.values()].find((a) => a.email === email) ?? null);
+  }
+
+  countMagicLinksSince(email: string, since: EpochMs): Promise<number> {
+    return Promise.resolve(
+      [...this.magicLinks.values()].filter(
+        (m) => m.challenge.email === email && m.challenge.createdAt >= since,
+      ).length,
+    );
+  }
+
+  createMagicLink(
+    challenge: MagicLinkChallenge,
+    tokenHash: string,
+    email: OutgoingEmail,
+  ): Promise<void> {
+    this.magicLinks.set(challenge.id, { challenge, tokenHash });
+    this.outbox.push({ email, sentAt: null, attempts: 0 });
+    return Promise.resolve();
+  }
+
+  findMagicLinkByTokenHash(tokenHash: string): Promise<MagicLinkChallenge | null> {
+    const found = [...this.magicLinks.values()].find((m) => m.tokenHash === tokenHash);
+    return Promise.resolve(found?.challenge ?? null);
+  }
+
+  async completeLogin(
+    consumed: MagicLinkChallenge,
+    candidate: Account,
+    session: Omit<AccountSession, 'accountId'>,
+    sessionTokenHash: string,
+  ): Promise<Result<{ account: Account; session: AccountSession }, AppError>> {
+    const stored = this.magicLinks.get(consumed.id);
+    if (!stored || stored.challenge.consumedAt !== null) {
+      return appError('revision_conflict', 'Login link already used');
+    }
+    this.magicLinks.set(consumed.id, { ...stored, challenge: consumed });
+    const existing = await this.findAccountByEmail(consumed.email);
+    const account: Account = existing
+      ? { ...existing, lastLoginAt: candidate.lastLoginAt }
+      : candidate;
+    this.accounts.set(account.id, account);
+    const full: AccountSession = { ...session, accountId: account.id };
+    this.sessions.set(full.id, { session: full, tokenHash: sessionTokenHash });
+    return ok({ account, session: full });
+  }
+
+  findSessionByTokenHash(tokenHash: string): Promise<AccountSession | null> {
+    const found = [...this.sessions.values()].find((s) => s.tokenHash === tokenHash);
+    return Promise.resolve(found?.session ?? null);
+  }
+
+  revokeSession(id: string, at: EpochMs): Promise<void> {
+    const found = this.sessions.get(id);
+    if (found) this.sessions.set(id, { ...found, session: { ...found.session, revokedAt: at } });
+    return Promise.resolve();
+  }
+
+  listAccountScopes(accountId: AccountId, now: EpochMs): Promise<readonly AccountScopeRow[]> {
+    const rows: AccountScopeRow[] = [];
+    for (const { grant } of this.grants.values()) {
+      if (grant.accountId !== accountId || !isGrantActive(grant, now)) continue;
+      if (grant.showId) {
+        const show = this.shows.get(grant.showId);
+        const event = show?.eventId ? this.events.get(show.eventId)?.event : undefined;
+        if (show)
+          rows.push({
+            grant,
+            kind: 'show',
+            id: show.id,
+            title: show.title,
+            event: event ? { id: event.id, name: event.name } : null,
+          });
+      } else if (grant.eventId) {
+        const event = this.events.get(grant.eventId)?.event;
+        if (event)
+          rows.push({ grant, kind: 'event', id: event.id, title: event.name, event: null });
+      }
+    }
+    return Promise.resolve(rows.sort((a, b) => b.grant.createdAt - a.grant.createdAt));
+  }
+
+  // --- Claiming (M6) ----------------------------------------------------------------------------
+
+  claimShow(
+    showId: ShowId,
+    claimedAt: EpochMs,
+    ownerGrant: AccessGrant,
+    audit: readonly AuditRecord[],
+  ): Promise<Result<void, AppError>> {
+    const show = this.shows.get(showId);
+    if (show?.ownership !== 'anonymous') {
+      return Promise.resolve(appError('invalid_transition', 'Show was already claimed'));
+    }
+    this.shows.set(showId, { ...show, ownership: 'account', claimedAt, expiresAt: null });
+    this.grants.set(ownerGrant.id, { grant: ownerGrant, tokenHash: null });
+    this.audit.push(...audit);
+    return Promise.resolve(ok(undefined));
+  }
+
+  claimEvent(
+    eventId: EventId,
+    claimedAt: EpochMs,
+    grants: readonly AccessGrant[],
+    showIds: readonly ShowId[],
+    audit: readonly AuditRecord[],
+  ): Promise<Result<void, AppError>> {
+    const agg = this.events.get(eventId);
+    if (agg?.event.ownership !== 'anonymous') {
+      return Promise.resolve(appError('invalid_transition', 'Event was already claimed'));
+    }
+    this.events.set(eventId, { ...agg, event: { ...agg.event, ownership: 'account', claimedAt } });
+    for (const id of showIds) {
+      const show = this.shows.get(id);
+      if (show?.ownership === 'anonymous')
+        this.shows.set(id, { ...show, ownership: 'account', claimedAt, expiresAt: null });
+    }
+    for (const grant of grants) this.grants.set(grant.id, { grant, tokenHash: null });
+    this.audit.push(...audit);
+    return Promise.resolve(ok(undefined));
+  }
+
+  // --- E-mail outbox (M6) -----------------------------------------------------------------------
+
+  takePending(limit: number): Promise<readonly OutgoingEmail[]> {
+    return Promise.resolve(
+      this.outbox
+        .filter((o) => o.sentAt === null && o.attempts < 5)
+        .slice(0, limit)
+        .map((o) => o.email),
+    );
+  }
+
+  markSent(id: string, at: EpochMs): Promise<void> {
+    const found = this.outbox.find((o) => o.email.id === id);
+    if (found) {
+      found.sentAt = at;
+      found.email = { ...found.email, text: '' };
+    }
+    return Promise.resolve();
+  }
+
+  markFailed(id: string): Promise<void> {
+    const found = this.outbox.find((o) => o.email.id === id);
+    if (found) found.attempts += 1;
+    return Promise.resolve();
+  }
+
   // --- Events (M5) ------------------------------------------------------------------------------
 
   createEvent(agg: EventAggregate, grants: readonly NewGrantRecord[]): Promise<void> {
@@ -323,7 +516,21 @@ export class InMemoryStore
     if (this.events.get(prev.event.id)?.revision !== prev.revision) {
       return Promise.resolve(appError('revision_conflict', 'Event was modified concurrently'));
     }
-    this.events.set(next.event.id, next);
+    // Ownership (M6) is not part of the Event revision: only claimEvent writes it.
+    const stored = this.events.get(prev.event.id);
+    this.events.set(
+      next.event.id,
+      stored
+        ? {
+            ...next,
+            event: {
+              ...next.event,
+              ownership: stored.event.ownership,
+              claimedAt: stored.event.claimedAt,
+            },
+          }
+        : next,
+    );
     // Placement lives on the Shows (one source of truth with the database adapter).
     for (const p of prev.shows) {
       if (!next.shows.some((s) => s.showId === p.showId)) {
@@ -447,6 +654,8 @@ const TOKEN_PREFIX: Readonly<Record<TokenKind, string>> = {
   board: 'klb',
   device: 'kld',
   pairing: 'klp',
+  session: 'kls',
+  magic: 'klm',
 };
 
 /** Deterministic token service for tests. Production uses a CSPRNG + SHA-256 (apps/server). */

@@ -45,7 +45,15 @@ export function commandSchema<TType extends string, TPayload extends z.ZodType>(
 export const errorCodeSchema = z.enum([
   'validation_failed',
   'not_found',
+  /** M6: no (valid) credential presented. */
+  'unauthenticated',
   'forbidden',
+  /** M6: the link/credential existed but has expired or was already used (magic link). */
+  'expired',
+  /** M6: too many requests (magic links per e-mail address). */
+  'rate_limited',
+  /** M6: the feature needs configuration this environment lacks (e.g. KLOCKR_PUBLIC_URL). */
+  'not_configured',
   'revision_conflict',
   'invalid_transition',
   'idempotency_conflict',

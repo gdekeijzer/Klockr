@@ -191,3 +191,15 @@ Additive only (safe for ACC: no drops, no resets; every existing row satisfies t
 - `audit_events.show_id` nullable + `event_id`; check: at least one scope.
 - `devices` (scope event XOR show, name, assigned_board_id → boards ON DELETE SET NULL, unique credential_hash, created/last_seen/revoked, revision) and `device_pairings` (code_hash, unique secret_hash, status pending/paired/claimed, device_id, expires/paired/claimed).
 - Tested: a database migrated to 0006 and filled with M4-shaped rows upgrades to 0007 with Shows standalone, timers/revisions, Boards, grants (owner + share tokens) and audit intact (`packages/db/src/event.integration.test.ts`).
+
+## Implemented in M6 — slice 6a (migration `0008_accounts_claims`)
+
+- `accounts` (id, unique normalized e-mail, optional display name, created/last sign-in);
+- `account_sessions` (token hash, account, created/expires/revoked);
+- `magic_link_challenges` (token hash, e-mail, return path, created/expires/consumed; consumption is a compare-and-set on `consumed_at`);
+- `email_outbox` (recipient, subject, body, attempts, next attempt / lease, last error, sent; the body is erased once sent or after 5 failed attempts);
+- `shows`: `ownership` `anonymous | account`, `expires_at` nullable (required exactly while anonymous, `shows_expiry_check`), `claimed_at`;
+- `events`: `ownership`, `claimed_at`;
+- `access_grants`: `account_id` (FK, cascade) and `role` for kind `member`; `token_hash` nullable (required for every other kind).
+
+Additive; tested against an M5-filled database.

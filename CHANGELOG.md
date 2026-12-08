@@ -1,5 +1,18 @@
 # Changelog
 
+## M6 slice 6a — 2026-12-08 — accounts, magic link, claiming
+
+- domain: `Account`, `MagicLinkChallenge`, `AccountSession` with `normalizeEmail`, `consumeChallenge`, `isSessionActive`, `safeReturnTo`; Show/Event `ownership` + `claimedAt` and `claim`; role bundles as data (`ROLE_BUNDLES`, `permissionsOfRole`, `grantPermissions`), grant kind `member`, capabilities `show.claim`, `event.claim`, `member.manage`, `role_link.manage`, `api.manage`;
+- application: `requestMagicLink`, `verifyMagicLink`, `authenticateSession`, `logout`, `getAccountOverview`, `claimShow`, `claimEvent`, `deliverPendingEmails`; user actors authorized through member grants; account-owned Shows when created by a user or inside a claimed Event;
+- contracts: account/auth/claim schemas; `ownership`/`expiresAt`/`claimedAt` in Show and Event snapshots; error codes `unauthenticated`, `expired`, `rate_limited`, `not_configured`;
+- db: migration `0008_accounts_claims` (accounts, sessions, magic links, e-mail outbox, ownership columns, member grants); `PgAccountStore`; M5 → M6 upgrade test;
+- server: `/api/v1/auth/{magic-link,verify,logout}`, `/api/v1/me`, Show/Event claim routes; session cookie next to the anonymous cookies in HTTP and realtime;
+- worker: outbox mail loop with SMTP (nodemailer) / log / disabled transports;
+- web: `/login`, `/auth/verify`, `/account`, claim notice in Master / Operator / Event Dashboard, sign-in links on denied screens;
+- deploy: ACC worker on the `edge` network with SMTP settings;
+- tests: 441 unit/component, 30 PostgreSQL integration, 14 Playwright E2E;
+- docs: ADR-0012; OPEN_QUESTIONS #12, #13, #15, #21, #39, #40, #47 resolved, #51 added; M6 sections in API_CONTRACT, AUTH_RBAC, DATA_MODEL, SECURITY_MODEL, IDENTITY_AUTH_LIFECYCLE, DEPLOYMENT_UGREEN_ACC.
+
 ## M5 — 2026-11-09 — Events, Rooms & Devices
 
 - domain: `EventAggregate` (Event, Rooms, Show placement, Event Boards, Event/Room locks) with pure operations; `duplicateShow` (clean/idle copy); Devices and pairing sessions (`createDevice`, `assignBoard`, `revokeDevice`, `deviceStatus`, one-time short-lived codes); Board ownership Show XOR Event with `room`/`event` sources; grants with Event scope (`anonymous_event_owner`) and M5 capabilities;

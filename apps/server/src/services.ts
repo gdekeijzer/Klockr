@@ -1,5 +1,8 @@
 import {
   GrantAuthorizer,
+  type AccountDeps,
+  type AccountRepository,
+  type ClaimRepository,
   type AuditRepository,
   type DevicePresence,
   type DeviceRepository,
@@ -7,7 +10,6 @@ import {
   type EventRepository,
   type GrantRepository,
   type IdempotencyStore,
-  type PlatformDeps,
   type ShowRepository,
   type ShowStateRepository,
   type TimerRepository,
@@ -25,6 +27,8 @@ export interface Persistence {
     EventRepository &
     DeviceRepository;
   readonly idempotency: IdempotencyStore;
+  /** M6: Accounts, sessions, magic links, claiming (and the e-mail outbox they write). */
+  readonly accounts: AccountRepository & ClaimRepository;
 }
 
 /** Composition root for the application layer. Adapters in, use-case dependencies out. */
@@ -35,8 +39,10 @@ export function createServices(options: {
   /** Live Device presence (the realtime hub); defaults to "nobody connected". */
   readonly presence?: DevicePresence;
   readonly onPublishError?: (error: unknown) => void;
-}): PlatformDeps {
-  const { store, idempotency } = options.persistence;
+  /** Public origin for links in e-mails (`KLOCKR_PUBLIC_URL`); never the request Host. */
+  readonly publicUrl?: string | null;
+}): AccountDeps {
+  const { store, idempotency, accounts } = options.persistence;
   return {
     clock: options.clock,
     shows: store,
@@ -53,6 +59,9 @@ export function createServices(options: {
     tokens: new NodeTokenService(),
     ids: { uuid: () => randomUUID() },
     authorizer: new GrantAuthorizer({ grants: store, locator: store, clock: options.clock }),
+    accounts,
+    claims: accounts,
+    publicUrl: options.publicUrl ?? null,
     ...(options.onPublishError ? { onPublishError: options.onPublishError } : {}),
   };
 }

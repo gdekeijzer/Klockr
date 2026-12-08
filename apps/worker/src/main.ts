@@ -1,13 +1,18 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { deliverPendingEmails, type MailTransport } from '@klockr/application';
+import { createDatabase, PgAccountStore, type DatabaseHandle } from '@klockr/db';
 import { systemClock } from '@klockr/domain';
 import pino from 'pino';
 import { loadConfig } from './config';
 import { jobs, runJobsOnce } from './jobs';
+import { logTransport, smtpTransport } from './mail';
 
 const config = loadConfig();
 const logger = pino({
   level: config.LOG_LEVEL,
   base: { service: 'worker', version: config.KLOCKR_VERSION },
+  // Never log SMTP credentials.
+  redact: ['SMTP_PASSWORD', '*.SMTP_PASSWORD'],
 });
 const controller = new AbortController();
 
@@ -18,19 +23,67 @@ function shutdown(signal: string): void {
 process.once('SIGINT', shutdown);
 process.once('SIGTERM', shutdown);
 
-logger.info(
-  { jobs: jobs.map((j) => j.name), intervalMs: config.WORKER_INTERVAL_MS },
-  'worker started',
-);
-
-while (!controller.signal.aborted) {
-  const reports = await runJobsOnce(jobs, systemClock, logger, controller.signal);
-  logger.debug({ reports }, 'job cycle complete');
+async function sleep(ms: number): Promise<void> {
   try {
-    await delay(config.WORKER_INTERVAL_MS, undefined, { signal: controller.signal });
+    await delay(ms, undefined, { signal: controller.signal });
   } catch {
-    // Aborted during the wait: exit the loop.
+    // Aborted during the wait.
   }
 }
 
+async function jobLoop(): Promise<void> {
+  while (!controller.signal.aborted) {
+    const reports = await runJobsOnce(jobs, systemClock, logger, controller.signal);
+    logger.debug({ reports }, 'job cycle complete');
+    await sleep(config.WORKER_INTERVAL_MS);
+  }
+}
+
+/** Fast loop for the e-mail outbox: a login link should arrive within seconds. */
+async function mailLoop(database: DatabaseHandle, transport: MailTransport): Promise<void> {
+  const outbox = new PgAccountStore(database.db);
+  while (!controller.signal.aborted) {
+    try {
+      const report = await deliverPendingEmails({ outbox, transport, clock: systemClock });
+      if (report.sent + report.failed > 0) logger.info(report, 'e-mail delivery');
+    } catch (error) {
+      logger.error({ err: error }, 'e-mail delivery failed');
+    }
+    await sleep(config.MAIL_POLL_INTERVAL_MS);
+  }
+}
+
+const database =
+  config.MAIL_TRANSPORT !== 'disabled' && config.DATABASE_URL
+    ? createDatabase(config.DATABASE_URL)
+    : null;
+const transport =
+  config.MAIL_TRANSPORT === 'smtp'
+    ? smtpTransport(config)
+    : config.MAIL_TRANSPORT === 'log'
+      ? logTransport((obj, msg) => {
+          logger.info(obj, msg);
+        })
+      : null;
+
+logger.info(
+  {
+    jobs: jobs.map((j) => j.name),
+    intervalMs: config.WORKER_INTERVAL_MS,
+    mail: config.MAIL_TRANSPORT,
+    ...(config.MAIL_TRANSPORT === 'smtp'
+      ? { smtpHost: config.SMTP_HOST, smtpPort: config.SMTP_PORT }
+      : {}),
+  },
+  'worker started',
+);
+if (config.MAIL_TRANSPORT === 'log') {
+  logger.warn('MAIL_TRANSPORT=log prints login links to the log: local development only');
+}
+
+await Promise.all([
+  jobLoop(),
+  database && transport ? mailLoop(database, transport) : Promise.resolve(),
+]);
+await database?.close();
 logger.info('worker stopped');

@@ -205,6 +205,9 @@ export const eventStateSnapshotSchema = z.object({
     endsAt: epochMsSchema.nullable(),
     timeZone: z.string(),
     status: eventStatusSchema,
+    /** M6: anonymous (creating browser) or claimed by an Account. */
+    ownership: z.enum(['anonymous', 'account']),
+    claimedAt: epochMsSchema.nullable(),
     revision: revisionSchema,
   }),
   rooms: z.array(

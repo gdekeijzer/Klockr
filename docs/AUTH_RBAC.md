@@ -71,3 +71,19 @@ API credentials are separate per integration and explicitly scoped. They are not
 ## Platform support
 
 Platform Admin is distinct from customer/product roles. Support can inspect read-only context and explicitly impersonate a user when authorized. Impersonation is visible and audited.
+
+## Implemented in M6 — slice 6a
+
+Decisions: ADR-0012.
+
+- Own magic-link implementation (no auth library): `klm_` link token (15 min, single use, SHA-256 hash stored), `kls_` session token (30 days, hash stored, revocable). E-mail goes through a transactional outbox and the worker's SMTP adapter.
+- Account = normalized e-mail address; created on the first successful sign-in.
+- Role bundles are data (`ROLE_BUNDLES` in `packages/domain/src/access/grants.ts`); checks stay capability-based:
+  - Viewer: read;
+  - Operator: read + live operation (timer, items, Messages, locks);
+  - Master: Operator + planning/editing, `lock.override`, `role_link.manage`;
+  - Owner: Master + `member.manage`, `api.manage`.
+  On an Event scope the bundle also carries the matching Event capabilities, and covers the Shows placed in that Event.
+- Grant kind `member` (no token): `accountId` + `role` on a Show or Event scope. A user actor is authorized when any of its member grants permits.
+- Claiming turns an anonymous Show/Event into an account-owned one with an Owner member grant; the anonymous owner cookie keeps working until it expires.
+- Not yet: invitations, role links, member management (slice 6b), API credentials (6c), platform support (6d).

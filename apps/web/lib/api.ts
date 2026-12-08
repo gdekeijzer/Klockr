@@ -1,4 +1,7 @@
 import type {
+  ClaimResponse,
+  MagicLinkVerifyResponse,
+  MeResponse,
   AuditListResponse,
   BoardShareListResponse,
   CreatedShowResponse,
@@ -273,4 +276,37 @@ export function revokeShare(scope: Scope, shareId: string) {
     method: 'POST',
     body: '{}',
   });
+}
+
+// --- M6: accounts, login, claiming -----------------------------------------------------------
+
+/** Ask for a magic link. The answer is the same whether or not the address has an Account. */
+export function requestMagicLink(email: string, returnTo?: string): Promise<{ ok: true }> {
+  return request('/auth/magic-link', {
+    method: 'POST',
+    body: JSON.stringify({ email, ...(returnTo ? { returnTo } : {}) }),
+  });
+}
+
+/** Consume a magic link token (once) and open the session (HttpOnly cookie). */
+export function verifyMagicLink(token: string): Promise<MagicLinkVerifyResponse> {
+  return request('/auth/verify', { method: 'POST', body: JSON.stringify({ token }) });
+}
+
+export async function logout(): Promise<void> {
+  await fetch(`${API}/auth/logout`, { method: 'POST', credentials: 'same-origin' });
+}
+
+/** The logged-in Account and its Shows/Events, or null when not logged in. */
+export async function fetchMe(): Promise<MeResponse | null> {
+  try {
+    return await request<MeResponse>('/me');
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) return null;
+    throw e;
+  }
+}
+
+export function claimScope(scope: Scope): Promise<ClaimResponse> {
+  return request(`${scopePath(scope)}/claim`, { method: 'POST', body: '{}' });
 }

@@ -97,3 +97,77 @@
   margin: 0;
   color: var(--k-state-critical);
 }
+
+/* --- M6: sign in / account ------------------------------------------------------------------- */
+
+.form {
+  display: grid;
+  gap: var(--k-spacing-4);
+}
+
+.textInput {
+  min-height: 48px;
+  padding: 0 var(--k-spacing-4);
+  font-size: 16px;
+  background: var(--k-background-control);
+  border: 1px solid var(--k-border-strong);
+  border-radius: var(--k-radius-control);
+}
+
+.secondary {
+  min-height: 40px;
+  padding: 0 var(--k-spacing-4);
+  background: var(--k-background-control);
+  border: 1px solid var(--k-border-subtle);
+  border-radius: var(--k-radius-control);
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.secondary:hover {
+  background: var(--k-background-control-hover);
+}
+
+.wide {
+  width: min(760px, 100%);
+  display: grid;
+  gap: var(--k-spacing-4);
+  padding: var(--k-spacing-8);
+  background: var(--k-background-surface);
+  border: 1px solid var(--k-border-subtle);
+  border-radius: var(--k-radius-large);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--k-spacing-4);
+  flex-wrap: wrap;
+}
+
+.row > :first-child {
+  flex: 1;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--k-spacing-2);
+}
+
+.list li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--k-spacing-4);
+  padding: var(--k-spacing-3) var(--k-spacing-4);
+  background: var(--k-background-control);
+  border-radius: var(--k-radius-control);
+}
+
+.list a,
+.lead a,
+.card a {
+  color: var(--k-accent-blue-strong);
+}

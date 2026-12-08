@@ -15,6 +15,7 @@ import {
   type TimerRepository,
 } from '@klockr/application';
 import {
+  AccountId,
   BoardId,
   DeviceId,
   err,
@@ -37,6 +38,8 @@ import {
   type Board,
   type EpochMs,
   type GrantKind,
+  type RoleKey,
+  type ShowOwnership,
   type Group,
   type Lock,
   type LockTargetKind,
@@ -226,7 +229,7 @@ function timerColumns(state: TimerState) {
   };
 }
 
-function grantFromRow(row: GrantRow): AccessGrant {
+export function grantFromRow(row: GrantRow): AccessGrant {
   return {
     id: GrantId(row.id),
     kind: row.kind as GrantKind,
@@ -234,13 +237,15 @@ function grantFromRow(row: GrantRow): AccessGrant {
     eventId: row.eventId === null ? null : EventId(row.eventId),
     boardId: row.boardId === null ? null : BoardId(row.boardId),
     label: row.label,
+    accountId: row.accountId === null ? null : AccountId(row.accountId),
+    role: row.role as RoleKey | null,
     createdAt: toMs(row.createdAt),
     expiresAt: toMsOrNull(row.expiresAt),
     revokedAt: toMsOrNull(row.revokedAt),
   };
 }
 
-function grantColumns(record: NewGrantRecord) {
+export function grantColumns(record: NewGrantRecord) {
   const { grant } = record;
   return {
     id: grant.id,
@@ -249,6 +254,8 @@ function grantColumns(record: NewGrantRecord) {
     eventId: grant.eventId,
     boardId: grant.boardId,
     label: grant.label,
+    accountId: grant.accountId,
+    role: grant.role,
     tokenHash: record.tokenHash,
     createdAt: toDate(grant.createdAt),
     expiresAt: toDateOrNull(grant.expiresAt),
@@ -260,11 +267,12 @@ function showFromRow(row: ShowRow): Show {
   return {
     id: ShowId(row.id),
     title: row.title,
-    ownership: 'anonymous',
+    ownership: row.ownership as ShowOwnership,
     primaryQueueId: QueueId(row.primaryQueueId),
     createdAt: toMs(row.createdAt),
     lastActiveAt: toMs(row.lastActiveAt),
-    expiresAt: toMs(row.expiresAt),
+    expiresAt: toMsOrNull(row.expiresAt),
+    claimedAt: toMsOrNull(row.claimedAt),
     warning: ruleFromJson(row.warningRule),
     schedule: scheduleFromRow(row),
     eventId: row.eventId === null ? null : EventId(row.eventId),
@@ -545,7 +553,7 @@ function pairingFromRow(row: typeof devicePairings.$inferSelect): PairingSession
   };
 }
 
-function auditRows(audit: readonly AuditRecord[]) {
+export function auditRows(audit: readonly AuditRecord[]) {
   return audit.map((a) => ({
     id: a.id,
     showId: a.showId,
@@ -598,7 +606,8 @@ export class PgShowStore
         primaryQueueId: show.primaryQueueId,
         createdAt: toDate(show.createdAt),
         lastActiveAt: toDate(show.lastActiveAt),
-        expiresAt: toDate(show.expiresAt),
+        expiresAt: toDateOrNull(show.expiresAt),
+        claimedAt: toDateOrNull(show.claimedAt),
         warningRule: ruleToJson(aggregate.showWarning),
         ...scheduleColumns(aggregate.showSchedule),
         revision: aggregate.revision,
@@ -685,6 +694,33 @@ export class PgShowStore
     });
   }
 
+  /** M6: every grant of an Account (member grants). */
+  async listGrantsForAccount(accountId: AccountId): Promise<readonly AccessGrant[]> {
+    const rows = await this.db
+      .select()
+      .from(accessGrants)
+      .where(eq(accessGrants.accountId, accountId))
+      .orderBy(asc(accessGrants.createdAt));
+    return rows.map(grantFromRow);
+  }
+
+  /** M6: member grants scoped exactly to this Show or Event. */
+  async listMemberGrants(scope: OwnerScope): Promise<readonly AccessGrant[]> {
+    const rows = await this.db
+      .select()
+      .from(accessGrants)
+      .where(
+        and(
+          eq(accessGrants.kind, 'member'),
+          scope.showId !== null
+            ? eq(accessGrants.showId, scope.showId)
+            : eq(accessGrants.eventId, scope.eventId ?? ''),
+        ),
+      )
+      .orderBy(asc(accessGrants.createdAt));
+    return rows.map(grantFromRow);
+  }
+
   // --- Events (M5) ------------------------------------------------------------------------------
 
   async createEvent(agg: EventAggregate, grants: readonly NewGrantRecord[]): Promise<void> {
@@ -698,6 +734,8 @@ export class PgShowStore
         endsAt: toDateOrNull(e.endsAt),
         timeZone: e.timeZone,
         status: e.status,
+        ownership: e.ownership,
+        claimedAt: toDateOrNull(e.claimedAt),
         createdAt: toDate(e.createdAt),
         updatedAt: toDate(e.updatedAt),
         detailsRevision: e.revision,
@@ -733,6 +771,8 @@ export class PgShowStore
         endsAt: toMsOrNull(row.endsAt),
         timeZone: row.timeZone,
         status: row.status as EventStatus,
+        ownership: row.ownership as 'anonymous' | 'account',
+        claimedAt: toMsOrNull(row.claimedAt),
         createdAt: toMs(row.createdAt),
         updatedAt: toMs(row.updatedAt),
         revision: row.detailsRevision,
@@ -1072,7 +1112,8 @@ export class PgShowStore
         primaryQueueId: show.primaryQueueId,
         createdAt: toDate(show.createdAt),
         lastActiveAt: toDate(show.lastActiveAt),
-        expiresAt: toDate(show.expiresAt),
+        expiresAt: toDateOrNull(show.expiresAt),
+        claimedAt: toDateOrNull(show.claimedAt),
         warningRule: ruleToJson(show.warning),
         ...scheduleColumns(show.schedule),
         revision: 0,

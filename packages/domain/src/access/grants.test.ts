@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { BoardId, GrantId, ShowId } from '../ids';
-import { grantPermits, type AccessGrant } from './grants';
+import { AccountId, BoardId, EventId, GrantId, ShowId } from '../ids';
+import {
+  grantPermissions,
+  grantPermits,
+  permissionsOfRole,
+  ROLE_KEYS,
+  type AccessGrant,
+  type Permission,
+  type RoleKey,
+} from './grants';
 
 const show = ShowId('show-a');
 const other = ShowId('show-b');
@@ -13,6 +21,8 @@ const owner: AccessGrant = {
   eventId: null,
   boardId: null,
   label: null,
+  accountId: null,
+  role: null,
   createdAt: 0,
   expiresAt: null,
   revokedAt: null,
@@ -91,5 +101,92 @@ describe('grantPermits', () => {
         10,
       ),
     ).toBe(false);
+  });
+});
+
+describe('role bundles (M6, ADR-0012)', () => {
+  const event = EventId('event-a');
+  const member = (role: RoleKey, scope: 'show' | 'event'): AccessGrant => ({
+    ...owner,
+    id: GrantId(`m-${role}-${scope}`),
+    kind: 'member',
+    accountId: AccountId('acc-1'),
+    role,
+    showId: scope === 'show' ? show : null,
+    eventId: scope === 'event' ? event : null,
+  });
+  const onShow = { kind: 'show', showId: show } as const;
+  const onPlacedShow = { kind: 'show', showId: other, eventId: event } as const;
+  const onEvent = { kind: 'event', eventId: event } as const;
+
+  // Permission -> roles that hold it on a Show.
+  const matrix: readonly [Permission, readonly RoleKey[]][] = [
+    ['show.read', ['owner', 'master', 'operator', 'viewer']],
+    ['queue.read', ['owner', 'master', 'operator', 'viewer']],
+    ['schedule.read', ['owner', 'master', 'operator', 'viewer']],
+    ['timer.control', ['owner', 'master', 'operator']],
+    ['item.control', ['owner', 'master', 'operator']],
+    ['message.send', ['owner', 'master', 'operator']],
+    ['lock.request', ['owner', 'master', 'operator']],
+    ['queue.manage', ['owner', 'master']],
+    ['schedule.manage', ['owner', 'master']],
+    ['lock.manage', ['owner', 'master']],
+    ['lock.override', ['owner', 'master']],
+    ['board.manage', ['owner', 'master']],
+    ['board.share.manage', ['owner', 'master']],
+    ['role_link.manage', ['owner', 'master']],
+    ['member.manage', ['owner']],
+    ['api.manage', ['owner']],
+    ['show.claim', []],
+  ];
+
+  it.each(matrix)('%s on a Show is held by exactly %j', (permission, roles) => {
+    for (const role of ROLE_KEYS) {
+      expect(grantPermits(member(role, 'show'), permission, onShow, 1)).toBe(roles.includes(role));
+    }
+  });
+
+  it('a Show-scoped member never reaches another Show or an Event', () => {
+    for (const role of ROLE_KEYS) {
+      expect(grantPermits(member(role, 'show'), 'show.read', onPlacedShow, 1)).toBe(false);
+      expect(grantPermits(member(role, 'show'), 'event.read', onEvent, 1)).toBe(false);
+    }
+  });
+
+  it('an Event-scoped member covers the Event and every Show placed in it', () => {
+    expect(grantPermits(member('viewer', 'event'), 'event.read', onEvent, 1)).toBe(true);
+    expect(grantPermits(member('viewer', 'event'), 'event.manage', onEvent, 1)).toBe(false);
+    expect(grantPermits(member('master', 'event'), 'room.manage', onEvent, 1)).toBe(true);
+    expect(grantPermits(member('operator', 'event'), 'timer.control', onPlacedShow, 1)).toBe(true);
+    expect(grantPermits(member('operator', 'event'), 'queue.manage', onPlacedShow, 1)).toBe(false);
+    expect(
+      grantPermits(
+        member('operator', 'event'),
+        'timer.control',
+        { kind: 'show', showId: other },
+        1,
+      ),
+    ).toBe(false);
+  });
+
+  it('Event capabilities are only added to Event-scoped grants', () => {
+    expect(permissionsOfRole('owner', 'show')).not.toContain('event.manage');
+    expect(permissionsOfRole('owner', 'event')).toContain('event.manage');
+    expect(grantPermissions(member('owner', 'show'))).not.toContain('room.manage');
+  });
+
+  it('a member grant without role holds nothing; revoked members hold nothing', () => {
+    expect(grantPermissions({ ...member('owner', 'show'), role: null })).toEqual([]);
+    expect(grantPermits({ ...member('owner', 'show'), revokedAt: 1 }, 'show.read', onShow, 2)).toBe(
+      false,
+    );
+  });
+
+  it('anonymous owners may claim and issue role links, but not invite members or create API keys', () => {
+    expect(grantPermits(owner, 'show.claim', onShow, 1)).toBe(true);
+    expect(grantPermits(owner, 'role_link.manage', onShow, 1)).toBe(true);
+    expect(grantPermits(owner, 'member.manage', onShow, 1)).toBe(false);
+    expect(grantPermits(owner, 'api.manage', onShow, 1)).toBe(false);
+    expect(grantPermits(boardShare, 'show.claim', onShow, 1)).toBe(false);
   });
 });

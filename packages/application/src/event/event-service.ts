@@ -5,7 +5,9 @@ import type {
   ShowStateSnapshot,
 } from '@klockr/contracts';
 import {
+  AccountId,
   addRoom,
+  ANONYMOUS_SHOW_TTL_MS,
   BoardId,
   commitEvent,
   createEvent as createEventAggregate,
@@ -15,6 +17,7 @@ import {
   duplicateShow as duplicateShowAggregate,
   EventId,
   eventLockFor,
+  GrantId,
   moveRoom,
   ok,
   placeShow,
@@ -30,6 +33,8 @@ import {
   updateRoom,
   validateBoard,
   type Board,
+  type EpochMs,
+  type Event,
   type EventAggregate,
   type EventError,
   type EventLockTarget,
@@ -40,7 +45,13 @@ import {
 import type { CommandContext } from '../command';
 import { appError, type AppError, type CommandResult } from '../errors';
 import { stableStringify } from '../idempotency';
-import type { AuditRecord, DevicePresence, DeviceRepository, EventRepository } from '../ports';
+import type {
+  AuditRecord,
+  DevicePresence,
+  DeviceRepository,
+  EventRepository,
+  NewGrantRecord,
+} from '../ports';
 import { actorRef, type AuditDraft } from '../queue/mutate';
 import { sourcesFromDto, type ShowContextDto } from '../queue/projection';
 import { getShowState, newGrant, type ShowServiceDeps } from '../show/quick-timer';
@@ -677,7 +688,11 @@ export async function createShowInEvent(
     messages: [],
   };
   const owner = newGrant(deps, 'anonymous_owner', show.id, null);
-  await deps.shows.createShow(meta, aggregate, [owner.record]);
+  const ownership = await ownershipOfNewShow(show.id, agg.event, context, deps, now);
+  await deps.shows.createShow({ ...meta, ...ownership.show }, aggregate, [
+    owner.record,
+    ...ownership.grants,
+  ]);
   const placed = await placeIntoEvent(
     eventId,
     show.id,
@@ -763,11 +778,17 @@ export async function duplicateShow(
     primaryQueueId: copy.primaryQueueId,
     createdAt: now,
     lastActiveAt: now,
-    expiresAt: now + (meta.expiresAt - meta.createdAt),
+    expiresAt: now + ANONYMOUS_SHOW_TTL_MS,
+    claimedAt: null,
+    ownership: 'anonymous',
     eventId: null,
     roomId: null,
   };
   const owner = newGrant(deps, 'anonymous_owner', showId, null);
+  const sourceEvent = meta.eventId
+    ? ((await deps.eventStore.loadEvent(meta.eventId))?.event ?? null)
+    : null;
+  const ownership = await ownershipOfNewShow(showId, sourceEvent, context, deps, now);
   const audit: AuditRecord[] = [
     {
       id: deps.ids.uuid(),
@@ -780,7 +801,12 @@ export async function duplicateShow(
       details: { copyShowId: showId, title },
     },
   ];
-  await deps.shows.createShow(copyMeta, copy, [owner.record], audit);
+  await deps.shows.createShow(
+    { ...copyMeta, ...ownership.show },
+    copy,
+    [owner.record, ...ownership.grants],
+    audit,
+  );
   if (
     meta.eventId &&
     (await deps.authorizer.can(placementContext.actor, 'show.move', {
@@ -800,6 +826,48 @@ export async function duplicateShow(
     if (!placed.ok) return placed;
   }
   return ok({ showId, ownerToken: owner.token });
+}
+
+/**
+ * M6: who owns a Show created by a user (new Show in an Event, duplicate). A logged-in Account
+ * owns what it creates; a Show created inside a claimed Event belongs to that Event's Owners
+ * (never left to anonymous expiry). Otherwise it is an anonymous Show.
+ */
+async function ownershipOfNewShow(
+  showId: ShowId,
+  event: Event | null,
+  context: CommandContext,
+  deps: PlatformDeps,
+  now: EpochMs,
+): Promise<{ show: Partial<Show>; grants: NewGrantRecord[] }> {
+  const accounts = new Set<string>();
+  if (context.actor.kind === 'user') accounts.add(context.actor.id);
+  if (event?.ownership === 'account') {
+    const members = await deps.grants.listMemberGrants({ showId: null, eventId: event.id });
+    for (const g of members) {
+      if (g.role === 'owner' && g.revokedAt === null && g.accountId) accounts.add(g.accountId);
+    }
+  }
+  if (accounts.size === 0) return { show: {}, grants: [] };
+  return {
+    show: { ownership: 'account', claimedAt: now, expiresAt: null },
+    grants: [...accounts].map((accountId) => ({
+      tokenHash: null,
+      grant: {
+        id: GrantId(deps.ids.uuid()),
+        kind: 'member',
+        showId,
+        eventId: null,
+        boardId: null,
+        label: null,
+        accountId: AccountId(accountId),
+        role: 'owner',
+        createdAt: now,
+        expiresAt: null,
+        revokedAt: null,
+      },
+    })),
+  };
 }
 
 export type { AppError };

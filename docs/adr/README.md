@@ -18,3 +18,5 @@ If a future decision changes an Accepted ADR, add a new ADR and mark the old one
 - ADR-0008 — DEV/TST → ACC → PRD promotion model
 - ADR-0009 — single authoritative realtime server in V1; no Redis by default
 - ADR-0010 — background worker boundary
+- ADR-0011 — anonymous Event scope, Show placement and Device credentials
+- ADR-0012 — accounts, role bundles, temporary role links and API credentials

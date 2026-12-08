@@ -3,7 +3,11 @@ import type { ErrorCode, ErrorResponse } from '@klockr/contracts';
 
 const STATUS: Readonly<Record<ErrorCode, number>> = {
   validation_failed: 400,
+  unauthenticated: 401,
   forbidden: 403,
+  expired: 410,
+  rate_limited: 429,
+  not_configured: 503,
   not_found: 404,
   revision_conflict: 409,
   invalid_transition: 409,
@@ -27,5 +31,5 @@ export function errorBody(error: AppError): ErrorResponse {
 }
 
 export const unauthenticated: ErrorResponse = {
-  error: { code: 'forbidden', message: 'Missing or invalid credential' },
+  error: { code: 'unauthenticated', message: 'Missing or invalid credential' },
 };

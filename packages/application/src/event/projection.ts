@@ -178,6 +178,8 @@ export function toEventStateSnapshot(
       endsAt: agg.event.endsAt,
       timeZone: agg.event.timeZone,
       status: agg.event.status,
+      ownership: agg.event.ownership,
+      claimedAt: agg.event.claimedAt,
       revision: agg.event.revision,
     },
     rooms: agg.rooms.map((r) => ({

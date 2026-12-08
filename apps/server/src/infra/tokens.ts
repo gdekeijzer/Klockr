@@ -7,6 +7,8 @@ const PREFIX: Readonly<Record<TokenKind, string>> = {
   board: 'klb_',
   device: 'kld_',
   pairing: 'klp_',
+  session: 'kls_',
+  magic: 'klm_',
 };
 
 /**

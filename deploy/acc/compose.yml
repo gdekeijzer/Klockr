@@ -6,7 +6,8 @@
 #
 # Deploy template: paste into UGREEN Docker Composer as one project. Before the first start:
 #   1. replace CHANGE_ME_TO_A_LONG_RANDOM_PASSWORD in BOTH places below (letters/digits only);
-#   2. create the host directories (docs/DEPLOYMENT_UGREEN_ACC.md).
+#   2. fill in the SMTP settings of service `worker` (M6 sign-in e-mail);
+#   3. create the host directories (docs/DEPLOYMENT_UGREEN_ACC.md).
 #
 # Images: `latest` is convenient for ACC. For a reproducible ACC (and always for PRD) pin the
 # exact Git SHA that was built once by GitHub Actions, e.g.
@@ -108,6 +109,15 @@ services:
       DATABASE_URL: *database-url
       LOG_LEVEL: info
       TZ: Europe/Amsterdam
+      # M6: sign-in links (magic links) are sent from the outbox via your own SMTP server.
+      MAIL_TRANSPORT: smtp
+      MAIL_FROM: 'KLOCKR ACC <CHANGE_ME@example.com>'
+      SMTP_HOST: CHANGE_ME.example.com
+      SMTP_PORT: '587'
+      # 'true' = implicit TLS (usually port 465); 'false' = STARTTLS, which is then required.
+      SMTP_SECURE: 'false'
+      SMTP_USER: CHANGE_ME
+      SMTP_PASSWORD: CHANGE_ME
     # No port and no health endpoint; it logs every cycle to stdout.
     depends_on:
       db:
@@ -116,6 +126,8 @@ services:
         condition: service_completed_successfully
     networks:
       - internal
+      # Outbound SMTP (the internal network has no route to the outside world).
+      - edge
 
   web:
     image: ghcr.io/gdekeijzer/klockr-web:latest

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Chip } from '../../../components/Chip';
+import { ClaimNotice } from '../../../components/ClaimNotice';
 import { connectionChip } from '../../../components/connection';
 import type { EventRealtime } from '../../../lib/use-realtime';
 import styles from '../../show/[showId]/show.module.css';
@@ -28,8 +29,9 @@ export function EventFrame(props: {
         <div className={styles.brand}>KLOCKR</div>
         <h1>No access to this Event in this browser</h1>
         <p>
-          This Event can only be managed from the browser that created it.{' '}
-          <Link href="/">Create a Quick Timer</Link> or <Link href="/event/new">plan an Event</Link>
+          An anonymous Event can only be managed from the browser that created it. If it was saved
+          to an account, <Link href={`/login?returnTo=/event/${eventId}`}>sign in</Link>. Or{' '}
+          <Link href="/">create a Quick Timer</Link> or <Link href="/event/new">plan an Event</Link>
           .
         </p>
       </main>
@@ -85,6 +87,15 @@ export function EventFrame(props: {
           <strong>Connection to the KLOCKR server lost.</strong> Changes are disabled until the
           connection is restored. Live values continue from the last confirmed state.
         </div>
+      )}
+      {props.view === 'dashboard' && rt.state && (
+        <ClaimNotice
+          scope={{ kind: 'event', id: eventId }}
+          ownership={rt.state.event.ownership}
+          expiresAt={null}
+          now={now}
+          variant="bar"
+        />
       )}
       {props.children}
     </div>

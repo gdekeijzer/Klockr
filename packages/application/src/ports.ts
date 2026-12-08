@@ -1,6 +1,10 @@
 import type {
   AccessGrant,
+  Account,
+  AccountId,
+  AccountSession,
   ActorRef,
+  MagicLinkChallenge,
   BoardId,
   Device,
   DeviceId,
@@ -69,7 +73,8 @@ export interface ShowLocator {
 /** Durable record of a newly issued credential. Only the hash of the secret is stored. */
 export interface NewGrantRecord {
   readonly grant: AccessGrant;
-  readonly tokenHash: string;
+  /** Null for grants without a secret of their own (M6 member grants). */
+  readonly tokenHash: string | null;
 }
 
 export interface ShowRepository extends ShowLocator {
@@ -187,13 +192,26 @@ export interface GrantRepository {
   revokeGrant(id: GrantId, at: EpochMs, audit?: readonly AuditRecord[]): Promise<void>;
   /** M5: persist a new grant together with its audit record. */
   createWithAudit(record: NewGrantRecord, audit: readonly AuditRecord[]): Promise<void>;
+  /** M6: every grant held by an Account (member grants; including revoked ones). */
+  listGrantsForAccount(accountId: AccountId): Promise<readonly AccessGrant[]>;
+  /** M6: member grants scoped exactly to this Show or Event (including revoked ones). */
+  listMemberGrants(scope: OwnerScope): Promise<readonly AccessGrant[]>;
 }
 
 /**
  * Credential families: `owner` (anonymous Show owner), `event` (anonymous Event owner),
- * `board` (Board share), `device` (paired Device), `pairing` (display-side pairing secret).
+ * `board` (Board share), `device` (paired Device), `pairing` (display-side pairing secret),
+ * `session` (Account session), `magic` (magic link).
  */
-export type TokenKind = 'owner' | 'event' | 'board' | 'device' | 'pairing';
+export type TokenKind =
+  | 'owner'
+  | 'event'
+  | 'board'
+  | 'device'
+  | 'pairing'
+  // M6: Account session cookie and magic link.
+  | 'session'
+  | 'magic';
 
 /**
  * Issues and hashes opaque high-entropy credentials. Implementations must use a CSPRNG and a
@@ -282,4 +300,88 @@ export type ApplicationEvent =
  */
 export interface EventPublisher {
   publish(event: ApplicationEvent): Promise<void>;
+}
+
+/** An e-mail to deliver (written to the outbox by the server, sent by the worker). */
+export interface OutgoingEmail {
+  readonly id: string;
+  readonly to: string;
+  readonly subject: string;
+  readonly text: string;
+  readonly createdAt: EpochMs;
+}
+
+/** M6: Accounts, magic link challenges and sessions. Only hashes of secrets are stored. */
+export interface AccountRepository {
+  findAccountById(id: AccountId): Promise<Account | null>;
+  findAccountByEmail(email: string): Promise<Account | null>;
+  /** Challenges created for this address since `since` (abuse protection). */
+  countMagicLinksSince(email: string, since: EpochMs): Promise<number>;
+  /** Persist the challenge and its e-mail in ONE transaction (outbox). */
+  createMagicLink(
+    challenge: MagicLinkChallenge,
+    tokenHash: string,
+    email: OutgoingEmail,
+  ): Promise<void>;
+  findMagicLinkByTokenHash(tokenHash: string): Promise<MagicLinkChallenge | null>;
+  /**
+   * Complete a login atomically: consume the challenge (compare-and-set: only if still
+   * unconsumed), find or create the Account for its e-mail (`candidate` is used when none
+   * exists), record the login and create the session. `revision_conflict` when the challenge
+   * was consumed concurrently.
+   */
+  completeLogin(
+    consumed: MagicLinkChallenge,
+    candidate: Account,
+    session: Omit<AccountSession, 'accountId'>,
+    sessionTokenHash: string,
+  ): Promise<Result<{ readonly account: Account; readonly session: AccountSession }, AppError>>;
+  findSessionByTokenHash(tokenHash: string): Promise<AccountSession | null>;
+  revokeSession(id: string, at: EpochMs): Promise<void>;
+  /** Shows / Events the Account holds an active member grant for, with display names. */
+  listAccountScopes(accountId: AccountId, now: EpochMs): Promise<readonly AccountScopeRow[]>;
+}
+
+export interface AccountScopeRow {
+  readonly grant: AccessGrant;
+  readonly kind: 'show' | 'event';
+  readonly id: string;
+  readonly title: string;
+  readonly event: { readonly id: string; readonly name: string } | null;
+}
+
+/**
+ * M6: claiming anonymous Shows/Events. Each call is one transaction with compare-and-set on
+ * the anonymous ownership; `invalid_transition` when it was claimed concurrently.
+ */
+export interface ClaimRepository {
+  claimShow(
+    showId: ShowId,
+    claimedAt: EpochMs,
+    ownerGrant: AccessGrant,
+    audit: readonly AuditRecord[],
+  ): Promise<Result<void, AppError>>;
+  /** Claims the Event and the given (anonymous) Shows placed in it. */
+  claimEvent(
+    eventId: EventId,
+    claimedAt: EpochMs,
+    grants: readonly AccessGrant[],
+    showIds: readonly ShowId[],
+    audit: readonly AuditRecord[],
+  ): Promise<Result<void, AppError>>;
+}
+
+/** M6: worker side of the e-mail outbox. */
+export interface EmailOutbox {
+  /** Lock up to `limit` undelivered messages (skipping ones locked by another worker). */
+  takePending(limit: number, now: EpochMs): Promise<readonly OutgoingEmail[]>;
+  /** Delivered: mark sent and erase the body (it may contain a login token). */
+  markSent(id: string, at: EpochMs): Promise<void>;
+  /** Failed attempt: count it and retry later (gives up after a few attempts). */
+  markFailed(id: string, at: EpochMs, reason: string): Promise<void>;
+}
+
+/** M6: delivers e-mail (SMTP adapter; a log adapter for local development). */
+export interface MailTransport {
+  send(email: OutgoingEmail): Promise<void>;
 }
