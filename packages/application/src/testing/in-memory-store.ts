@@ -6,6 +6,8 @@ import {
   type AccountId,
   type AccountSession,
   type MagicLinkChallenge,
+  type MemberInvitation,
+  type RoleKey,
   type Board,
   type BoardId,
   type Device,
@@ -33,6 +35,7 @@ import type {
   AccountScopeRow,
   ClaimRepository,
   EmailOutbox,
+  InvitationRepository,
   OutgoingEmail,
   AuditRecord,
   AuditRepository,
@@ -66,7 +69,8 @@ export class InMemoryStore
     DeviceRepository,
     AccountRepository,
     ClaimRepository,
-    EmailOutbox
+    EmailOutbox,
+    InvitationRepository
 {
   readonly shows = new Map<string, Show>();
   readonly events = new Map<string, EventAggregate>();
@@ -79,6 +83,7 @@ export class InMemoryStore
   readonly magicLinks = new Map<string, { challenge: MagicLinkChallenge; tokenHash: string }>();
   readonly outbox: { email: OutgoingEmail; sentAt: EpochMs | null; attempts: number }[] = [];
   readonly audit: AuditRecord[] = [];
+  readonly invitations = new Map<string, { invitation: MemberInvitation; tokenHash: string }>();
 
   /** All Queues of all Shows (compatibility view for tests). */
   get queues(): Map<string, QueueState> {
@@ -339,6 +344,107 @@ export class InMemoryStore
         )
         .sort((a, b) => a.createdAt - b.createdAt),
     );
+  }
+
+  listRoleLinks(scope: OwnerScope): Promise<readonly AccessGrant[]> {
+    return Promise.resolve(
+      [...this.grants.values()]
+        .map((r) => r.grant)
+        .filter(
+          (g) =>
+            g.kind === 'role_link' &&
+            (scope.showId !== null ? g.showId === scope.showId : g.eventId === scope.eventId),
+        )
+        .sort((a, b) => a.createdAt - b.createdAt),
+    );
+  }
+
+  updateMemberRole(id: GrantId, role: RoleKey, audit: readonly AuditRecord[]): Promise<void> {
+    const found = this.grants.get(id);
+    if (found) this.grants.set(id, { ...found, grant: { ...found.grant, role } });
+    this.audit.push(...audit);
+    return Promise.resolve();
+  }
+
+  // --- Invitations (M6) -------------------------------------------------------------------------
+
+  createInvitation(
+    invitation: MemberInvitation,
+    tokenHash: string,
+    email: OutgoingEmail,
+    audit: readonly AuditRecord[],
+  ): Promise<void> {
+    this.invitations.set(invitation.id, { invitation, tokenHash });
+    this.outbox.push({ email, sentAt: null, attempts: 0 });
+    this.audit.push(...audit);
+    return Promise.resolve();
+  }
+
+  findInvitation(id: string): Promise<MemberInvitation | null> {
+    return Promise.resolve(this.invitations.get(id)?.invitation ?? null);
+  }
+
+  findInvitationByTokenHash(tokenHash: string): Promise<MemberInvitation | null> {
+    const found = [...this.invitations.values()].find((i) => i.tokenHash === tokenHash);
+    return Promise.resolve(found?.invitation ?? null);
+  }
+
+  listInvitations(scope: OwnerScope): Promise<readonly MemberInvitation[]> {
+    return Promise.resolve(
+      [...this.invitations.values()]
+        .map((i) => i.invitation)
+        .filter((i) =>
+          scope.showId !== null ? i.showId === scope.showId : i.eventId === scope.eventId,
+        )
+        .sort((a, b) => a.createdAt - b.createdAt),
+    );
+  }
+
+  revokeInvitation(id: string, at: EpochMs, audit: readonly AuditRecord[]): Promise<void> {
+    const found = this.invitations.get(id);
+    if (found) {
+      this.invitations.set(id, { ...found, invitation: { ...found.invitation, revokedAt: at } });
+    }
+    this.audit.push(...audit);
+    return Promise.resolve();
+  }
+
+  async completeInvitation(
+    accepted: MemberInvitation,
+    candidate: Account,
+    session: Omit<AccountSession, 'accountId'>,
+    sessionTokenHash: string,
+    build: (account: Account) => {
+      readonly grant: AccessGrant;
+      readonly audit: readonly AuditRecord[];
+    },
+  ): Promise<Result<{ account: Account; session: AccountSession; joined: boolean }, AppError>> {
+    const stored = this.invitations.get(accepted.id);
+    if (!stored || stored.invitation.acceptedAt !== null || stored.invitation.revokedAt !== null) {
+      return appError('revision_conflict', 'Invitation already used');
+    }
+    this.invitations.set(accepted.id, { ...stored, invitation: accepted });
+    const existing = await this.findAccountByEmail(accepted.email);
+    const account: Account = existing
+      ? { ...existing, lastLoginAt: candidate.lastLoginAt }
+      : candidate;
+    this.accounts.set(account.id, account);
+    const full: AccountSession = { ...session, accountId: account.id };
+    this.sessions.set(full.id, { session: full, tokenHash: sessionTokenHash });
+    const already = [...this.grants.values()].some(
+      ({ grant: g }) =>
+        g.kind === 'member' &&
+        g.accountId === account.id &&
+        g.revokedAt === null &&
+        g.showId === accepted.showId &&
+        g.eventId === accepted.eventId,
+    );
+    if (!already) {
+      const built = build(account);
+      this.grants.set(built.grant.id, { grant: built.grant, tokenHash: null });
+      this.audit.push(...built.audit);
+    }
+    return ok({ account, session: full, joined: !already });
   }
 
   // --- Accounts (M6) ----------------------------------------------------------------------------
@@ -656,6 +762,8 @@ const TOKEN_PREFIX: Readonly<Record<TokenKind, string>> = {
   pairing: 'klp',
   session: 'kls',
   magic: 'klm',
+  role: 'klr',
+  invite: 'kli',
 };
 
 /** Deterministic token service for tests. Production uses a CSPRNG + SHA-256 (apps/server). */

@@ -5,6 +5,9 @@ import {
   grantPermits,
   permissionsOfRole,
   ROLE_KEYS,
+  ROLE_LINK_DEFAULT_TTL_MS,
+  ROLE_LINK_MAX_TTL_MS,
+  roleLinkTtl,
   type AccessGrant,
   type Permission,
   type RoleKey,
@@ -188,5 +191,51 @@ describe('role bundles (M6, ADR-0012)', () => {
     expect(grantPermits(owner, 'member.manage', onShow, 1)).toBe(false);
     expect(grantPermits(owner, 'api.manage', onShow, 1)).toBe(false);
     expect(grantPermits(boardShare, 'show.claim', onShow, 1)).toBe(false);
+  });
+});
+
+describe('role links (M6, ADR-0012 §7)', () => {
+  const link = (role: RoleKey): AccessGrant => ({
+    ...owner,
+    id: GrantId(`r-${role}`),
+    kind: 'role_link',
+    role,
+    label: 'Stage manager',
+    expiresAt: 1_000,
+  });
+  const onShow = { kind: 'show', showId: show } as const;
+
+  it('carries the bundle of its role', () => {
+    expect(grantPermits(link('operator'), 'timer.control', onShow, 1)).toBe(true);
+    expect(grantPermits(link('operator'), 'queue.manage', onShow, 1)).toBe(false);
+    expect(grantPermits(link('master'), 'lock.override', onShow, 1)).toBe(true);
+    expect(grantPermits(link('viewer'), 'show.read', onShow, 1)).toBe(true);
+    expect(grantPermits(link('viewer'), 'timer.control', onShow, 1)).toBe(false);
+  });
+
+  it('never hands out further access, membership, integrations or ownership', () => {
+    for (const p of [
+      'role_link.manage',
+      'member.manage',
+      'api.manage',
+      'show.claim',
+    ] as Permission[]) {
+      expect(grantPermits(link('master'), p, onShow, 1)).toBe(false);
+      expect(grantPermits(link('owner'), p, onShow, 1)).toBe(false);
+    }
+  });
+
+  it('stops at its expiry and on revocation', () => {
+    expect(grantPermits(link('operator'), 'show.read', onShow, 1_000)).toBe(false);
+    expect(grantPermits({ ...link('operator'), revokedAt: 5 }, 'show.read', onShow, 6)).toBe(false);
+  });
+
+  it('lifetime defaults to 24 h and is bounded to 15 min .. 7 days', () => {
+    expect(roleLinkTtl(undefined)).toBe(ROLE_LINK_DEFAULT_TTL_MS);
+    expect(roleLinkTtl(null)).toBe(ROLE_LINK_DEFAULT_TTL_MS);
+    expect(roleLinkTtl(ROLE_LINK_MAX_TTL_MS)).toBe(ROLE_LINK_MAX_TTL_MS);
+    expect(roleLinkTtl(ROLE_LINK_MAX_TTL_MS + 1)).toBeNull();
+    expect(roleLinkTtl(60_000)).toBeNull();
+    expect(roleLinkTtl(1.5)).toBeNull();
   });
 });

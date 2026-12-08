@@ -445,7 +445,8 @@ export const accessGrants = pgTable(
     boardId: uuid('board_id').references(() => boards.id, { onDelete: 'cascade' }),
     /** M5: optional label of a Board share link (management only). */
     label: text('label'),
-    /** M6: the Account of a `member` grant, and its role (permission bundle key). */
+    /** M6: the Account of a `member` grant, and the role (permission bundle key) of a
+     * `member` or `role_link` grant. */
     accountId: uuid('account_id').references(() => accounts.id, { onDelete: 'cascade' }),
     role: text('role'),
     /** Null for grants without a secret of their own (member grants). */
@@ -457,7 +458,12 @@ export const accessGrants = pgTable(
   (t) => [
     check(
       'access_grants_kind_check',
-      sql`${t.kind} in ('anonymous_owner', 'anonymous_event_owner', 'board_share', 'member')`,
+      sql`${t.kind} in ('anonymous_owner', 'anonymous_event_owner', 'board_share', 'member', 'role_link')`,
+    ),
+    /** M6: a role link always has a secret, a role and an expiry. */
+    check(
+      'access_grants_role_link_check',
+      sql`${t.kind} <> 'role_link' or (${t.role} is not null and ${t.tokenHash} is not null and ${t.expiresAt} is not null)`,
     ),
     check(
       'access_grants_member_check',

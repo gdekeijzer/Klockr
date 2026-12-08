@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { epochMsSchema } from './common';
 import type { BoardStateSnapshot } from './board';
+import type { AccessSnapshot } from './collaboration';
 import type { DeviceDisplaySnapshot, DeviceSnapshot, EventStateSnapshot } from './event';
 import type { ShowStateSnapshot } from './show';
 import type { TimerSnapshot } from './timer';
@@ -32,7 +33,15 @@ export const realtimeEvents = {
   devices: 'devices.state',
   /** server -> Board/Device (M5): the credential was revoked; the client stops reconnecting. */
   revoked: 'access.revoked',
+  /**
+   * server -> one management client (M6): its effective access on the Show/Event, on connect
+   * and whenever it changes (role changed). Per socket, never broadcast.
+   */
+  access: 'access.state',
 } as const;
+
+/** Why a realtime credential was cut off. */
+export type RevokedReason = 'share_revoked' | 'device_revoked' | 'access_revoked';
 
 /** Handshake `auth` payload. Operators authenticate by cookie and name the Show; Boards by token. */
 export const realtimeAuthSchema = z.union([
@@ -57,7 +66,8 @@ export interface ServerToClientEvents {
   'event.state': (state: EventStateSnapshot) => void;
   'device.snapshot': (snapshot: DeviceDisplaySnapshot) => void;
   'devices.state': (state: { devices: DeviceSnapshot[] }) => void;
-  'access.revoked': (payload: { reason: 'share_revoked' | 'device_revoked' }) => void;
+  'access.revoked': (payload: { reason: RevokedReason }) => void;
+  'access.state': (access: AccessSnapshot) => void;
 }
 
 export interface ClientToServerEvents {

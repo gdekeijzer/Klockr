@@ -20,6 +20,7 @@ import Link from 'next/link';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import { Chip } from '../../../components/Chip';
 import { ClaimNotice } from '../../../components/ClaimNotice';
+import { can } from '../../../lib/access';
 import { ProgressBar } from '../../../components/ProgressBar';
 import { ScheduleBar } from '../../../components/ScheduleBar';
 import { useShowSchedule } from '../../../lib/use-schedule';
@@ -107,10 +108,18 @@ export function OperatorView({ showId }: { showId: string }) {
   const current = queue?.items.find((i) => i.id === queue.currentItemId) ?? null;
   const next = queue?.items.find((i) => i.id === queue.nextItemId) ?? null;
   const currentTimer = current ? (rt.timers[current.id] ?? null) : null;
-  const disabled = !live || pending !== null;
+  const access = rt.access;
+  // Live operation needs Operator capabilities; a Viewer link follows along read-only.
+  const mayOperate = can(access, 'timer.control') || can(access, 'item.control');
+  const disabled = !live || pending !== null || !mayOperate;
 
   return (
     <ShowFrame showId={showId} view="operator" rt={rt} now={now}>
+      {access && !mayOperate && (
+        <div className={styles.readOnlyNote} data-testid="read-only-note">
+          View only — your access does not include operating this Show.
+        </div>
+      )}
       {queue && schedule && <ScheduleBar queue={queue} schedule={schedule} />}
       {rt.state && queue && (
         <QueueTabs
@@ -176,6 +185,7 @@ export function OperatorView({ showId }: { showId: string }) {
               timers={rt.timers}
               showId={showId}
               disabled={disabled}
+              canPlan={can(access, 'queue.manage')}
               onQueue={(body) => void queueAction(body)}
               onStopTimer={(id) => void timerAction(id, { type: 'timer.stop' })}
             />
@@ -187,12 +197,12 @@ export function OperatorView({ showId }: { showId: string }) {
             <MessagePanel
               state={rt.state}
               now={now}
-              disabled={disabled}
+              disabled={!live || pending !== null || !can(access, 'message.send')}
               onCommand={(body) => void queueAction(body)}
             />
           )}
-          <SharePanel showId={showId} disabled={!live} />
-          {rt.show && (
+          {can(access, 'board.share') && <SharePanel showId={showId} disabled={!live} />}
+          {rt.show && (can(access, 'show.claim') || rt.show.ownership === 'account') && (
             <ClaimNotice
               scope={{ kind: 'show', id: showId }}
               ownership={rt.show.ownership}
@@ -588,6 +598,8 @@ function QueuePreview(props: {
   timers: Readonly<Record<string, TimerSnapshot>>;
   showId: string;
   disabled: boolean;
+  /** Link to Master only when this browser may plan (M6). */
+  canPlan: boolean;
   onQueue: (body: QueueCommandBody) => void;
   onStopTimer: (queueItemId: string) => void;
 }) {
@@ -606,9 +618,11 @@ function QueuePreview(props: {
     <section className={styles.panel} aria-label="Queue">
       <div className={styles.panelHead}>
         <span className="label">Queue</span>
-        <Link className={styles.link} href={`/show/${props.showId}/master`}>
-          Open Master
-        </Link>
+        {props.canPlan && (
+          <Link className={styles.link} href={`/show/${props.showId}/master`}>
+            Open Master
+          </Link>
+        )}
       </div>
       <ol className={styles.list} data-testid="queue-preview">
         {visible.map((item) => {

@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { Chip } from '../../../components/Chip';
 import { ClaimNotice } from '../../../components/ClaimNotice';
 import { connectionChip } from '../../../components/connection';
+import { accessChip, can, viewAllowed, type ManagementView } from '../../../lib/access';
 import type { ShowRealtime } from '../../../lib/use-realtime';
 import styles from './show.module.css';
 
@@ -15,12 +16,25 @@ import styles from './show.module.css';
  */
 export function ShowFrame(props: {
   showId: string;
-  view: 'operator' | 'master' | 'boards';
+  view: ManagementView;
   rt: ShowRealtime;
   now: number;
   children: ReactNode;
 }) {
   const { showId, view, rt, now } = props;
+
+  if (rt.revoked) {
+    return (
+      <main className={styles.denied} data-testid="access-revoked">
+        <div className={styles.brand}>KLOCKR</div>
+        <h1>Access ended</h1>
+        <p>
+          The link or membership that gave this browser access was revoked. Ask the production for a
+          new link.
+        </p>
+      </main>
+    );
+  }
 
   if (rt.denied) {
     return (
@@ -28,42 +42,49 @@ export function ShowFrame(props: {
         <div className={styles.brand}>KLOCKR</div>
         <h1>No control access in this browser</h1>
         <p>
-          An anonymous Show can only be operated from the browser that created it. If it was saved
-          to an account, <Link href={`/login?returnTo=/show/${showId}/master`}>sign in</Link>.
-          Otherwise ask for the Speaker Board link to follow along, or{' '}
-          <Link href="/">create a new Quick Timer</Link>.
+          An anonymous Show can only be operated from the browser that created it, or with a role
+          link from its production. If it was saved to an account,{' '}
+          <Link href={`/login?returnTo=/show/${showId}/master`}>sign in</Link>. Otherwise ask for a
+          role link or the Speaker Board link, or <Link href="/">create a new Quick Timer</Link>.
         </p>
       </main>
     );
   }
 
   const live = rt.status === 'connected';
+  const access = rt.access;
+  const chip = accessChip(access, now);
+  const tabs: { view: ManagementView; label: string; href: string }[] = [
+    { view: 'operator', label: 'Operator', href: `/show/${showId}` },
+    { view: 'master', label: 'Master', href: `/show/${showId}/master` },
+    { view: 'boards', label: 'Boards', href: `/show/${showId}/boards` },
+    { view: 'people', label: 'People', href: `/show/${showId}/people` },
+  ];
+  // Request Unlock reaches everyone who may unlock (OPEN_QUESTIONS #39): in-app, live.
+  // A Show-level lock appears in every Queue's projection: count each request once.
+  const unlockRequests = can(access, 'lock.manage')
+    ? new Set(rt.state?.queues.flatMap((q) => q.unlockRequests.map((r) => r.id)) ?? []).size
+    : 0;
+  // Until the access snapshot arrives, keep the current view (no flash of a refusal).
+  const refusedRole = access !== null && !viewAllowed(view, access) ? access.role : undefined;
+  const refused = refusedRole !== undefined;
   return (
     <div className={styles.shell}>
       <header className={styles.header}>
         <div className={styles.brand}>KLOCKR</div>
         <nav className={styles.tabs} aria-label="Show views">
-          <Link
-            className={styles.tab}
-            href={`/show/${showId}`}
-            aria-current={view === 'operator' ? 'page' : undefined}
-          >
-            Operator
-          </Link>
-          <Link
-            className={styles.tab}
-            href={`/show/${showId}/master`}
-            aria-current={view === 'master' ? 'page' : undefined}
-          >
-            Master
-          </Link>
-          <Link
-            className={styles.tab}
-            href={`/show/${showId}/boards`}
-            aria-current={view === 'boards' ? 'page' : undefined}
-          >
-            Boards
-          </Link>
+          {tabs
+            .filter((t) => t.view === view || access === null || viewAllowed(t.view, access))
+            .map((t) => (
+              <Link
+                key={t.view}
+                className={styles.tab}
+                href={t.href}
+                aria-current={view === t.view ? 'page' : undefined}
+              >
+                {t.label}
+              </Link>
+            ))}
         </nav>
         <div className={styles.showName}>
           {rt.show?.context && (
@@ -91,6 +112,32 @@ export function ShowFrame(props: {
           </span>
         </div>
         <div className={styles.headerRight}>
+          {unlockRequests > 0 && (
+            <Link
+              href={`/show/${showId}/master`}
+              className={styles.link}
+              data-testid="unlock-requests"
+              title="Open unlock requests"
+            >
+              <Chip
+                spec={{
+                  label: `${String(unlockRequests)} UNLOCK ${unlockRequests === 1 ? 'REQUEST' : 'REQUESTS'}`,
+                  variant: 'warning',
+                }}
+              />
+            </Link>
+          )}
+          {chip && (
+            <span
+              title={
+                access?.via === 'role_link'
+                  ? `Temporary access${access.label ? ` (${access.label})` : ''}`
+                  : 'Your role'
+              }
+            >
+              <Chip spec={chip} testId="access-chip" />
+            </span>
+          )}
           <Chip spec={connectionChip(rt.status)} testId="connection-status" />
           <div className={styles.clock}>
             <span className="label">Current time</span>
@@ -106,17 +153,29 @@ export function ShowFrame(props: {
         </div>
       )}
 
-      {view === 'master' && rt.show && (
-        <ClaimNotice
-          scope={{ kind: 'show', id: showId }}
-          ownership={rt.show.ownership}
-          expiresAt={rt.show.expiresAt}
-          now={now}
-          variant="bar"
-        />
-      )}
+      {view === 'master' &&
+        rt.show &&
+        (can(access, 'show.claim') || rt.show.ownership === 'account') && (
+          <ClaimNotice
+            scope={{ kind: 'show', id: showId }}
+            ownership={rt.show.ownership}
+            expiresAt={rt.show.expiresAt}
+            now={now}
+            variant="bar"
+          />
+        )}
 
-      {props.children}
+      {refused ? (
+        <main className={styles.denied} data-testid="view-refused">
+          <h1>Not part of your access</h1>
+          <p>
+            Your access{refusedRole ? ` (${refusedRole})` : ''} does not include this view.{' '}
+            <Link href={`/show/${showId}`}>Open the Operator view</Link>.
+          </p>
+        </main>
+      ) : (
+        props.children
+      )}
     </div>
   );
 }

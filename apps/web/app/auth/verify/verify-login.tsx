@@ -2,21 +2,10 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState, useSyncExternalStore } from 'react';
+import { useState } from 'react';
 import { ApiError, verifyMagicLink } from '../../../lib/api';
+import { useFragmentToken } from '../../../lib/fragment-token';
 import styles from '../../home.module.css';
-
-let captured: string | null | undefined;
-const noSubscription = () => () => undefined;
-
-/** Read the token from the URL fragment once and drop it from the address bar and history. */
-function readFragmentToken(): string | null {
-  if (captured === undefined) {
-    captured = new URLSearchParams(window.location.hash.slice(1)).get('token');
-    if (window.location.hash) window.history.replaceState(null, '', window.location.pathname);
-  }
-  return captured;
-}
 
 /**
  * Landing page of the magic link. The token is in the URL fragment (never sent to a server or
@@ -26,7 +15,7 @@ function readFragmentToken(): string | null {
 export function VerifyLogin() {
   const router = useRouter();
   // undefined while server-rendering/hydrating; then the token from the fragment (or null).
-  const token = useSyncExternalStore(noSubscription, readFragmentToken, () => undefined);
+  const token = useFragmentToken();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

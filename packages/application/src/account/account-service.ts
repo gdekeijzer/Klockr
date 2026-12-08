@@ -21,13 +21,20 @@ import {
 import type { Actor, CommandContext } from '../command';
 import { appError, type CommandResult } from '../errors';
 import type { PlatformDeps } from '../event/event-service';
-import type { AccountRepository, AuditRecord, ClaimRepository } from '../ports';
+import type {
+  AccountRepository,
+  AuditRecord,
+  ClaimRepository,
+  InvitationRepository,
+} from '../ports';
 import { actorRef } from '../queue/mutate';
 
 /** Dependencies of the M6 account use cases (ADR-0012). */
 export interface AccountDeps extends PlatformDeps {
   readonly accounts: AccountRepository;
   readonly claims: ClaimRepository;
+  /** M6: member invitations. */
+  readonly invitations: InvitationRepository;
   /**
    * Public origin for links in e-mails (`KLOCKR_PUBLIC_URL`). Never derived from the request
    * Host header: a spoofed Host would send a valid login token to another domain.

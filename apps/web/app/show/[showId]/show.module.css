@@ -560,3 +560,13 @@
   gap: var(--k-spacing-1);
   color: var(--k-text-secondary);
 }
+
+/* M6: a Viewer (role link or member) follows along without controls. */
+.readOnlyNote {
+  margin: var(--k-spacing-3) var(--k-spacing-5) 0;
+  padding: var(--k-spacing-2) var(--k-spacing-4);
+  border: 1px solid var(--k-border-subtle);
+  border-radius: var(--k-radius-control);
+  color: var(--k-text-secondary);
+  font-size: 14px;
+}

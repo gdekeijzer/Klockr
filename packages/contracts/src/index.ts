@@ -1,5 +1,6 @@
 export * from './account';
 export * from './board';
+export * from './collaboration';
 export * from './commands';
 export * from './common';
 export * from './event';

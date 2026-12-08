@@ -6,7 +6,6 @@ import {
   getShowStateWithContext,
   readSharedBoard,
   recordDevicePresence,
-  type Actor,
   type AccountDeps,
 } from '@klockr/application';
 import {
@@ -16,36 +15,26 @@ import {
   type ClientToServerEvents,
   type ServerToClientEvents,
 } from '@klockr/contracts';
-import { LAST_SEEN_WRITE_INTERVAL_MS, ShowId, type BoardId, type Device } from '@klockr/domain';
+import { LAST_SEEN_WRITE_INTERVAL_MS, ShowId, type Device } from '@klockr/domain';
 import { parseCookie } from 'cookie';
 import type { Server as HttpServer } from 'node:http';
-import { Server, type Socket } from 'socket.io';
+import { Server } from 'socket.io';
 import { eventManagementFromCookies, managementFromCookies } from '../http/auth';
 import { FixedWindowLimiter } from '../infra/rate-limiter';
-import { boardRoom, deviceRoom, eventRoom, grantRoom, operatorRoom, type RealtimeHub } from './hub';
-
-type Subscription =
-  | { readonly role: 'operator'; readonly showId: ShowId; readonly actor: Actor }
-  | {
-      readonly role: 'board';
-      readonly boardId: BoardId;
-      readonly grantId: string;
-      readonly actor: Actor;
-    }
-  | { readonly role: 'event'; readonly eventId: string; readonly actor: Actor }
-  | { readonly role: 'device'; readonly device: Device };
-
-interface SocketData {
-  subscription: Subscription;
-}
+import {
+  accessRoom,
+  boardRoom,
+  deviceRoom,
+  eventRoom,
+  grantRoom,
+  operatorRoom,
+  sendAccess,
+  type KlockrSocket,
+  type RealtimeHub,
+  type SocketData,
+} from './hub';
 
 type KlockrServer = Server<
-  ClientToServerEvents,
-  ServerToClientEvents,
-  Record<string, never>,
-  SocketData
->;
-type KlockrSocket = Socket<
   ClientToServerEvents,
   ServerToClientEvents,
   Record<string, never>,
@@ -182,10 +171,14 @@ export function attachRealtime(
       // Join first, then snapshot: a transition between the two is delivered as a newer revision.
       switch (sub.role) {
         case 'operator': {
-          await socket.join(operatorRoom(sub.showId));
+          await socket.join([operatorRoom(sub.showId), accessRoom(sub.actor)]);
           const state = await getShowStateWithContext(sub.showId, { actor: sub.actor }, services);
-          if (state.ok) socket.emit(realtimeEvents.showSnapshot, state.value);
-          else socket.disconnect(true);
+          if (!state.ok) {
+            socket.disconnect(true);
+            return;
+          }
+          await sendAccess(socket, services);
+          socket.emit(realtimeEvents.showSnapshot, state.value);
           return;
         }
         case 'board': {
@@ -196,10 +189,14 @@ export function attachRealtime(
           return;
         }
         case 'event': {
-          await socket.join(eventRoom(sub.eventId));
+          await socket.join([eventRoom(sub.eventId), accessRoom(sub.actor)]);
           const state = await getEventState(sub.eventId, { actor: sub.actor }, services);
-          if (state.ok) socket.emit(realtimeEvents.event, state.value);
-          else socket.disconnect(true);
+          if (!state.ok) {
+            socket.disconnect(true);
+            return;
+          }
+          await sendAccess(socket, services);
+          socket.emit(realtimeEvents.event, state.value);
           return;
         }
         case 'device': {

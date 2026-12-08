@@ -705,13 +705,22 @@ export class PgShowStore
   }
 
   /** M6: member grants scoped exactly to this Show or Event. */
-  async listMemberGrants(scope: OwnerScope): Promise<readonly AccessGrant[]> {
+  listMemberGrants(scope: OwnerScope): Promise<readonly AccessGrant[]> {
+    return this.#grantsOfKind('member', scope);
+  }
+
+  /** M6: role link grants scoped exactly to this Show or Event. */
+  listRoleLinks(scope: OwnerScope): Promise<readonly AccessGrant[]> {
+    return this.#grantsOfKind('role_link', scope);
+  }
+
+  async #grantsOfKind(kind: GrantKind, scope: OwnerScope): Promise<readonly AccessGrant[]> {
     const rows = await this.db
       .select()
       .from(accessGrants)
       .where(
         and(
-          eq(accessGrants.kind, 'member'),
+          eq(accessGrants.kind, kind),
           scope.showId !== null
             ? eq(accessGrants.showId, scope.showId)
             : eq(accessGrants.eventId, scope.eventId ?? ''),
@@ -719,6 +728,23 @@ export class PgShowStore
       )
       .orderBy(asc(accessGrants.createdAt));
     return rows.map(grantFromRow);
+  }
+
+  /** M6: change the role of an active member grant (audited in the same transaction). */
+  async updateMemberRole(id: GrantId, role: RoleKey, audit: readonly AuditRecord[]): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx
+        .update(accessGrants)
+        .set({ role })
+        .where(
+          and(
+            eq(accessGrants.id, id),
+            eq(accessGrants.kind, 'member'),
+            isNull(accessGrants.revokedAt),
+          ),
+        );
+      if (audit.length > 0) await tx.insert(auditEvents).values(auditRows(audit));
+    });
   }
 
   // --- Events (M5) ------------------------------------------------------------------------------

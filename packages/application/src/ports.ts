@@ -5,6 +5,7 @@ import type {
   AccountSession,
   ActorRef,
   MagicLinkChallenge,
+  MemberInvitation,
   BoardId,
   Device,
   DeviceId,
@@ -18,6 +19,7 @@ import type {
   QueueItemId,
   QuickTimerShow,
   Result,
+  RoleKey,
   Show,
   ShowId,
   TimerState,
@@ -196,6 +198,10 @@ export interface GrantRepository {
   listGrantsForAccount(accountId: AccountId): Promise<readonly AccessGrant[]>;
   /** M6: member grants scoped exactly to this Show or Event (including revoked ones). */
   listMemberGrants(scope: OwnerScope): Promise<readonly AccessGrant[]>;
+  /** M6: role link grants scoped exactly to this Show or Event (including revoked ones). */
+  listRoleLinks(scope: OwnerScope): Promise<readonly AccessGrant[]>;
+  /** M6: change the role of a member grant; audited in the same transaction. */
+  updateMemberRole(id: GrantId, role: RoleKey, audit: readonly AuditRecord[]): Promise<void>;
 }
 
 /**
@@ -209,9 +215,11 @@ export type TokenKind =
   | 'board'
   | 'device'
   | 'pairing'
-  // M6: Account session cookie and magic link.
+  // M6: Account session cookie, magic link, temporary role link, member invitation.
   | 'session'
-  | 'magic';
+  | 'magic'
+  | 'role'
+  | 'invite';
 
 /**
  * Issues and hashes opaque high-entropy credentials. Implementations must use a CSPRNG and a
@@ -287,12 +295,23 @@ export interface AccessRevokedEvent {
   readonly occurredAt: EpochMs;
 }
 
+/**
+ * M6: the access of these Accounts changed (role changed, membership removed). Open connections
+ * must be re-authorized: refreshed when access remains, closed when it is gone.
+ */
+export interface AccessChangedEvent {
+  readonly type: 'access.changed';
+  readonly accountIds: readonly AccountId[];
+  readonly occurredAt: EpochMs;
+}
+
 export type ApplicationEvent =
   | TimerTransitionedEvent
   | ShowChangedEvent
   | EventChangedEvent
   | DevicesChangedEvent
-  | AccessRevokedEvent;
+  | AccessRevokedEvent
+  | AccessChangedEvent;
 
 /**
  * Receives committed transitions (realtime hub, future Actions). Delivery failures must never
@@ -384,4 +403,44 @@ export interface EmailOutbox {
 /** M6: delivers e-mail (SMTP adapter; a log adapter for local development). */
 export interface MailTransport {
   send(email: OutgoingEmail): Promise<void>;
+}
+
+/**
+ * M6: member invitations (ADR-0012). Only the hash of the invitation token is stored; the
+ * invitation e-mail is written to the outbox in the same transaction.
+ */
+export interface InvitationRepository {
+  createInvitation(
+    invitation: MemberInvitation,
+    tokenHash: string,
+    email: OutgoingEmail,
+    audit: readonly AuditRecord[],
+  ): Promise<void>;
+  findInvitation(id: string): Promise<MemberInvitation | null>;
+  findInvitationByTokenHash(tokenHash: string): Promise<MemberInvitation | null>;
+  /** Invitations of exactly this Show or Event (any state). */
+  listInvitations(scope: OwnerScope): Promise<readonly MemberInvitation[]>;
+  revokeInvitation(id: string, at: EpochMs, audit: readonly AuditRecord[]): Promise<void>;
+  /**
+   * Accept atomically: mark the invitation accepted (compare-and-set: only if still pending),
+   * find or create the Account of its e-mail (`candidate` when none exists), record the login,
+   * open a session and — unless the Account already holds an active member grant on the scope —
+   * add the grant and audit records `build` returns for the stored Account.
+   * `revision_conflict` when it was accepted or revoked concurrently.
+   */
+  completeInvitation(
+    accepted: MemberInvitation,
+    candidate: Account,
+    session: Omit<AccountSession, 'accountId'>,
+    sessionTokenHash: string,
+    build: (account: Account) => {
+      readonly grant: AccessGrant;
+      readonly audit: readonly AuditRecord[];
+    },
+  ): Promise<
+    Result<
+      { readonly account: Account; readonly session: AccountSession; readonly joined: boolean },
+      AppError
+    >
+  >;
 }

@@ -22,6 +22,22 @@ export const ownerCookieName = (showId: string): string =>
 export const eventCookieName = (eventId: string): string =>
   `klockr_event_${eventId.replaceAll('-', '')}`;
 
+/**
+ * M6: one HttpOnly cookie per Show or Event holds a redeemed temporary role link for that scope
+ * (expires with the link).
+ */
+export const roleLinkCookieName = (scopeId: string): string =>
+  `klockr_role_${scopeId.replaceAll('-', '')}`;
+
+async function roleLinkFromCookies(
+  cookies: Cookies,
+  scopeId: string,
+  services: ShowServiceDeps,
+): Promise<AuthenticatedPrincipal | null> {
+  const token = cookies[roleLinkCookieName(scopeId)];
+  return token ? authenticateToken(token, 'role', services) : null;
+}
+
 export function ownerTokenFromCookies(cookies: Cookies, showId: string): string | undefined {
   return cookies[ownerCookieName(showId)];
 }
@@ -77,9 +93,26 @@ export async function anonymousManagementFromCookies(
 }
 
 /**
+ * Cookie-held management credential of a Show without an account: the anonymous owner cookie
+ * (Show or its Event) first, then (M6) a temporary role link of the Show or of its Event.
+ */
+async function cookieManagementForShow(
+  cookies: Cookies,
+  showId: string,
+  services: ShowServiceDeps,
+): Promise<AuthenticatedPrincipal | null> {
+  const owner = await anonymousManagementFromCookies(cookies, showId, services);
+  if (owner) return owner;
+  const own = await roleLinkFromCookies(cookies, showId, services);
+  if (own) return own;
+  const eventId = await services.locator.eventIdOfShow(ShowId(showId));
+  return eventId ? roleLinkFromCookies(cookies, eventId, services) : null;
+}
+
+/**
  * Management principal of a Show. A logged-in Account that has access to the Show (any member
  * grant covering it) acts as itself, so its actions are attributed to the Account; otherwise
- * the anonymous owner cookie of the Show (or its Event) is used.
+ * the anonymous owner cookie of the Show (or its Event), else a role link cookie is used.
  */
 export async function managementFromCookies(
   cookies: Cookies,
@@ -93,10 +126,13 @@ export async function managementFromCookies(
   ) {
     return { actor: session.actor };
   }
-  return anonymousManagementFromCookies(cookies, showId, services);
+  return cookieManagementForShow(cookies, showId, services);
 }
 
-/** Management principal of an Event: a logged-in Account with access, else the Event cookie. */
+/**
+ * Management principal of an Event: a logged-in Account with access, else the Event owner
+ * cookie, else (M6) a role link of the Event.
+ */
 export async function eventManagementFromCookies(
   cookies: Cookies,
   eventId: string,
@@ -109,7 +145,10 @@ export async function eventManagementFromCookies(
   ) {
     return { actor: session.actor };
   }
-  return eventOwnerFromCookies(cookies, eventId, services);
+  return (
+    (await eventOwnerFromCookies(cookies, eventId, services)) ??
+    roleLinkFromCookies(cookies, eventId, services)
+  );
 }
 
 export function managementFromRequest(

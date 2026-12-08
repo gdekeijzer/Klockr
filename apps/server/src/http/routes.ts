@@ -31,6 +31,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { boardFromRequest, managementFromRequest, ownerCookieName } from './auth';
 import { registerAccountRoutes } from './account-routes';
+import { registerCollaborationRoutes } from './collaboration-routes';
 import { registerM5Routes } from './m5-routes';
 import { errorBody, httpStatusOf, unauthenticated } from './errors';
 
@@ -223,6 +224,7 @@ export function registerApiRoutes(app: FastifyInstance, options: ApiOptions): vo
 
   registerM5Routes(app, options);
   registerAccountRoutes(app, options);
+  registerCollaborationRoutes(app, options);
 }
 
 /** HttpOnly owner credential cookie (Show or Event). */

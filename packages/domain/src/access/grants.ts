@@ -1,5 +1,5 @@
 import type { AccountId, BoardId, EventId, GrantId, ShowId } from '../ids';
-import type { EpochMs } from '../time';
+import type { DurationMs, EpochMs } from '../time';
 
 /**
  * Capabilities. Authorization always checks these, never grant or role names.
@@ -49,12 +49,34 @@ export type Permission =
  * - `board_share`: read-only access to one Board projection.
  * - `member` (M6): an Account's role in a Show or Event. Has no secret of its own; the Account
  *   authenticates with its session.
+ * - `role_link` (M6): temporary scoped role access for live production staff without an account
+ *   (secret link, expires, revocable).
  */
-export type GrantKind = 'anonymous_owner' | 'anonymous_event_owner' | 'board_share' | 'member';
+export type GrantKind =
+  'anonymous_owner' | 'anonymous_event_owner' | 'board_share' | 'member' | 'role_link';
 
 /** Role presets (M6). A role is only a key for a permission bundle; never branch on it. */
 export type RoleKey = 'owner' | 'master' | 'operator' | 'viewer';
 export const ROLE_KEYS: readonly RoleKey[] = ['owner', 'master', 'operator', 'viewer'];
+/** Roles a temporary role link can carry (never Owner). */
+export const ROLE_LINK_ROLES: readonly RoleKey[] = ['master', 'operator', 'viewer'];
+
+/** Default and maximum lifetime of a role link (ADR-0012 §7). */
+export const ROLE_LINK_DEFAULT_TTL_MS: DurationMs = 24 * 60 * 60 * 1_000;
+export const ROLE_LINK_MAX_TTL_MS: DurationMs = 7 * 24 * 60 * 60 * 1_000;
+export const ROLE_LINK_MIN_TTL_MS: DurationMs = 15 * 60 * 1_000;
+
+/**
+ * Capabilities a role link never carries, whatever its role: a temporary link cannot hand out
+ * further access, manage members/integrations or take ownership.
+ */
+const NOT_VIA_ROLE_LINK: readonly Permission[] = [
+  'role_link.manage',
+  'member.manage',
+  'api.manage',
+  'show.claim',
+  'event.claim',
+];
 
 export interface AccessGrant {
   readonly id: GrantId;
@@ -69,7 +91,7 @@ export interface AccessGrant {
   readonly label: string | null;
   /** M6: the Account a `member` grant belongs to. */
   readonly accountId: AccountId | null;
-  /** M6: permission bundle of a role-based grant (`member`). */
+  /** M6: permission bundle of a role-based grant (`member`, `role_link`). */
   readonly role: RoleKey | null;
   readonly createdAt: EpochMs;
   readonly expiresAt: EpochMs | null;
@@ -142,7 +164,7 @@ const ROLE_BUNDLES: Readonly<Record<RoleKey, Bundle>> = {
   viewer: { show: READ, event: EVENT_READ },
 };
 
-const KIND_BUNDLES: Readonly<Record<Exclude<GrantKind, 'member'>, Bundle>> = {
+const KIND_BUNDLES: Readonly<Record<Exclude<GrantKind, 'member' | 'role_link'>, Bundle>> = {
   // Temporary Owner/Master-level management of exactly one anonymous Show; may claim it.
   // Member invitations and API credentials need a claimed Show (ADR-0012).
   anonymous_owner: { show: [...SHOW_MANAGE, 'show.claim'], event: [] },
@@ -164,14 +186,21 @@ export function permissionsOfRole(role: RoleKey, scope: 'show' | 'event'): reado
 
 /** Capabilities a grant holds: its role or kind bundle, by scope. */
 export function grantPermissions(grant: AccessGrant): readonly Permission[] {
-  const bundle =
-    grant.kind === 'member'
-      ? grant.role
-        ? ROLE_BUNDLES[grant.role]
-        : null
-      : KIND_BUNDLES[grant.kind];
-  if (!bundle) return [];
+  if (grant.kind === 'member' || grant.kind === 'role_link') {
+    if (!grant.role) return [];
+    const all = permissionsOfRole(grant.role, grant.eventId !== null ? 'event' : 'show');
+    return grant.kind === 'role_link' ? all.filter((p) => !NOT_VIA_ROLE_LINK.includes(p)) : all;
+  }
+  const bundle = KIND_BUNDLES[grant.kind];
   return grant.eventId !== null ? [...bundle.show, ...bundle.event] : bundle.show;
+}
+
+/** Validate the requested lifetime of a new role link (default 24 h, at most 7 days). */
+export function roleLinkTtl(requested: DurationMs | null | undefined): DurationMs | null {
+  if (requested === null || requested === undefined) return ROLE_LINK_DEFAULT_TTL_MS;
+  if (!Number.isInteger(requested)) return null;
+  if (requested < ROLE_LINK_MIN_TTL_MS || requested > ROLE_LINK_MAX_TTL_MS) return null;
+  return requested;
 }
 
 /** A resource resolved to its scope (Show and/or the Event the Show/Board belongs to). */

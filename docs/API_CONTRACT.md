@@ -211,3 +211,14 @@ Presets (Timer, Speaker, Note, Break) are UI only and all send `item.add`. `GET 
 - Show and Event endpoints accept a session whose account holds a member grant with the needed capability, next to the existing anonymous owner cookies.
 - Snapshots carry `ownership: 'anonymous' | 'account'`, `expiresAt` (null once claimed) and `claimedAt` on the Show and on the Event.
 - New error codes: `unauthenticated` (401), `expired` (410), `rate_limited` (429), `not_configured` (503).
+
+## Implemented in M6 — slice 6b (members, invitations, role links)
+
+Per scope `{shows|events}/:id` (any management principal; the use case checks the capability):
+
+- `GET …/access` → `AccessSnapshot { via: account|anonymous|role_link, role, label, expiresAt, permissions[] }` — UI gating only; every command is re-checked.
+- Members (`member.manage`, Owner of a claimed scope): `GET …/members` → `{ members[], invitations[] }` (pending only); `POST …/invitations { email, role }` → 201 (e-mail via the outbox; replaces a pending invitation for the same address; 409 for a current member; 403 for anonymous owners); `POST …/invitations/:id/revoke`; `POST …/members/:grantId/role { role }`; `POST …/members/:grantId/remove`. Demoting or removing the last Owner → 409 `invalid_transition`.
+- Role links (`role_link.manage`): `GET …/role-links` (active only); `POST …/role-links { role: master|operator|viewer, label?, ttlMs? }` → 201 `{ roleLink, roleLinkToken }` (default 24 h, 15 min – 7 days; the secret is returned once); `POST …/role-links/:id/regenerate` (same role/label/lifetime, old secret stops at once); `POST …/role-links/:id/revoke`.
+- `POST /api/v1/role-links/redeem { token }` → `{ scope, role, label, expiresAt }` and an HttpOnly SameSite=Strict cookie `klockr_role_<scope>` that expires with the link. The share URL is `/join#token=klr_…` (built by the client from its own origin).
+- `POST /api/v1/invitations/accept { token }` → `{ account, scope, joined }` and the session cookie. The e-mailed URL is `${KLOCKR_PUBLIC_URL}/invite#token=kli_…`; it is accepted only by an explicit click.
+- Realtime: management sockets receive `access.state` (their `AccessSnapshot`) on connect and when their access changes; `access.revoked` now also carries `access_revoked` (role link revoked, membership removed).

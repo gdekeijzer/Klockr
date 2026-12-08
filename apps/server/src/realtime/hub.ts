@@ -1,5 +1,7 @@
 import {
   buildEventState,
+  describeAccess,
+  type Actor,
   deviceList,
   getDeviceDisplay,
   loadEventView,
@@ -15,11 +17,12 @@ import {
 } from '@klockr/application';
 import {
   realtimeEvents,
+  type RevokedReason,
   type ClientToServerEvents,
   type ServerToClientEvents,
 } from '@klockr/contracts';
-import { DeviceId, ShowId, type Clock } from '@klockr/domain';
-import type { Server } from 'socket.io';
+import { DeviceId, GrantId, ShowId, type BoardId, type Clock, type Device } from '@klockr/domain';
+import type { Server, Socket } from 'socket.io';
 
 /** Management clients (Operator, Master, Boards admin) of a Show. */
 export const operatorRoom = (showId: string): string => `show:${showId}:operators`;
@@ -34,7 +37,66 @@ export const deviceRoom = (deviceId: string): string => `device:${deviceId}`;
 /** M5: every socket authenticated with one Board share credential (for revocation). */
 export const grantRoom = (grantId: string): string => `grant:${grantId}`;
 
-type Io = Server<ClientToServerEvents, ServerToClientEvents>;
+/**
+ * M6: every management socket of one principal — an Account (all its sessions) or a cookie
+ * credential (anonymous owner, role link) — for re-authorization and revocation.
+ */
+export const accessRoom = (actor: Actor): string =>
+  actor.kind === 'user' ? `account:${actor.id}` : grantRoom(actor.id);
+
+/** What a socket subscribed to, decided at the handshake. */
+export type Subscription =
+  | { readonly role: 'operator'; readonly showId: ShowId; readonly actor: Actor }
+  | {
+      readonly role: 'board';
+      readonly boardId: BoardId;
+      readonly grantId: string;
+      readonly actor: Actor;
+    }
+  | { readonly role: 'event'; readonly eventId: string; readonly actor: Actor }
+  | { readonly role: 'device'; readonly device: Device };
+
+export interface SocketData {
+  subscription: Subscription;
+}
+
+type Io = Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
+export type KlockrSocket = Socket<
+  ClientToServerEvents,
+  ServerToClientEvents,
+  Record<string, never>,
+  SocketData
+>;
+/** A local or remote (fetchSockets) socket: only what `sendAccess` needs. */
+interface RemoteSocketLike {
+  readonly data: SocketData;
+  emit<E extends 'access.state' | 'access.revoked'>(
+    event: E,
+    ...args: Parameters<ServerToClientEvents[E]>
+  ): unknown;
+  disconnect(close?: boolean): unknown;
+}
+
+/**
+ * Send a management socket its effective access on its Show/Event. Closes it (with
+ * `access_revoked`) when the principal no longer has any. Returns whether access remains.
+ */
+export async function sendAccess(socket: RemoteSocketLike, deps: AccountDeps): Promise<boolean> {
+  const sub = socket.data.subscription;
+  if (sub.role !== 'operator' && sub.role !== 'event') return true;
+  const resource =
+    sub.role === 'operator'
+      ? ({ kind: 'show', id: sub.showId } as const)
+      : ({ kind: 'event', id: sub.eventId } as const);
+  const access = await describeAccess(sub.actor, resource, deps);
+  if (!access) {
+    socket.emit(realtimeEvents.revoked, { reason: 'access_revoked' });
+    socket.disconnect(true);
+    return false;
+  }
+  socket.emit(realtimeEvents.access, { ...access, permissions: [...access.permissions] });
+  return true;
+}
 
 /**
  * Bridges committed application events to realtime clients. Never sends ticks:
@@ -45,7 +107,9 @@ type Io = Server<ClientToServerEvents, ServerToClientEvents>;
  * - Event change -> `event.state` and Event Board projections; Shows whose placement changed get a
  *   fresh `show.state` (breadcrumb);
  * - Device change -> re-route the Device to its (new) Board or cut it off when revoked;
- * - share revocation -> `access.revoked` and disconnect.
+ * - share / role link revocation -> `access.revoked` and disconnect;
+ * - (M6) access of an Account changed -> each of its management sockets gets its new access, or
+ *   is closed when nothing is left.
  * Without an attached Socket.IO server it is a no-op, so commands never depend on delivery. It is
  * also the live Device presence source (connected sockets per Device).
  */
@@ -123,13 +187,24 @@ export class RealtimeHub implements EventPublisher, DevicePresence {
           });
         }
         return;
-      case 'access.revoked':
-        this.#cutOff(grantRoom(event.grantId), 'share_revoked');
+      case 'access.revoked': {
+        const grant = await deps.grants.findById(GrantId(event.grantId));
+        this.#cutOff(
+          grantRoom(event.grantId),
+          grant?.kind === 'board_share' ? 'share_revoked' : 'access_revoked',
+        );
+        return;
+      }
+      case 'access.changed':
+        for (const accountId of event.accountIds) {
+          const sockets = await io.in(accessRoom({ kind: 'user', id: accountId })).fetchSockets();
+          for (const socket of sockets) await sendAccess(socket, deps);
+        }
         return;
     }
   }
 
-  #cutOff(room: string, reason: 'device_revoked' | 'share_revoked'): void {
+  #cutOff(room: string, reason: RevokedReason): void {
     const io = this.#io;
     if (!io) return;
     io.to(room).emit(realtimeEvents.revoked, { reason });

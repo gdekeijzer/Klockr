@@ -203,3 +203,10 @@ Additive only (safe for ACC: no drops, no resets; every existing row satisfies t
 - `access_grants`: `account_id` (FK, cascade) and `role` for kind `member`; `token_hash` nullable (required for every other kind).
 
 Additive; tested against an M5-filled database.
+
+## Implemented in M6 — slice 6b (migration `0009_collaboration`)
+
+- `access_grants.kind` adds `role_link` (role + token hash + expiry required: `access_grants_role_link_check`);
+- `member_invitations` (Show XOR Event, normalized e-mail, role, token hash, invited by, created/expires/accepted/revoked; acceptance is a compare-and-set on `accepted_at`).
+
+Additive.

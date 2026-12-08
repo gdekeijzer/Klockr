@@ -14,7 +14,7 @@ export interface AuthenticatedPrincipal {
  */
 export async function authenticateToken(
   token: string,
-  expected: 'owner' | 'event' | 'board',
+  expected: 'owner' | 'event' | 'board' | 'role',
   deps: { readonly tokens: TokenService; readonly grants: GrantRepository; readonly clock: Clock },
 ): Promise<AuthenticatedPrincipal | null> {
   if (deps.tokens.kindOf(token) !== expected) return null;
@@ -26,6 +26,9 @@ export async function authenticateToken(
   }
   if (expected === 'event' && grant.kind === 'anonymous_event_owner') {
     return { grant, actor: { kind: 'management_grant', id: grant.id } };
+  }
+  if (expected === 'role' && grant.kind === 'role_link') {
+    return { grant, actor: { kind: 'role_link', id: grant.id } };
   }
   if (expected === 'board' && grant.kind === 'board_share') {
     return { grant, actor: { kind: 'board_share', id: grant.id } };

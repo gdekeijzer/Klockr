@@ -188,8 +188,8 @@ One configuration change: the worker sends sign-in e-mail.
 1. Wait for the GitHub Actions run of the M6 commit (images `latest` + the commit SHA).
 2. In the Composer project, add to service `worker` the variables `MAIL_TRANSPORT=smtp`, `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, and attach it to the `edge` network too (outbound SMTP). See `deploy/acc/compose.yml`.
 3. Check `KLOCKR_PUBLIC_URL: https://acc.klockr.live` on the server: sign-in links are built from it (never from the request Host). Without it, sign-in answers 503 `not_configured`.
-4. Pull and redeploy. `migrate` applies `0008_accounts_claims` (additive: accounts, sessions, magic links, e-mail outbox, ownership columns) and exits 0.
+4. Pull and redeploy. `migrate` applies `0008_accounts_claims` (accounts, sessions, magic links, e-mail outbox, ownership columns) and, from slice 6b, `0009_collaboration` (role links, member invitations) — both additive — and exits 0.
 5. Existing Shows and Events stay anonymous with their cookies and share links; they can be claimed after signing in.
 6. Check: `/login` → e-mail arrives within seconds (`docker compose logs worker` shows `e-mail delivery`), link → Sign in → `/account`.
-7. New paths `/login`, `/auth/verify`, `/account` are web routes; `/api/v1/auth/*`, `/api/v1/me` are API routes. The existing Cloudflare rules cover them.
+7. New paths `/login`, `/auth/verify`, `/account`, `/join`, `/invite`, `/show/<id>/people`, `/event/<id>/people` are web routes; `/api/v1/auth/*`, `/api/v1/me`, `/api/v1/role-links/*`, `/api/v1/invitations/*` are API routes. The existing Cloudflare rules cover them.
 

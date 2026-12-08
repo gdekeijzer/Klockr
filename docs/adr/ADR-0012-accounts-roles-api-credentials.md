@@ -8,7 +8,7 @@ ADR-0007 fixes the credential families. M1–M5 implemented the anonymous Show/E
 
 ## Decision
 
-1. **Own authentication, no auth library (#12).** Opaque high-entropy tokens with a type prefix, only their SHA-256 hash stored in PostgreSQL, behind application ports. No dependency on Next.js or a hosted identity provider. Prefixes: `kls_` account session, `klm_` magic link, `klr_` role link, `kla_` API credential.
+1. **Own authentication, no auth library (#12).** Opaque high-entropy tokens with a type prefix, only their SHA-256 hash stored in PostgreSQL, behind application ports. No dependency on Next.js or a hosted identity provider. Prefixes: `kls_` account session, `klm_` magic link, `klr_` role link, `kli_` member invitation, `kla_` API credential.
 2. **Magic link login.** `POST /auth/magic-link` always answers the same (no account enumeration). A challenge is single-use (compare-and-set on `consumed_at`), expires after 15 minutes and is rate-limited per IP and per e-mail address. The link points to a web page that consumes the token only on an explicit POST (mail scanners that GET the link cannot burn it). The first successful login creates the Account. The link origin is always `KLOCKR_PUBLIC_URL`, never the request `Host` (host-header injection would leak tokens). Account sessions are HttpOnly `SameSite=Strict` cookies, valid 30 days, revocable (logout).
 3. **E-mail via own SMTP (#13), sent by the worker.** The server writes an `email_outbox` row in the same transaction as the challenge; `apps/worker` delivers it via SMTP (`MAIL_TRANSPORT=smtp`, `SMTP_*`, `MAIL_FROM`) and clears the body after delivery. `MAIL_TRANSPORT=log` (local development only) prints the message instead. The provider stays an adapter.
 4. **No workspace/team level in V1 (#15).** An Account owns Shows and Events directly through member grants; collaboration is per Show or per Event.
@@ -27,6 +27,8 @@ ADR-0007 fixes the credential families. M1–M5 implemented the anonymous Show/E
 ## Consequences
 
 - `access_grants` gets the kinds `member`, `role_link`, `api_credential`; member grants have no token.
+- A role link never carries `role_link.manage`, `member.manage`, `api.manage` or the claim capabilities, whatever its role: temporary access cannot hand out further access.
+- A member invitation is accepted by possessing its e-mailed token, which proves control of the address: accepting signs that Account in (created on first use). A scope always keeps at least one Owner.
 - The authorizer resolves an Account actor to all its active grants and permits when any one of them does.
 - The worker needs database access and SMTP configuration on ACC/PRD.
 - ADR-0011's anonymous Event owner grant stays; claiming adds an account path next to it.

@@ -87,3 +87,11 @@ Decisions: ADR-0012.
 - Grant kind `member` (no token): `accountId` + `role` on a Show or Event scope. A user actor is authorized when any of its member grants permits.
 - Claiming turns an anonymous Show/Event into an account-owned one with an Owner member grant; the anonymous owner cookie keeps working until it expires.
 - Not yet: invitations, role links, member management (slice 6b), API credentials (6c), platform support (6d).
+
+## Implemented in M6 — slice 6b
+
+- Temporary role links (`role_link` grants): Master / Operator / Viewer, label, 24 h default up to 7 days, revocable and regenerable; never Owner and never `role_link.manage`, `member.manage`, `api.manage` or claim capabilities. Anonymous owners may issue them (live staff need no account).
+- Members and invitations on claimed Shows/Events (`member.manage` = Owner). Accepting an invitation signs the invited address in. A scope keeps at least one Owner.
+- Cookie principals of a Show, in order: Account session (if it has access) → anonymous owner (Show, then its Event) → role link (Show, then its Event).
+- The UI gates views and controls on the pushed `access.state` (capabilities, never role names): Master needs `queue.manage`, Boards `board.manage`, People `role_link.manage` or `member.manage`, Operator controls `timer.control`/`item.control`, Messages `message.send`.
+- Request Unlock (#39): everyone holding `lock.manage` on the Show sees a live badge with the number of open unlock requests in the header, linking to Master.

@@ -2,7 +2,18 @@
 
 ## Phase
 
-**M6 in progress — Accounts / collaboration / RBAC / API.** Slice 6a (accounts, magic link, claiming) delivered 2026-12-08; next 6b (roles, members, invitations, role links), 6c (API credentials + public control API), 6d (platform support / impersonation). M5 approved (2026-12-08); ACC runs on the UGREEN NAS at `https://acc.klockr.live`. Decisions: ADR-0012. Workflow: local checks → commit directly on `main` → push → verify CI + GHCR publish on `main` (PRs only on explicit request).
+**M6 in progress — Accounts / collaboration / RBAC / API.** Slices 6a (accounts, magic link, claiming) and 6b (role links, members, invitations, access-based UI, Request Unlock delivery) delivered 2026-12-08; next 6c (API credentials + public control API), 6d (platform support / impersonation). M5 approved (2026-12-08); ACC runs on the UGREEN NAS at `https://acc.klockr.live`. Decisions: ADR-0012. Workflow: local checks → commit directly on `main` → push → verify CI + GHCR publish on `main` (PRs only on explicit request).
+
+## M6 slice 6b delivered (2026-12-08) — role links, members, invitations
+
+- temporary role links (Master / Operator / Viewer, label, 24 h default up to 7 days, regenerate, revoke) for production staff without an account; anonymous owners may issue them; a link never hands out further access
+- `/join#token=…` stores the link as a scoped HttpOnly cookie and opens the Show/Event; header chip `TEMPORARY <ROLE> · <time left>`
+- members on claimed Shows/Events: invite by e-mail (outbox), accept by explicit click (signs the invited address in), change role, remove, withdraw invitations; at least one Owner always remains
+- effective access pushed per socket (`access.state`) and via `GET …/access`; UI gates views and controls on capabilities (Master, Boards, People tabs, Operator controls, Messages, share links, claim notice, Event planning)
+- live re-authorization: revoked role links and removed members are cut off at once (`access_revoked`), role changes arrive live
+- Request Unlock delivered in-app (#39): live header badge for everyone holding `lock.manage`
+- People tab for Shows and Events; migration `0009_collaboration` (additive)
+- tests: 466 unit/component (domain 239, contracts 19, application 108, ui 18, server 42, worker 4, web 36), 33 PostgreSQL integration (db 32, server 1), 16 Playwright E2E (role link and invitation flows added)
 
 ## M6 slice 6a delivered (2026-12-08) — accounts, magic link, claiming
 
@@ -15,10 +26,12 @@
 - migration `0008_accounts_claims` (additive), tested against an M5-filled database
 - tests: 441 unit/component (domain 230, contracts 19, application 99, ui 18, server 38, worker 4, web 33), 30 PostgreSQL integration (db 29, server 1), 14 Playwright E2E (sign-in + claim flow added)
 
-## Known limitations after M6 slice 6a
+## Known limitations after M6 slice 6b
 
-- No member management, invitations or role links yet (6b); Request Unlock still only reaches operators who are online in the Show (#39 delivery in-app follows in 6b).
 - No API credentials yet (6c); no platform support (6d).
+- Request Unlock is delivered in-app only to people who have the Show open (no e-mail in V1, by decision).
+- Role link expiry is enforced on every request; an open realtime connection of an expired (not revoked) link is closed at its next reconnect, not at the exact second.
+- Event-level access gating in the Room View / Devices page follows the server checks; only the Event Dashboard hides planning controls.
 - Platform Admin will be configured through `KLOCKR_PLATFORM_ADMINS` in V1; a normal Platform Admin login is wanted for V1.1 (OPEN_QUESTIONS #51).
 - No cleanup job yet (M7); it must never delete anonymous Shows placed in a claimed Event.
 - ACC needs SMTP settings on the worker and the `edge` network (`docs/DEPLOYMENT_UGREEN_ACC.md`, "Upgrading ACC to M6").

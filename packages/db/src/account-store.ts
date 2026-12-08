@@ -6,7 +6,9 @@ import {
   type AuditRecord,
   type ClaimRepository,
   type EmailOutbox,
+  type InvitationRepository,
   type OutgoingEmail,
+  type OwnerScope,
 } from '@klockr/application';
 import {
   AccountId,
@@ -16,10 +18,12 @@ import {
   type Account,
   type AccountSession,
   type EpochMs,
-  type EventId,
   type MagicLinkChallenge,
+  type MemberInvitation,
   type Result,
-  type ShowId,
+  type RoleKey,
+  ShowId,
+  EventId,
 } from '@klockr/domain';
 import { and, asc, count, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import type { Database } from './client';
@@ -32,6 +36,7 @@ import {
   emailOutbox,
   events,
   magicLinkChallenges,
+  memberInvitations,
   shows,
 } from './schema';
 
@@ -44,6 +49,32 @@ const MAX_ATTEMPTS = 5;
 const retryDelayMs = (attempts: number): number => 60_000 * 5 ** Math.max(0, attempts - 1);
 
 class Conflict extends Error {}
+
+function outboxRow(email: OutgoingEmail) {
+  return {
+    id: email.id,
+    recipient: email.to,
+    subject: email.subject,
+    body: email.text,
+    createdAt: toDate(email.createdAt),
+    nextAttemptAt: toDate(email.createdAt),
+  };
+}
+
+function invitationFromRow(row: typeof memberInvitations.$inferSelect): MemberInvitation {
+  return {
+    id: row.id,
+    showId: row.showId === null ? null : ShowId(row.showId),
+    eventId: row.eventId === null ? null : EventId(row.eventId),
+    email: row.email,
+    role: row.role as RoleKey,
+    invitedBy: AccountId(row.invitedBy),
+    createdAt: toMs(row.createdAt),
+    expiresAt: toMs(row.expiresAt),
+    acceptedAt: toMsOrNull(row.acceptedAt),
+    revokedAt: toMsOrNull(row.revokedAt),
+  };
+}
 
 function accountFromRow(row: typeof accounts.$inferSelect): Account {
   return {
@@ -80,7 +111,9 @@ function challengeFromRow(row: typeof magicLinkChallenges.$inferSelect): MagicLi
  * M6 (ADR-0012): Accounts, magic link challenges, sessions, claiming and the e-mail outbox.
  * Only hashes of secrets are stored; the outbox body is erased once delivered.
  */
-export class PgAccountStore implements AccountRepository, ClaimRepository, EmailOutbox {
+export class PgAccountStore
+  implements AccountRepository, ClaimRepository, EmailOutbox, InvitationRepository
+{
   constructor(private readonly db: Database) {}
 
   async findAccountById(id: AccountId): Promise<Account | null> {
@@ -120,14 +153,7 @@ export class PgAccountStore implements AccountRepository, ClaimRepository, Email
         createdAt: toDate(challenge.createdAt),
         expiresAt: toDate(challenge.expiresAt),
       });
-      await tx.insert(emailOutbox).values({
-        id: email.id,
-        recipient: email.to,
-        subject: email.subject,
-        body: email.text,
-        createdAt: toDate(email.createdAt),
-        nextAttemptAt: toDate(email.createdAt),
-      });
+      await tx.insert(emailOutbox).values(outboxRow(email));
     });
   }
 
@@ -254,6 +280,150 @@ export class PgAccountStore implements AccountRepository, ClaimRepository, Email
       }
     }
     return rows.reverse();
+  }
+
+  // --- Member invitations ---------------------------------------------------------------------
+
+  async createInvitation(
+    invitation: MemberInvitation,
+    tokenHash: string,
+    email: OutgoingEmail,
+    audit: readonly AuditRecord[],
+  ): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx.insert(memberInvitations).values({
+        id: invitation.id,
+        showId: invitation.showId,
+        eventId: invitation.eventId,
+        email: invitation.email,
+        role: invitation.role,
+        tokenHash,
+        invitedBy: invitation.invitedBy,
+        createdAt: toDate(invitation.createdAt),
+        expiresAt: toDate(invitation.expiresAt),
+      });
+      await tx.insert(emailOutbox).values(outboxRow(email));
+      if (audit.length > 0) await tx.insert(auditEvents).values(auditRows(audit));
+    });
+  }
+
+  async findInvitation(id: string): Promise<MemberInvitation | null> {
+    const [row] = await this.db
+      .select()
+      .from(memberInvitations)
+      .where(eq(memberInvitations.id, id))
+      .limit(1);
+    return row ? invitationFromRow(row) : null;
+  }
+
+  async findInvitationByTokenHash(tokenHash: string): Promise<MemberInvitation | null> {
+    const [row] = await this.db
+      .select()
+      .from(memberInvitations)
+      .where(eq(memberInvitations.tokenHash, tokenHash))
+      .limit(1);
+    return row ? invitationFromRow(row) : null;
+  }
+
+  async listInvitations(scope: OwnerScope): Promise<readonly MemberInvitation[]> {
+    const rows = await this.db
+      .select()
+      .from(memberInvitations)
+      .where(
+        scope.showId !== null
+          ? eq(memberInvitations.showId, scope.showId)
+          : eq(memberInvitations.eventId, scope.eventId ?? ''),
+      )
+      .orderBy(asc(memberInvitations.createdAt));
+    return rows.map(invitationFromRow);
+  }
+
+  async revokeInvitation(id: string, at: EpochMs, audit: readonly AuditRecord[]): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx
+        .update(memberInvitations)
+        .set({ revokedAt: toDate(at) })
+        .where(and(eq(memberInvitations.id, id), isNull(memberInvitations.revokedAt)));
+      if (audit.length > 0) await tx.insert(auditEvents).values(auditRows(audit));
+    });
+  }
+
+  async completeInvitation(
+    accepted: MemberInvitation,
+    candidate: Account,
+    session: Omit<AccountSession, 'accountId'>,
+    sessionTokenHash: string,
+    build: (account: Account) => {
+      readonly grant: AccessGrant;
+      readonly audit: readonly AuditRecord[];
+    },
+  ): Promise<Result<{ account: Account; session: AccountSession; joined: boolean }, AppError>> {
+    try {
+      return ok(
+        await this.db.transaction(async (tx) => {
+          const used = await tx
+            .update(memberInvitations)
+            .set({ acceptedAt: toDate(accepted.acceptedAt ?? candidate.createdAt) })
+            .where(
+              and(
+                eq(memberInvitations.id, accepted.id),
+                isNull(memberInvitations.acceptedAt),
+                isNull(memberInvitations.revokedAt),
+              ),
+            )
+            .returning({ id: memberInvitations.id });
+          if (used.length === 0) throw new Conflict();
+          const loginAt = toDate(candidate.lastLoginAt ?? candidate.createdAt);
+          const [row] = await tx
+            .insert(accounts)
+            .values({
+              id: candidate.id,
+              email: accepted.email,
+              displayName: candidate.displayName,
+              createdAt: toDate(candidate.createdAt),
+              lastLoginAt: loginAt,
+            })
+            .onConflictDoUpdate({ target: accounts.email, set: { lastLoginAt: loginAt } })
+            .returning();
+          if (!row) throw new Error('account upsert returned nothing');
+          const account = accountFromRow(row);
+          const full: AccountSession = { ...session, accountId: account.id };
+          await tx.insert(accountSessions).values({
+            id: full.id,
+            accountId: full.accountId,
+            tokenHash: sessionTokenHash,
+            createdAt: toDate(full.createdAt),
+            expiresAt: toDate(full.expiresAt),
+          });
+          const existing = await tx
+            .select({ id: accessGrants.id })
+            .from(accessGrants)
+            .where(
+              and(
+                eq(accessGrants.kind, 'member'),
+                eq(accessGrants.accountId, account.id),
+                isNull(accessGrants.revokedAt),
+                accepted.showId !== null
+                  ? eq(accessGrants.showId, accepted.showId)
+                  : eq(accessGrants.eventId, accepted.eventId ?? ''),
+              ),
+            )
+            .limit(1);
+          if (existing.length > 0) return { account, session: full, joined: false };
+          const built = build(account);
+          await tx
+            .insert(accessGrants)
+            .values(grantColumns({ grant: built.grant, tokenHash: null }));
+          if (built.audit.length > 0) await tx.insert(auditEvents).values(auditRows(built.audit));
+          return { account, session: full, joined: true };
+        }),
+      );
+    } catch (error) {
+      if (error instanceof Conflict) {
+        return appError('revision_conflict', 'Invitation already accepted or withdrawn');
+      }
+      throw error;
+    }
   }
 
   // --- Claiming -------------------------------------------------------------------------------

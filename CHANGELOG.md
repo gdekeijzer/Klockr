@@ -1,5 +1,16 @@
 # Changelog
 
+## M6 slice 6b — 2026-12-08 — role links, members, invitations
+
+- domain: grant kind `role_link` (role bundle minus access-granting capabilities), `roleLinkTtl` (24 h default, 15 min – 7 days); `MemberInvitation`, `acceptInvitation`, `checkMemberChange` (last Owner protection);
+- application: `describeAccess`, `grantsOfActor`, `resolveResource`; `listMembers`, `inviteMember`, `revokeInvitation`, `acceptMemberInvitation`, `changeMemberRole`, `removeMember`, `listRoleLinks`, `createRoleLink`, `regenerateRoleLink`, `revokeRoleLink`, `redeemRoleLink`; `access.changed` event;
+- contracts: collaboration DTOs, `AccessSnapshot`, realtime `access.state`, revoked reason `access_revoked`;
+- db: migration `0009_collaboration` (`role_link` grants, `member_invitations`); invitation acceptance as one transaction;
+- server: access, member, invitation and role link routes; role link cookies as management principals; per-socket access push, live re-authorization and cut-off;
+- web: People tab (Show and Event), `/join`, `/invite`, access chip, capability-gated tabs and controls, read-only Viewer mode, Request Unlock badge;
+- tests: 466 unit/component, 33 PostgreSQL integration, 16 Playwright E2E;
+- docs: ADR-0012 consequences; M6 6b sections in API_CONTRACT, AUTH_RBAC, DATA_MODEL, SECURITY_MODEL, IDENTITY_AUTH_LIFECYCLE, REALTIME_OFFLINE, DEPLOYMENT_UGREEN_ACC.
+
 ## M6 slice 6a — 2026-12-08 — accounts, magic link, claiming
 
 - domain: `Account`, `MagicLinkChallenge`, `AccountSession` with `normalizeEmail`, `consumeChallenge`, `isSessionActive`, `safeReturnTo`; Show/Event `ownership` + `claimedAt` and `claim`; role bundles as data (`ROLE_BUNDLES`, `permissionsOfRole`, `grantPermissions`), grant kind `member`, capabilities `show.claim`, `event.claim`, `member.manage`, `role_link.manage`, `api.manage`;

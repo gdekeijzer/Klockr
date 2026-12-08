@@ -13,6 +13,7 @@ import {
   type EventCommandBody,
 } from '../../../lib/api';
 import { useEventRealtime } from '../../../lib/use-realtime';
+import { can } from '../../../lib/access';
 import { useServerNow } from '../../../lib/use-server-now';
 import styles from '../../show/[showId]/show.module.css';
 import { EventFrame } from './event-frame';
@@ -37,7 +38,8 @@ export function EventDashboard({ eventId }: { eventId: string }) {
   const [showRoom, setShowRoom] = useState(NO_ROOM);
   const [existing, setExisting] = useState('');
   const state = rt.state;
-  const disabled = rt.status !== 'connected';
+  // Event planning needs Event management; Operators and Viewers follow along (M6).
+  const disabled = rt.status !== 'connected' || !can(rt.access, 'event.manage');
 
   async function run(body: EventCommandBody) {
     setError(null);

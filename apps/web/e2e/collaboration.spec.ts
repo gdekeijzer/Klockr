@@ -1,0 +1,136 @@
+import { expect, test, type Page } from '@playwright/test';
+import pg from 'pg';
+import { ApiServer } from './server';
+
+const server = new ApiServer();
+const db = new pg.Pool({
+  connectionString:
+    process.env.DATABASE_URL ?? 'postgres://klockr:klockr@localhost:54329/klockr_dev',
+  max: 1,
+});
+test.beforeAll(async () => {
+  await server.start();
+});
+test.afterAll(async () => {
+  await server.stop();
+  await db.end();
+});
+
+/** The newest link e-mailed to this address (read from the outbox, as the worker would send). */
+async function mailedLink(email: string): Promise<string> {
+  for (let i = 0; i < 50; i++) {
+    const { rows } = await db.query<{ body: string | null }>(
+      'select body from email_outbox where recipient = $1 order by created_at desc limit 1',
+      [email],
+    );
+    const link = /(https?:\/\/\S+#token=\S+)/.exec(rows[0]?.body ?? '')?.[1];
+    if (link) return link;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error('no link in the outbox');
+}
+
+async function newRoleLink(page: Page, role: 'Operator' | 'Viewer', label: string) {
+  const field = page.getByTestId('new-role-link');
+  const previous = (await field.count()) > 0 ? await field.inputValue() : null;
+  await page.getByLabel('Role', { exact: true }).selectOption({ label: role });
+  await page.getByLabel('Role link label').fill(label);
+  await page.getByRole('button', { name: 'New role link' }).click();
+  if (previous) await expect(field).not.toHaveValue(previous);
+  else await expect(field).toBeVisible();
+  const url = await field.inputValue();
+  expect(url).toMatch(/\/join#token=klr_/);
+  return url;
+}
+
+test('M6: role links give production staff scoped, revocable access without an account', async ({
+  page,
+  browser,
+}) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Create Quick Timer' }).click();
+  await expect(page).toHaveURL(/\/show\/[0-9a-f-]{36}$/);
+  const showId = page.url().split('/').at(-1) ?? '';
+
+  await page.getByRole('link', { name: 'People' }).click();
+  await expect(page).toHaveURL(new RegExp(`/show/${showId}/people$`));
+  await expect(page.getByTestId('connection-status')).toHaveText('LIVE');
+  const operatorUrl = await newRoleLink(page, 'Operator', 'Stage left');
+  await expect(page.getByTestId('role-link-row')).toContainText('Stage left');
+
+  // A colleague opens the link in their own browser: Operator, temporary, no Master.
+  const staff = await browser.newContext();
+  const op = await staff.newPage();
+  await op.goto(operatorUrl);
+  await expect(op).toHaveURL(new RegExp(`/show/${showId}$`));
+  await expect(op.getByTestId('access-chip')).toContainText('TEMPORARY OPERATOR');
+  await expect(op.getByTestId('connection-status')).toHaveText('LIVE');
+  await expect(op.getByRole('link', { name: 'Master' })).toHaveCount(0);
+  await op.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(op.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await op.goto(`/show/${showId}/master`);
+  await expect(op.getByTestId('view-refused')).toBeVisible();
+
+  // A Viewer link follows along without controls.
+  const viewerUrl = await newRoleLink(page, 'Viewer', 'Client');
+  const viewing = await browser.newContext();
+  const viewer = await viewing.newPage();
+  await viewer.goto(viewerUrl);
+  await expect(viewer.getByTestId('read-only-note')).toBeVisible();
+  await expect(viewer.getByRole('button', { name: 'Pause', exact: true })).toBeDisabled();
+
+  // Revocation cuts the Operator off at once.
+  await op.goto(`/show/${showId}`);
+  await expect(op.getByTestId('connection-status')).toHaveText('LIVE');
+  await page.getByRole('button', { name: 'Revoke Stage left link' }).click();
+  await expect(op.getByTestId('access-revoked')).toBeVisible();
+  await staff.close();
+  await viewing.close();
+});
+
+test('M6: invite a member to a claimed Show; the invitation signs them in with their role', async ({
+  page,
+  browser,
+}) => {
+  const owner = `owner-${String(Date.now())}@example.com`;
+  const member = `member-${String(Date.now())}@example.com`;
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Create Quick Timer' }).click();
+  await expect(page).toHaveURL(/\/show\/[0-9a-f-]{36}$/);
+  const showId = page.url().split('/').at(-1) ?? '';
+
+  // Sign in and claim (members need a Show saved to an account).
+  await page.goto(`/show/${showId}/master`);
+  await page.getByTestId('claim-sign-in').click();
+  await page.getByLabel('E-mail address').fill(owner);
+  await page.getByRole('button', { name: 'Send sign-in link' }).click();
+  await page.goto(await mailedLink(owner));
+  await page.getByTestId('confirm-sign-in').click();
+  await expect(page).toHaveURL(new RegExp(`/show/${showId}/master$`));
+  await page.getByTestId('claim-button').click();
+  await expect(page.getByTestId('claim-notice')).toHaveAttribute('data-state', 'claimed');
+
+  await page.goto(`/show/${showId}/people`);
+  await page.getByLabel('E-mail address to invite').fill(member);
+  await page.getByLabel('Role for the invitation').selectOption({ label: 'Operator' });
+  await page.getByRole('button', { name: 'Invite', exact: true }).click();
+  await expect(page.getByTestId('invite-notice')).toContainText(member);
+  await expect(page.getByTestId('invitation-row')).toContainText(member);
+
+  const other = await browser.newContext();
+  const invited = await other.newPage();
+  await invited.goto(await mailedLink(member));
+  await expect(invited).toHaveURL(/\/invite$/);
+  await invited.getByTestId('accept-invite').click();
+  await expect(invited).toHaveURL(new RegExp(`/show/${showId}$`));
+  await expect(invited.getByTestId('access-chip')).toHaveText('OPERATOR');
+  await expect(invited.getByRole('link', { name: 'People' })).toHaveCount(0);
+
+  // The Owner sees the new member and can change the role live.
+  await page.reload();
+  await expect(page.getByTestId('member-row').filter({ hasText: member })).toBeVisible();
+  await page.getByLabel(`Role of ${member}`).selectOption({ label: 'Viewer' });
+  await expect(invited.getByTestId('access-chip')).toHaveText('VIEWER');
+  await expect(invited.getByTestId('read-only-note')).toBeVisible();
+  await other.close();
+});

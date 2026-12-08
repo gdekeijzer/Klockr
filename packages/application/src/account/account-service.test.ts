@@ -63,6 +63,7 @@ describe('M6 accounts: magic link login, sessions and claiming (application)', (
       presence: { isConnected: () => false },
       accounts: store,
       claims: store,
+      invitations: store,
       publicUrl: 'https://acc.klockr.live/',
     };
   });

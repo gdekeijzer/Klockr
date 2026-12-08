@@ -1,4 +1,11 @@
 import type {
+  AcceptInvitationResponse,
+  AccessSnapshot,
+  CreateRoleLinkResponse,
+  MembersResponse,
+  RedeemRoleLinkResponse,
+  RoleKeyDto,
+  RoleLinksResponse,
   ClaimResponse,
   MagicLinkVerifyResponse,
   MeResponse,
@@ -309,4 +316,86 @@ export async function fetchMe(): Promise<MeResponse | null> {
 
 export function claimScope(scope: Scope): Promise<ClaimResponse> {
   return request(`${scopePath(scope)}/claim`, { method: 'POST', body: '{}' });
+}
+
+// --- M6: collaboration (members, invitations, temporary role links) ------------------------------
+
+/** Effective access of this browser on a Show/Event (UI gating; the server re-checks). */
+export function fetchAccess(scope: Scope): Promise<AccessSnapshot> {
+  return request(`${scopePath(scope)}/access`);
+}
+
+export function fetchMembers(scope: Scope): Promise<MembersResponse> {
+  return request(`${scopePath(scope)}/members`);
+}
+
+export function inviteMember(scope: Scope, email: string, role: RoleKeyDto) {
+  return request<{ invitationId: string }>(`${scopePath(scope)}/invitations`, {
+    method: 'POST',
+    body: JSON.stringify({ email, role }),
+  });
+}
+
+export function revokeInvitation(scope: Scope, invitationId: string) {
+  return request<{ ok: true }>(`${scopePath(scope)}/invitations/${invitationId}/revoke`, {
+    method: 'POST',
+    body: '{}',
+  });
+}
+
+export function changeMemberRole(scope: Scope, grantId: string, role: RoleKeyDto) {
+  return request<{ ok: true }>(`${scopePath(scope)}/members/${grantId}/role`, {
+    method: 'POST',
+    body: JSON.stringify({ role }),
+  });
+}
+
+export function removeMember(scope: Scope, grantId: string) {
+  return request<{ ok: true }>(`${scopePath(scope)}/members/${grantId}/remove`, {
+    method: 'POST',
+    body: '{}',
+  });
+}
+
+export function fetchRoleLinks(scope: Scope): Promise<RoleLinksResponse> {
+  return request(`${scopePath(scope)}/role-links`);
+}
+
+export function createRoleLink(
+  scope: Scope,
+  input: { role: 'master' | 'operator' | 'viewer'; label?: string; ttlMs?: number },
+): Promise<CreateRoleLinkResponse> {
+  return request(`${scopePath(scope)}/role-links`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export function regenerateRoleLink(scope: Scope, id: string): Promise<CreateRoleLinkResponse> {
+  return request(`${scopePath(scope)}/role-links/${id}/regenerate`, {
+    method: 'POST',
+    body: '{}',
+  });
+}
+
+export function revokeRoleLink(scope: Scope, id: string) {
+  return request<{ ok: true }>(`${scopePath(scope)}/role-links/${id}/revoke`, {
+    method: 'POST',
+    body: '{}',
+  });
+}
+
+/** Store a role link secret as this browser's scoped HttpOnly cookie. */
+export function redeemRoleLink(token: string): Promise<RedeemRoleLinkResponse> {
+  return request('/role-links/redeem', { method: 'POST', body: JSON.stringify({ token }) });
+}
+
+/** Accept a member invitation: signs this browser in as the invited address. */
+export function acceptInvitation(token: string): Promise<AcceptInvitationResponse> {
+  return request('/invitations/accept', { method: 'POST', body: JSON.stringify({ token }) });
+}
+
+/** The shareable URL of a role link (the secret stays in the fragment, never sent to a server). */
+export function roleLinkUrl(token: string): string {
+  return `${window.location.origin}/join#token=${token}`;
 }

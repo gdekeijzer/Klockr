@@ -147,3 +147,11 @@ Anonymous cleanup verifies expiry, active-use protection and grace/safety policy
 - Session cookie HttpOnly, SameSite=Strict, Secure in production; sessions hashed and revocable (logout).
 - Claim requires both a session and the anonymous owner capability; a Show/Event owned by another account cannot be claimed (409).
 - SMTP requires TLS (STARTTLS) unless implicit TLS is configured; credentials only in the runtime environment.
+
+## Implemented in M6 — slice 6b
+
+- Role link and invitation secrets travel in the URL fragment only; the landing pages use `no-referrer` and remove the token from the address bar. Only hashes are stored.
+- A redeemed role link lives in an HttpOnly, SameSite=Strict cookie scoped by name to its Show/Event and expiring with the link. Revocation closes open realtime connections at once (`access_revoked`); a removed or downgraded member's open connections are re-authorized immediately.
+- Role links cannot escalate: no Owner role and none of the capabilities that hand out access.
+- Invitations are single use (compare-and-set), expire after 7 days, are accepted only on an explicit click (mail scanners) and sign in only the invited address.
+- Invitation e-mails use `KLOCKR_PUBLIC_URL`, never the request Host.

@@ -122,3 +122,8 @@ Do not treat WebSocket transport events as the domain model itself.
 - Event/Room Boards receive `board.snapshot` whenever the Event or one of its Shows changes (version = server time, monotonic).
 - Reassignment moves a Device's sockets to the new Board room and resends `device.snapshot` — no reconnect. Revocation (Device or share link) sends `access.revoked` and disconnects; the client stops reconnecting and shows its revoked state.
 - Device presence is in memory on the single realtime server (online = connected socket); `last_seen_at` is persisted sparsely. Displays pair by short polling (every 2 s) only while the pairing screen is open.
+
+## Implemented in M6
+
+- `access.state`: per management socket (never broadcast), on connect and when the principal's access changes; drives UI gating.
+- `access.revoked { reason: 'access_revoked' }`: a role link was revoked or a membership removed; the client stops reconnecting and shows "Access ended".

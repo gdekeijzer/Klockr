@@ -2,8 +2,17 @@ import {
   authenticateSession,
   authenticateToken,
   claimEvent,
+  acceptMemberInvitation,
+  changeMemberRole,
   claimShow,
   createEvent,
+  createRoleLink,
+  describeAccess,
+  inviteMember,
+  listMembers,
+  listRoleLinks,
+  redeemRoleLink,
+  revokeRoleLink,
   createQuickTimer,
   createShowInEvent,
   getAccountOverview,
@@ -65,6 +74,7 @@ function services(clock: ManualClock, db: DatabaseHandle = handle): AccountDeps 
     presence: { isConnected: () => false },
     accounts,
     claims: accounts,
+    invitations: accounts,
     publicUrl: 'http://localhost:3000',
   };
 }
@@ -225,6 +235,103 @@ describe('M6 accounts on PostgreSQL', () => {
     );
     expect(rows[0]).toMatchObject({ body: null });
     expect(rows[0]?.sent_at).not.toBeNull();
+  });
+});
+
+describe('M6 collaboration on PostgreSQL', () => {
+  const clock = new ManualClock(Date.UTC(2026, 11, 9, 9, 0));
+
+  async function tokenFor(email: string): Promise<string> {
+    clock.advance(1_000);
+    return linkTokenFor(email);
+  }
+
+  async function claimedShow() {
+    const deps = services(clock);
+    const email = uniqueEmail();
+    clock.advance(1_000);
+    await requestMagicLink({ email }, deps);
+    const verified = await verifyMagicLink(await linkTokenFor(email), deps);
+    if (!verified.ok) throw new Error('setup');
+    const quick = await createQuickTimer({ durationMs: 5 * MINUTE_MS }, deps);
+    if (!quick.ok) throw new Error('setup');
+    const anon = must(await authenticateToken(quick.value.ownerToken, 'owner', deps));
+    const showId = ShowId(quick.value.showId);
+    await claimShow(showId, { actor: anon.actor }, verified.value.account.id, deps);
+    return {
+      showId,
+      scope: { showId, eventId: null },
+      owner: { actor: { kind: 'user' as const, id: verified.value.account.id } },
+    };
+  }
+
+  it('an invitation is accepted once (concurrently), creates the Account and the member grant', async () => {
+    const { showId, scope, owner } = await claimedShow();
+    const email = uniqueEmail();
+    const invited = await inviteMember(scope, { email, role: 'operator' }, owner, services(clock));
+    expect(invited.ok).toBe(true);
+    const token = await tokenFor(email);
+    expect(token).toMatch(/^kli_/);
+    const results = await Promise.all([
+      acceptMemberInvitation(token, services(clock)),
+      acceptMemberInvitation(token, services(clock)),
+    ]);
+    const accepted = results.filter((r) => r.ok);
+    expect(accepted).toHaveLength(1);
+    const op = must(accepted[0]?.ok ? accepted[0].value : null);
+    expect(op).toMatchObject({ joined: true, scope: { kind: 'show', id: showId } });
+    const actor = { kind: 'user' as const, id: op.account.id };
+    expect(
+      await describeAccess(actor, { kind: 'show', id: showId }, services(clock)),
+    ).toMatchObject({ via: 'account', role: 'operator' });
+
+    const members = await listMembers(scope, owner, services(clock));
+    if (!members.ok) throw new Error(members.error.message);
+    const opGrant = must(members.value.members.find((m) => m.email === email)).grantId;
+    expect((await changeMemberRole(scope, opGrant, 'viewer', owner, services(clock))).ok).toBe(
+      true,
+    );
+    expect(
+      await describeAccess(actor, { kind: 'show', id: showId }, services(clock)),
+    ).toMatchObject({ role: 'viewer' });
+    const { rows } = await handle.pool.query<{ action: string }>(
+      `select action from audit_events where show_id = $1 and action like 'member.%' order by seq`,
+      [showId],
+    );
+    expect(rows.map((r) => r.action)).toEqual(['member.invite', 'member.join', 'member.role']);
+  });
+
+  it('role links are stored as hashes with an expiry and stop at revocation', async () => {
+    const { scope, owner } = await claimedShow();
+    const created = await createRoleLink(
+      scope,
+      { role: 'operator', label: 'Stage left' },
+      owner,
+      services(clock),
+    );
+    if (!created.ok) throw new Error(created.error.message);
+    const { rows } = await handle.pool.query<{ token_hash: string; expires_at: Date }>(
+      'select token_hash, expires_at from access_grants where id = $1',
+      [created.value.roleLink.id],
+    );
+    expect(rows[0]?.token_hash).not.toContain(created.value.roleLinkToken);
+    expect(rows[0]?.expires_at.getTime()).toBe(created.value.roleLink.expiresAt);
+    expect((await redeemRoleLink(created.value.roleLinkToken, services(clock))).ok).toBe(true);
+    const listed = await listRoleLinks(scope, owner, services(clock));
+    expect(listed.ok && listed.value.roleLinks.map((l) => l.label)).toEqual(['Stage left']);
+    await revokeRoleLink(scope, created.value.roleLink.id, owner, services(clock));
+    expect((await redeemRoleLink(created.value.roleLinkToken, services(clock))).ok).toBe(false);
+  });
+
+  it('the database refuses a role link without an expiry', async () => {
+    const { showId } = await claimedShow();
+    await expect(
+      handle.pool.query(
+        `insert into access_grants (id, kind, show_id, role, token_hash, created_at)
+         values ($1, 'role_link', $2, 'operator', $3, now())`,
+        [randomUUID(), showId, `h-${randomUUID()}`],
+      ),
+    ).rejects.toThrow(/access_grants_role_link_check/);
   });
 });
 

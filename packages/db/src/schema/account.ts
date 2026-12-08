@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
-import { index, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { check, index, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { events, shows } from './show';
 
 const tstz = (name: string) => timestamp(name, { withTimezone: true, mode: 'date', precision: 3 });
 
@@ -72,5 +73,37 @@ export const emailOutbox = pgTable(
     index('email_outbox_pending_idx')
       .on(t.nextAttemptAt)
       .where(sql`${t.sentAt} is null`),
+  ],
+);
+
+/**
+ * M6: member invitations to one Show XOR Event. Only the token hash is stored; accepting it signs
+ * the invited address in and adds a `member` grant (compare-and-set on `accepted_at`).
+ */
+export const memberInvitations = pgTable(
+  'member_invitations',
+  {
+    id: uuid('id').primaryKey(),
+    showId: uuid('show_id').references(() => shows.id, { onDelete: 'cascade' }),
+    eventId: uuid('event_id').references(() => events.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    role: text('role').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    invitedBy: uuid('invited_by')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    createdAt: tstz('created_at').notNull(),
+    expiresAt: tstz('expires_at').notNull(),
+    acceptedAt: tstz('accepted_at'),
+    revokedAt: tstz('revoked_at'),
+  },
+  (t) => [
+    check('member_invitations_scope_check', sql`(${t.showId} is null) <> (${t.eventId} is null)`),
+    check(
+      'member_invitations_role_check',
+      sql`${t.role} in ('owner', 'master', 'operator', 'viewer')`,
+    ),
+    index('member_invitations_show_idx').on(t.showId),
+    index('member_invitations_event_idx').on(t.eventId),
   ],
 );

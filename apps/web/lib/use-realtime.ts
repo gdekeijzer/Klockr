@@ -3,6 +3,7 @@
 import {
   REALTIME_PATH,
   realtimeEvents,
+  type AccessSnapshot,
   type BoardStateSnapshot,
   type ClockAck,
   type DeviceDisplaySnapshot,
@@ -133,6 +134,8 @@ function useSocket(
 
 export interface ShowRealtime extends Connection, ManagementState {
   readonly show: ShowStateSnapshot['show'] | null;
+  /** M6: effective access of this browser (pushed on connect and when it changes). */
+  readonly access: AccessSnapshot | null;
   /** M5: Device list of this Show's scope, pushed on every Device change (null until then). */
   readonly devices: DeviceSnapshot[] | null;
   /** Feed an authoritative Show state received via HTTP (command response); revision-gated. */
@@ -145,8 +148,10 @@ export interface ShowRealtime extends Connection, ManagementState {
 export function useShowRealtime(showId: string): ShowRealtime {
   const [state, setState] = useState<ManagementState>(emptyManagementState);
   const [devices, setDevices] = useState<DeviceSnapshot[] | null>(null);
+  const [access, setAccess] = useState<AccessSnapshot | null>(null);
 
   const connection = useSocket({ role: 'operator', showId }, (socket, onSnapshot) => {
+    socket.on(realtimeEvents.access, setAccess);
     socket.on(realtimeEvents.devices, (s) => {
       setDevices(s.devices);
     });
@@ -173,6 +178,7 @@ export function useShowRealtime(showId: string): ShowRealtime {
     ...connection,
     ...state,
     show: state.state?.show ?? null,
+    access,
     devices,
     applyState,
     applyTimer,
@@ -198,6 +204,8 @@ export function useBoardRealtime(token: string): BoardRealtime {
 
 export interface EventRealtime extends Connection {
   readonly state: EventStateSnapshot | null;
+  /** M6: effective access of this browser on the Event. */
+  readonly access: AccessSnapshot | null;
   /** Feed an authoritative Event state received via HTTP; newer server time wins. */
   readonly applyState: (state: EventStateSnapshot) => void;
 }
@@ -208,13 +216,15 @@ export function useEventRealtime(eventId: string): EventRealtime {
   const apply = useCallback((s: EventStateSnapshot) => {
     setState((current) => (current && current.serverTime > s.serverTime ? current : s));
   }, []);
+  const [access, setAccess] = useState<AccessSnapshot | null>(null);
   const connection = useSocket({ role: 'event', eventId }, (socket, onSnapshot) => {
+    socket.on(realtimeEvents.access, setAccess);
     socket.on(realtimeEvents.event, (s) => {
       apply(s);
       onSnapshot(s.serverTime);
     });
   });
-  return { ...connection, state, applyState: apply };
+  return { ...connection, state, access, applyState: apply };
 }
 
 export interface DeviceRealtime extends Connection, BoardState {

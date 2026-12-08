@@ -3,6 +3,7 @@ import {
   type AccountDeps,
   type AccountRepository,
   type ClaimRepository,
+  type InvitationRepository,
   type AuditRepository,
   type DevicePresence,
   type DeviceRepository,
@@ -28,7 +29,7 @@ export interface Persistence {
     DeviceRepository;
   readonly idempotency: IdempotencyStore;
   /** M6: Accounts, sessions, magic links, claiming (and the e-mail outbox they write). */
-  readonly accounts: AccountRepository & ClaimRepository;
+  readonly accounts: AccountRepository & ClaimRepository & InvitationRepository;
 }
 
 /** Composition root for the application layer. Adapters in, use-case dependencies out. */
@@ -61,6 +62,7 @@ export function createServices(options: {
     authorizer: new GrantAuthorizer({ grants: store, locator: store, clock: options.clock }),
     accounts,
     claims: accounts,
+    invitations: accounts,
     publicUrl: options.publicUrl ?? null,
     ...(options.onPublishError ? { onPublishError: options.onPublishError } : {}),
   };
