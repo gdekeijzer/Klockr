@@ -100,3 +100,9 @@ Decisions: ADR-0012.
 
 - Grant kind `api_credential` (`kla_` secret, label = integration name, `apiScopes`, no expiry, revocable), actor kind `api_token`. Its capabilities are the union of its scopes' capabilities, intersected with the Owner bundle of its scope — so never more than an Owner, and never `queue.manage`, `board.*`, `device.*`, `lock.override`, `role_link.manage`, `member.manage`, `api.manage` or claim capabilities.
 - Only a user actor holding `api.manage` (Owner of a claimed scope) creates, lists or revokes credentials. Credentials belong to the scope, not to the Owner who created them: they keep working when Owners change, until revoked.
+
+## Implemented in M6 — slice 6d
+
+- Platform Admin is a platform role outside Show/Event RBAC: configured by e-mail (`KLOCKR_PLATFORM_ADMINS`, V1; V1.1 brings a real login, OPEN_QUESTIONS #51), checked on every support request, never a capability. The support actor (`platform_admin`) holds no grants; a Platform Admin without membership cannot open a Show through the normal routes.
+- Least privilege: read-only inspection; explicit, reasoned revocation of a grant; explicit, reasoned impersonation for one hour.
+- Impersonation acts with the target user's own grants (no extra power) and every audit record carries `impersonatedBy`. Other Platform Admins cannot be impersonated.

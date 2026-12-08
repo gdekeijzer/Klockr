@@ -24,7 +24,10 @@ import type {
 } from '../ports';
 import type { Clock } from '@klockr/domain';
 
-export const actorRef = (actor: Actor): ActorRef => ({ kind: actor.kind, id: actor.id });
+export const actorRef = (actor: Actor): ActorRef =>
+  actor.kind === 'user' && actor.impersonatedBy !== undefined
+    ? { kind: actor.kind, id: actor.id, impersonatedBy: actor.impersonatedBy }
+    : { kind: actor.kind, id: actor.id };
 
 export interface MutationDeps {
   readonly clock: Clock;

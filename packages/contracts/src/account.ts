@@ -47,9 +47,21 @@ export const accountScopeSchema = z.object({
 export type AccountScope = z.infer<typeof accountScopeSchema>;
 
 /** GET /api/v1/me — 401 when not logged in. */
+/** M6 support state of the browser (drives the persistent SUPPORT banner). */
+export const supportStateSchema = z.object({
+  /** The browser's own Account is a Platform Admin (shows the Support entry). */
+  platformAdmin: z.boolean(),
+  /** Set while impersonating: everything in this browser acts as `account`. */
+  impersonation: z
+    .object({ adminEmail: z.string(), startedAt: epochMsSchema, expiresAt: epochMsSchema })
+    .nullable(),
+});
+export type SupportState = z.infer<typeof supportStateSchema>;
+
 export const meResponseSchema = z.object({
   account: accountSummarySchema,
   scopes: z.array(accountScopeSchema),
+  support: supportStateSchema,
 });
 export type MeResponse = z.infer<typeof meResponseSchema>;
 

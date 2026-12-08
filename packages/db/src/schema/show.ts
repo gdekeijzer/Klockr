@@ -572,6 +572,8 @@ export const auditEvents = pgTable(
     at: tstz('at').notNull(),
     actorKind: text('actor_kind').notNull(),
     actorId: text('actor_id').notNull(),
+    /** M6 support: Platform Admin who acted as this user (impersonation). */
+    actorImpersonatedBy: text('actor_impersonated_by'),
     action: text('action').notNull(),
     resourceKind: text('resource_kind').notNull(),
     resourceId: text('resource_id').notNull(),

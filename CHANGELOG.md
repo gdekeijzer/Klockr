@@ -1,5 +1,17 @@
 # Changelog
 
+## M6 slice 6d — 2026-12-08 — platform support, impersonation
+
+- domain: `parsePlatformAdmins`, `isPlatformAdmin`, `checkImpersonation`, `IMPERSONATION_TTL_MS`, `PlatformAuditRecord`; `AccountSession.impersonatedBy`, `ActorRef.impersonatedBy`;
+- application: support service (`platformAdminOf`, overview, account/Show search, Show inspection, `revokeGrantAsSupport`, `startImpersonation`, `endImpersonation`, `listPlatformAudit`); impersonation-aware `authenticateSession`; actor `platform_admin`; `impersonation.ended` event; `PlatformSupportRepository`;
+- contracts: platform DTOs, `MeResponse.support`, `impersonatedBy` on audit actors;
+- db: migration `0011_platform_support`; `PgPlatformStore`;
+- server: `KLOCKR_PLATFORM_ADMINS`; `/api/v1/platform/*`; support cookie bound to the own session; `/me` support state; sign-out ends an impersonation; impersonation sockets closed on exit;
+- web: `/platform` support portal, persistent support banner, Support link on `/account`;
+- deploy: `KLOCKR_PLATFORM_ADMINS` on the ACC server;
+- tests: 488 unit/component, 35 PostgreSQL integration, 18 Playwright E2E;
+- docs: ADR-0012 consequences; M6 6d sections in API_CONTRACT, AUTH_RBAC, DATA_MODEL, SECURITY_MODEL, IDENTITY_AUTH_LIFECYCLE, REALTIME_OFFLINE, ADMIN_PORTAL, DEPLOYMENT_UGREEN_ACC.
+
 ## M6 slice 6c — 2026-12-08 — API credentials, public control API
 
 - domain: grant kind `api_credential` with `apiScopes`, `ApiScope`/`API_SCOPES`, `normalizeApiScopes`; capabilities = scopes ∩ Owner bundle;

@@ -22,7 +22,7 @@ import { Server } from 'socket.io';
 import { eventManagementFromCookies, managementFromCookies } from '../http/auth';
 import { FixedWindowLimiter } from '../infra/rate-limiter';
 import {
-  accessRoom,
+  accessRooms,
   boardRoom,
   deviceRoom,
   eventRoom,
@@ -171,7 +171,7 @@ export function attachRealtime(
       // Join first, then snapshot: a transition between the two is delivered as a newer revision.
       switch (sub.role) {
         case 'operator': {
-          await socket.join([operatorRoom(sub.showId), accessRoom(sub.actor)]);
+          await socket.join([operatorRoom(sub.showId), ...accessRooms(sub.actor)]);
           const state = await getShowStateWithContext(sub.showId, { actor: sub.actor }, services);
           if (!state.ok) {
             socket.disconnect(true);
@@ -189,7 +189,7 @@ export function attachRealtime(
           return;
         }
         case 'event': {
-          await socket.join([eventRoom(sub.eventId), accessRoom(sub.actor)]);
+          await socket.join([eventRoom(sub.eventId), ...accessRooms(sub.actor)]);
           const state = await getEventState(sub.eventId, { actor: sub.actor }, services);
           if (!state.ok) {
             socket.disconnect(true);

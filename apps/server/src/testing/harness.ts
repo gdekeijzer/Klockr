@@ -17,7 +17,12 @@ export type ClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
 /** Full server (HTTP + realtime) on an ephemeral port. In-memory persistence unless given. */
 export async function startTestServer(
-  options: { clock?: Clock; persistence?: Persistence; publicUrl?: string | null } = {},
+  options: {
+    clock?: Clock;
+    persistence?: Persistence;
+    publicUrl?: string | null;
+    platformAdmins?: readonly string[];
+  } = {},
 ) {
   const clock = options.clock ?? systemClock;
   const store = new InMemoryStore();
@@ -25,6 +30,7 @@ export async function startTestServer(
     store,
     idempotency: new InMemoryIdempotencyStore(),
     accounts: store,
+    platform: store,
   };
   const hub = new RealtimeHub(clock);
   const services = createServices({
@@ -33,6 +39,7 @@ export async function startTestServer(
     presence: hub,
     persistence,
     publicUrl: options.publicUrl === undefined ? 'http://localhost:3000' : options.publicUrl,
+    platformAdmins: options.platformAdmins ?? [],
   });
   const app = await buildApp({ version: 'test', logLevel: 'silent', clock, services });
   const io = attachRealtime(app.server, services, hub);

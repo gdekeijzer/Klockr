@@ -17,11 +17,12 @@ test.afterAll(async () => {
 });
 
 /** The newest link e-mailed to this address (read from the outbox, as the worker would send). */
-async function mailedLink(email: string): Promise<string> {
+async function mailedLink(email: string, since = new Date(0)): Promise<string> {
   for (let i = 0; i < 50; i++) {
     const { rows } = await db.query<{ body: string | null }>(
-      'select body from email_outbox where recipient = $1 order by created_at desc limit 1',
-      [email],
+      `select body from email_outbox where recipient = $1 and created_at >= $2
+        order by created_at desc limit 1`,
+      [email, since],
     );
     const link = /(https?:\/\/\S+#token=\S+)/.exec(rows[0]?.body ?? '')?.[1];
     if (link) return link;
@@ -179,4 +180,59 @@ test('M6: an API credential lets an integration start a timer, until it is revok
   await expect(page.getByTestId('api-credential-row')).toHaveCount(0);
   expect((await integration.get(`/api/v1/shows/${showId}/state`)).status()).toBe(401);
   await integration.dispose();
+});
+
+test('M6: support inspects read-only, impersonates with a reason under a banner, and exits', async ({
+  page,
+  browser,
+}) => {
+  const owner = `customer-${String(Date.now())}@example.com`;
+  const customer = await browser.newContext();
+  const customerPage = await customer.newPage();
+  const showId = await claimedShow(customerPage, owner);
+  await customer.close();
+
+  await page.goto('/login?returnTo=/platform');
+  await page.getByLabel('E-mail address').fill('e2e-support@example.com');
+  // The configured Platform Admin address is the same on every run: reset its sign-in rate
+  // limit (5 links per address per hour) and only accept a link sent from now on.
+  await db.query('delete from magic_link_challenges where email = $1', ['e2e-support@example.com']);
+  const since = new Date();
+  await page.getByRole('button', { name: 'Send sign-in link' }).click();
+  await page.goto(await mailedLink('e2e-support@example.com', since));
+  await page.getByTestId('confirm-sign-in').click();
+  await expect(page).toHaveURL(/\/platform$/);
+  await expect(page.getByTestId('overview')).toBeVisible();
+  await expect(page.getByTestId('support-banner')).toHaveCount(0);
+
+  // Read-only inspection first.
+  await page.getByLabel('Search shows').fill(showId);
+  await page.getByRole('button', { name: 'Search' }).nth(1).click();
+  await page
+    .getByTestId('support-show-row')
+    .getByRole('button', { name: /Inspect/ })
+    .click();
+  await expect(page.getByTestId('support-show-detail')).toContainText(owner);
+
+  // Explicit impersonation with a reason.
+  await page.getByLabel('Search accounts').fill(owner);
+  await page.getByRole('button', { name: 'Search' }).first().click();
+  await page.getByRole('button', { name: `Impersonate ${owner}` }).click();
+  await page.getByLabel('Reason for impersonation').fill('E2E ticket 42');
+  await page.getByRole('button', { name: 'Start impersonation' }).click();
+  await expect(page).toHaveURL(/\/account$/);
+  await expect(page.getByTestId('support-banner')).toBeVisible();
+  await expect(page.getByTestId('support-target')).toHaveText(owner);
+  await expect(page.getByTestId('account-email')).toHaveText(owner);
+
+  // The banner stays on every page, also in the Show.
+  await page.goto(`/show/${showId}`);
+  await expect(page.getByTestId('support-banner')).toBeVisible();
+  await expect(page.getByTestId('connection-status')).toHaveText('LIVE');
+
+  await page.getByRole('button', { name: 'Exit support' }).click();
+  await expect(page).toHaveURL(/\/platform$/);
+  await expect(page.getByTestId('support-banner')).toHaveCount(0);
+  await expect(page.getByTestId('platform-audit')).toContainText('support.impersonation.end');
+  await expect(page.getByTestId('platform-audit')).toContainText('E2E ticket 42');
 });

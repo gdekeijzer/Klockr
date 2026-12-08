@@ -17,6 +17,7 @@ import {
   type EventId,
   type GrantId,
   type PairingSession,
+  type PlatformAuditRecord,
   queueView,
   type QueueAggregate,
   type QueueId,
@@ -45,7 +46,12 @@ import type {
   OwnerScope,
   IdGenerator,
   NewGrantRecord,
+  PlatformOverview,
+  PlatformSupportRepository,
   ShowRepository,
+  SupportAccountRow,
+  SupportGrantRow,
+  SupportShowRow,
   ShowStateRepository,
   TimerRepository,
   TokenKind,
@@ -70,7 +76,8 @@ export class InMemoryStore
     AccountRepository,
     ClaimRepository,
     EmailOutbox,
-    InvitationRepository
+    InvitationRepository,
+    PlatformSupportRepository
 {
   readonly shows = new Map<string, Show>();
   readonly events = new Map<string, EventAggregate>();
@@ -80,6 +87,7 @@ export class InMemoryStore
   readonly grants = new Map<string, { grant: AccessGrant; tokenHash: string | null }>();
   readonly accounts = new Map<string, Account>();
   readonly sessions = new Map<string, { session: AccountSession; tokenHash: string }>();
+  readonly platformAudit: PlatformAuditRecord[] = [];
   readonly magicLinks = new Map<string, { challenge: MagicLinkChallenge; tokenHash: string }>();
   readonly outbox: { email: OutgoingEmail; sentAt: EpochMs | null; attempts: number }[] = [];
   readonly audit: AuditRecord[] = [];
@@ -516,6 +524,127 @@ export class InMemoryStore
   findSessionByTokenHash(tokenHash: string): Promise<AccountSession | null> {
     const found = [...this.sessions.values()].find((s) => s.tokenHash === tokenHash);
     return Promise.resolve(found?.session ?? null);
+  }
+
+  createImpersonationSession(
+    session: AccountSession,
+    tokenHash: string,
+    audit: PlatformAuditRecord,
+  ): Promise<void> {
+    this.sessions.set(session.id, { session, tokenHash });
+    this.platformAudit.push(audit);
+    return Promise.resolve();
+  }
+
+  async endImpersonationSession(
+    id: string,
+    at: EpochMs,
+    audit: PlatformAuditRecord,
+  ): Promise<void> {
+    await this.revokeSession(id, at);
+    this.platformAudit.push(audit);
+  }
+
+  // --- Platform support read models ---
+
+  platformOverview(now: EpochMs): Promise<PlatformOverview> {
+    const count = <T>(items: Iterable<T>, f: (t: T) => boolean) => [...items].filter(f).length;
+    const activeGrants: Record<string, number> = {};
+    for (const { grant } of this.grants.values()) {
+      if (isGrantActive(grant, now)) activeGrants[grant.kind] = (activeGrants[grant.kind] ?? 0) + 1;
+    }
+    const events = [...this.events.values()].map((e) => e.event);
+    return Promise.resolve({
+      accounts: this.accounts.size,
+      shows: {
+        anonymous: count(this.shows.values(), (s) => s.ownership === 'anonymous'),
+        account: count(this.shows.values(), (s) => s.ownership === 'account'),
+      },
+      events: {
+        anonymous: count(events, (e) => e.ownership === 'anonymous'),
+        account: count(events, (e) => e.ownership === 'account'),
+      },
+      devices: count(this.devices.values(), (d) => d.device.revokedAt === null),
+      activeGrants,
+    });
+  }
+
+  searchAccounts(query: string, limit: number): Promise<readonly SupportAccountRow[]> {
+    return Promise.resolve(
+      [...this.accounts.values()]
+        .filter((a) => a.email.includes(query))
+        .slice(0, limit)
+        .map((a) => ({
+          id: a.id,
+          email: a.email,
+          createdAt: a.createdAt,
+          lastLoginAt: a.lastLoginAt,
+          scopes: [...this.grants.values()].filter(
+            (g) => g.grant.accountId === a.id && g.grant.revokedAt === null,
+          ).length,
+        })),
+    );
+  }
+
+  #supportShow(s: Show): SupportShowRow {
+    return {
+      id: s.id,
+      title: s.title,
+      ownership: s.ownership,
+      eventId: s.eventId,
+      createdAt: s.createdAt,
+      lastActiveAt: s.lastActiveAt,
+      expiresAt: s.expiresAt,
+    };
+  }
+
+  searchShows(query: string, limit: number): Promise<readonly SupportShowRow[]> {
+    const q = query.toLowerCase();
+    return Promise.resolve(
+      [...this.shows.values()]
+        .filter((s) => s.id === query || s.title.toLowerCase().includes(q))
+        .slice(0, limit)
+        .map((s) => this.#supportShow(s)),
+    );
+  }
+
+  findSupportShow(showId: string): Promise<SupportShowRow | null> {
+    const show = this.shows.get(showId);
+    return Promise.resolve(show ? this.#supportShow(show) : null);
+  }
+
+  listSupportGrants(show: SupportShowRow): Promise<readonly SupportGrantRow[]> {
+    return Promise.resolve(
+      [...this.grants.values()]
+        .map((r) => r.grant)
+        .filter(
+          (g) => g.showId === show.id || (show.eventId !== null && g.eventId === show.eventId),
+        )
+        .map((grant) => ({
+          grant,
+          accountEmail:
+            grant.accountId !== null ? (this.accounts.get(grant.accountId)?.email ?? null) : null,
+        })),
+    );
+  }
+
+  async revokeGrantAsSupport(
+    id: GrantId,
+    at: EpochMs,
+    audit: readonly AuditRecord[],
+    platform: PlatformAuditRecord,
+  ): Promise<void> {
+    await this.revokeGrant(id, at, audit);
+    this.platformAudit.push(platform);
+  }
+
+  appendPlatformAudit(record: PlatformAuditRecord): Promise<void> {
+    this.platformAudit.push(record);
+    return Promise.resolve();
+  }
+
+  listPlatformAudit(limit: number): Promise<readonly PlatformAuditRecord[]> {
+    return Promise.resolve([...this.platformAudit].reverse().slice(0, limit));
   }
 
   revokeSession(id: string, at: EpochMs): Promise<void> {

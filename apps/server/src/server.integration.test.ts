@@ -2,6 +2,7 @@ import {
   createDatabase,
   PgAccountStore,
   PgIdempotencyStore,
+  PgPlatformStore,
   PgShowStore,
   runMigrations,
 } from '@klockr/db';
@@ -14,6 +15,7 @@ const persistence = () => ({
   store: new PgShowStore(handle.db),
   idempotency: new PgIdempotencyStore(handle.db),
   accounts: new PgAccountStore(handle.db),
+  platform: new PgPlatformStore(handle.db),
 });
 
 beforeAll(async () => {

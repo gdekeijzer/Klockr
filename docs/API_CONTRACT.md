@@ -232,3 +232,18 @@ Per scope `{shows|events}/:id` (any management principal; the use case checks th
 - Bearer requests on these two endpoints are rate-limited (300/min per client IP, 429 `rate_limited`); browser (cookie) requests are not.
 - Example: `curl -H "Authorization: Bearer kla_…" -H "Content-Type: application/json" -d '{"commandId":"<uuid>","idempotencyKey":"companion-btn-17","type":"timer.start","payload":{"queueItemId":"<id>"}}' https://<host>/api/v1/shows/<showId>/commands`.
 - Not in V1: realtime (Socket.IO) for API credentials; integrations poll `GET …/state`.
+
+## Implemented in M6 — slice 6d (platform support)
+
+Only the browser's own session of an Account listed in `KLOCKR_PLATFORM_ADMINS` (never an impersonation session): 401 without a session, 403 otherwise. Metadata only, never secrets.
+
+- `GET /api/v1/platform/overview` → counts (Accounts, Shows/Events by ownership, Devices, active grants per kind).
+- `GET /api/v1/platform/accounts?query=` (e-mail contains, max 50) → `{ accounts: [{ id, email, createdAt, lastLoginAt, scopes, platformAdmin }] }`.
+- `GET /api/v1/platform/shows?query=` (title contains or exact Show id, max 50) → `{ shows: [...] }`.
+- `GET /api/v1/platform/shows/:showId` → `{ show, grants[], audit[] }` (grants of the Show and its Event incl. revoked; audit tail 30). The view is recorded (`support.show.view`).
+- `POST /api/v1/platform/grants/:grantId/revoke { reason }` → revokes any grant; recorded in the Show/Event audit trail (actor `platform_admin`) and the platform trail; open connections are closed.
+- `POST /api/v1/platform/impersonation { accountId, reason }` → 201 `{ account, expiresAt }` (1 hour); sets the HttpOnly support cookie `klockr_support` next to the own session, plus a readable marker `klockr_support_active=1` (no secret). Refused for oneself and for other Platform Admins; reason 5–200 characters. One impersonation at a time (a new start ends the previous one).
+- `POST /api/v1/platform/impersonation/end` → ends it (audited), clears both cookies, closes the impersonated realtime connections. `POST /api/v1/auth/logout` during impersonation only ends the impersonation.
+- `GET /api/v1/platform/audit` → newest 100 platform audit records.
+- `GET /api/v1/me` adds `support: { platformAdmin, impersonation: { adminEmail, startedAt, expiresAt } | null }`; while impersonating, `account` and `scopes` are the impersonated user's.
+- Audit actors (`AuditEventDto.actor`, lock holders) may carry `impersonatedBy` (the Platform Admin's Account id).

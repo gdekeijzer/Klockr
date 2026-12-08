@@ -75,6 +75,7 @@ Notes:
 | `SERVER_HOST`         | server                   | `0.0.0.0`                                       | image default; listen on all container interfaces                    |
 | `SERVER_PORT`         | server                   | `4000`                                          | container port (host 4100)                                            |
 | `KLOCKR_PUBLIC_URL`   | server, web              | `https://acc.klockr.live`                       | validated by the server (must be a URL); PRD: `https://klockr.live`   |
+| `KLOCKR_PLATFORM_ADMINS` | server                | your own e-mail address                         | M6 support portal `/platform`; comma-separated; empty = nobody        |
 | `COOKIE_SECURE`       | server                   | `true`                                          | HTTPS via Cloudflare → Secure credential cookies                      |
 | `MIGRATE_ON_START`    | server                   | `false`                                         | migrations only via `migrate`                                         |
 | `LOG_LEVEL`           | server, worker           | `info`                                          |                                                                       |
@@ -188,9 +189,10 @@ One configuration change: the worker sends sign-in e-mail.
 1. Wait for the GitHub Actions run of the M6 commit (images `latest` + the commit SHA).
 2. In the Composer project, add to service `worker` the variables `MAIL_TRANSPORT=smtp`, `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, and attach it to the `edge` network too (outbound SMTP). See `deploy/acc/compose.yml`.
 3. Check `KLOCKR_PUBLIC_URL: https://acc.klockr.live` on the server: sign-in links are built from it (never from the request Host). Without it, sign-in answers 503 `not_configured`.
-4. Pull and redeploy. `migrate` applies `0008_accounts_claims` (accounts, sessions, magic links, e-mail outbox, ownership columns) and, from slice 6b, `0009_collaboration` (role links, member invitations) and from slice 6c `0010_api_credentials` — all additive — and exits 0.
+4. Pull and redeploy. `migrate` applies `0008_accounts_claims` (accounts, sessions, magic links, e-mail outbox, ownership columns) and, from slice 6b, `0009_collaboration` (role links, member invitations) from slice 6c `0010_api_credentials` and from slice 6d `0011_platform_support` (impersonation sessions, platform audit trail) — all additive — and exits 0.
 5. Existing Shows and Events stay anonymous with their cookies and share links; they can be claimed after signing in.
 6. Check: `/login` → e-mail arrives within seconds (`docker compose logs worker` shows `e-mail delivery`), link → Sign in → `/account`.
-7. New paths `/login`, `/auth/verify`, `/account`, `/join`, `/invite`, `/show/<id>/people`, `/event/<id>/people` are web routes; `/api/v1/auth/*`, `/api/v1/me`, `/api/v1/role-links/*`, `/api/v1/invitations/*` are API routes. The existing Cloudflare rules cover them.
+7. New paths `/login`, `/auth/verify`, `/account`, `/join`, `/invite`, `/show/<id>/people`, `/event/<id>/people`, `/platform` are web routes; `/api/v1/auth/*`, `/api/v1/me`, `/api/v1/role-links/*`, `/api/v1/invitations/*`, `/api/v1/platform/*` are API routes. The existing Cloudflare rules cover them.
 8. From slice 6c, integrations (Companion, scripts) call `/api/v1/shows/<id>/state` and `/commands` with `Authorization: Bearer kla_…` and no browser. If Cloudflare bot protection or a challenge rule is active on `/api/v1/*`, exempt requests with an `Authorization` header, or integrations get a challenge page instead of JSON.
+9. From slice 6d: set `KLOCKR_PLATFORM_ADMINS` on the server to the e-mail address(es) of KLOCKR platform staff (e.g. your own). Sign in with that address and open `/platform` (also linked from `/account`). Without it the support portal answers 403 for everyone.
 

@@ -146,3 +146,8 @@ Rules:
 
 - People tab, section API credentials (Owners of a saved Show/Event only): name the integration, tick scopes, create → the secret is shown once with the `Authorization: Bearer` hint; list with scopes; revoke.
 - Lifecycle: no expiry, explicit revocation; deleting the Show/Event deletes its credentials (cascade).
+
+## Implemented in M6 — slice 6d
+
+- `/platform` (linked from `/account` for Platform Admins): overview, account search with Impersonate… (reason required), Show search with Inspect (grants incl. revoked/expired, audit tail, Revoke… with reason), support audit trail.
+- Starting impersonation opens `/account` as the user, with the banner; Exit support returns to `/platform`. Expiry after one hour; sign-out during impersonation only ends the impersonation.

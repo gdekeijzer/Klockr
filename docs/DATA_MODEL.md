@@ -216,3 +216,11 @@ Additive.
 - `access_grants.kind` adds `api_credential`; new nullable column `api_scopes text[]`, present exactly for API credentials, which also need a token hash, a label and at least one scope (`access_grants_api_credential_check`).
 
 Additive.
+
+## Implemented in M6 — slice 6d (migration `0011_platform_support`)
+
+- `account_sessions.impersonated_by` (nullable FK to `accounts`): set on impersonation sessions;
+- `audit_events.actor_impersonated_by` (nullable): the Platform Admin behind an impersonated action;
+- `platform_audit_events` (id, seq, at, admin account id (set null on delete) + copied admin e-mail, action, target kind/id, details): append-only support trail.
+
+Additive.

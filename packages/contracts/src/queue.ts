@@ -351,7 +351,12 @@ export type GroupSnapshot = z.infer<typeof groupSnapshotSchema>;
  * (groups expanded in place). `nextItemId` is derived by the server with the same domain rule
  * clients would use; it is not stored. Clients drop any snapshot with an older `revision`.
  */
-export const actorRefSchema = z.object({ kind: z.string(), id: z.string() });
+export const actorRefSchema = z.object({
+  kind: z.string(),
+  id: z.string(),
+  /** M6 support: the Platform Admin who acted as this user (impersonation). */
+  impersonatedBy: z.string().optional(),
+});
 
 export const lockSnapshotSchema = z.object({
   id: idSchema,

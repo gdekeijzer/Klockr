@@ -5,6 +5,7 @@ import '@fontsource/roboto-mono/700.css';
 import { tokensCss } from '@klockr/ui';
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
+import { SupportBanner } from '../components/support/SupportBanner';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -24,7 +25,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         {/* Design tokens generated from docs/design/tokens.json (repository content only). */}
         <style dangerouslySetInnerHTML={{ __html: tokensCss() }} />
       </head>
-      <body>{children}</body>
+      <body>
+        <SupportBanner />
+        {children}
+      </body>
     </html>
   );
 }

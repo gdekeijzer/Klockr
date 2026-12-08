@@ -1,0 +1,39 @@
+.banner {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--k-spacing-3);
+  padding: var(--k-spacing-2) var(--k-spacing-4);
+  background: var(--k-background-chrome);
+  border-bottom: 2px solid var(--k-state-warning);
+  color: var(--k-text-primary);
+  font-size: 0.875rem;
+}
+
+.badge {
+  color: var(--k-state-warning);
+  letter-spacing: 0.06em;
+}
+
+.exit {
+  margin-left: auto;
+  padding: var(--k-spacing-1) var(--k-spacing-3);
+  border: 1px solid var(--k-state-warning);
+  border-radius: var(--k-radius-control);
+  background: transparent;
+  color: var(--k-text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.exit:hover {
+  background: var(--k-background-control-hover);
+}
+
+.exit:focus-visible {
+  outline: 2px solid var(--k-accent-blue);
+  outline-offset: 2px;
+}

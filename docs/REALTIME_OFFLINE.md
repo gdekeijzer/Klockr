@@ -127,3 +127,4 @@ Do not treat WebSocket transport events as the domain model itself.
 
 - `access.state`: per management socket (never broadcast), on connect and when the principal's access changes; drives UI gating.
 - `access.revoked { reason: 'access_revoked' }`: a role link was revoked or a membership removed; the client stops reconnecting and shows "Access ended".
+- (6d) Sockets opened during a support impersonation also join `impersonation:<admin>`; ending the impersonation closes them with `access_revoked`.

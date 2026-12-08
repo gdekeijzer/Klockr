@@ -72,6 +72,9 @@ services:
       SERVER_PORT: '4000'
       DATABASE_URL: *database-url
       KLOCKR_PUBLIC_URL: https://acc.klockr.live
+      # M6 support portal (/platform): comma-separated Platform Admin e-mail addresses.
+      # Empty = no support access. V1.1 replaces this with a real Platform Admin login.
+      KLOCKR_PLATFORM_ADMINS: ''
       # Served over HTTPS (Cloudflare): credential cookies get the Secure attribute.
       COOKIE_SECURE: 'true'
       # Migrations run in `migrate`, never concurrently from the server.

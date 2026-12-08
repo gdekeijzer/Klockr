@@ -162,3 +162,10 @@ Anonymous cleanup verifies expiry, active-use protection and grace/safety policy
 - Channel separation: a bearer header on the Show endpoints is authenticated only as an API credential (no cookie fallback), and an API credential is never accepted as a cookie, Board, Device or role-link credential — tested at application, server, PostgreSQL and E2E level.
 - Replay: API commands require an idempotency key; bearer requests are rate-limited per client.
 - Bearer credentials are not ambient (no CSRF exposure); management of credentials is cookie-only, SameSite=Strict.
+
+## Implemented in M6 — slice 6d
+
+- No invisible God mode: support is read-only by default; revocation and impersonation need an explicit action with a reason and are written to an append-only platform audit trail (`platform_audit_events`) as well as, for actions inside a Show/Event, its own audit trail.
+- Impersonation session: separate HttpOnly SameSite=Strict cookie, valid only together with the admin's own session in the same browser (a stolen support cookie alone is worthless), only while the admin is still configured, at most 1 hour, ended explicitly or by sign-out; open realtime connections of the impersonation are closed on exit.
+- A persistent `SUPPORT · IMPERSONATING` banner names the target, the admin and the end time on every page.
+- Support inspection never returns secrets or token hashes; viewing a Show is itself audited.

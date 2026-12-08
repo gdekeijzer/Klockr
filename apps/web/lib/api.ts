@@ -2,6 +2,12 @@ import type {
   AcceptInvitationResponse,
   AccessSnapshot,
   ApiCredentialsResponse,
+  PlatformAuditResponse,
+  PlatformOverviewDto,
+  StartImpersonationResponse,
+  SupportAccountsResponse,
+  SupportShowDetail,
+  SupportShowsResponse,
   ApiScopeDto,
   CreateApiCredentialResponse,
   CreateRoleLinkResponse,
@@ -422,4 +428,47 @@ export function acceptInvitation(token: string): Promise<AcceptInvitationRespons
 /** The shareable URL of a role link (the secret stays in the fragment, never sent to a server). */
 export function roleLinkUrl(token: string): string {
   return `${window.location.origin}/join#token=${token}`;
+}
+
+// --- M6: platform support (Platform Admins only; the server checks every call) -------------------
+
+export function fetchPlatformOverview(): Promise<PlatformOverviewDto> {
+  return request('/platform/overview');
+}
+
+export function searchSupportAccounts(query: string): Promise<SupportAccountsResponse> {
+  return request(`/platform/accounts?query=${encodeURIComponent(query)}`);
+}
+
+export function searchSupportShows(query: string): Promise<SupportShowsResponse> {
+  return request(`/platform/shows?query=${encodeURIComponent(query)}`);
+}
+
+export function fetchSupportShow(showId: string): Promise<SupportShowDetail> {
+  return request(`/platform/shows/${showId}`);
+}
+
+export function supportRevokeGrant(grantId: string, reason: string) {
+  return request<{ ok: true }>(`/platform/grants/${grantId}/revoke`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export function startImpersonation(
+  accountId: string,
+  reason: string,
+): Promise<StartImpersonationResponse> {
+  return request('/platform/impersonation', {
+    method: 'POST',
+    body: JSON.stringify({ accountId, reason }),
+  });
+}
+
+export function endImpersonation() {
+  return request<{ ok: true }>('/platform/impersonation/end', { method: 'POST', body: '{}' });
+}
+
+export function fetchPlatformAudit(): Promise<PlatformAuditResponse> {
+  return request('/platform/audit');
 }

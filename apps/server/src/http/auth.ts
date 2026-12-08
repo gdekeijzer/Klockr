@@ -10,7 +10,7 @@ import {
   type ShowServiceDeps,
 } from '@klockr/application';
 import { ShowId, type Device } from '@klockr/domain';
-import type { FastifyRequest } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 
 type Cookies = Readonly<Record<string, string | undefined>>;
 
@@ -68,12 +68,53 @@ export interface ManagementPrincipal {
   readonly actor: Actor;
 }
 
-export async function sessionFromCookies(
+/**
+ * M6 support: an impersonation session lives in its own HttpOnly cookie next to the admin's own
+ * session, so exiting returns to the admin's context. A readable marker cookie (no secret) only
+ * tells the web client to show the SUPPORT banner.
+ */
+export const SUPPORT_COOKIE = 'klockr_support';
+export const SUPPORT_MARKER_COOKIE = 'klockr_support_active';
+
+export function clearSupportCookies(reply: FastifyReply): void {
+  reply.clearCookie(SUPPORT_COOKIE, { path: '/' });
+  reply.clearCookie(SUPPORT_MARKER_COOKIE, { path: '/' });
+}
+
+/** The browser's own Account session (never an impersonation session). */
+export async function ownSessionFromCookies(
   cookies: Cookies,
   services: AccountDeps,
 ): Promise<AuthenticatedAccount | null> {
   const token = cookies[SESSION_COOKIE];
-  return token ? authenticateSession(token, services) : null;
+  const own = token ? await authenticateSession(token, services) : null;
+  return own && own.impersonator === null ? own : null;
+}
+
+/**
+ * The active impersonation of this browser: valid only together with the own session of the
+ * Platform Admin who started it (a copied support cookie alone is worthless).
+ */
+export async function impersonationFromCookies(
+  cookies: Cookies,
+  services: AccountDeps,
+): Promise<AuthenticatedAccount | null> {
+  const token = cookies[SUPPORT_COOKIE];
+  if (!token) return null;
+  const acting = await authenticateSession(token, services);
+  if (!acting?.impersonator) return null;
+  const own = await ownSessionFromCookies(cookies, services);
+  return own?.account.id === acting.impersonator.id ? acting : null;
+}
+
+/** Who the browser acts as: the impersonated Account while support is active, else its own. */
+export async function sessionFromCookies(
+  cookies: Cookies,
+  services: AccountDeps,
+): Promise<AuthenticatedAccount | null> {
+  return (
+    (await impersonationFromCookies(cookies, services)) ?? ownSessionFromCookies(cookies, services)
+  );
 }
 
 /**

@@ -1,5 +1,15 @@
 import { sql } from 'drizzle-orm';
-import { check, index, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import { events, shows } from './show';
 
 const tstz = (name: string) => timestamp(name, { withTimezone: true, mode: 'date', precision: 3 });
@@ -29,6 +39,8 @@ export const accountSessions = pgTable(
     createdAt: tstz('created_at').notNull(),
     expiresAt: tstz('expires_at').notNull(),
     revokedAt: tstz('revoked_at'),
+    /** M6 support: the Platform Admin acting as this Account (impersonation session). */
+    impersonatedBy: uuid('impersonated_by').references(() => accounts.id, { onDelete: 'cascade' }),
   },
   (t) => [index('account_sessions_account_idx').on(t.accountId)],
 );
@@ -106,4 +118,26 @@ export const memberInvitations = pgTable(
     index('member_invitations_show_idx').on(t.showId),
     index('member_invitations_event_idx').on(t.eventId),
   ],
+);
+
+/**
+ * M6 support: append-only platform audit trail (impersonation start/end, support revocations,
+ * Show inspections). Kept when the admin Account is deleted (e-mail is copied).
+ */
+export const platformAuditEvents = pgTable(
+  'platform_audit_events',
+  {
+    id: uuid('id').primaryKey(),
+    seq: bigint('seq', { mode: 'number' }).generatedAlwaysAsIdentity(),
+    at: tstz('at').notNull(),
+    adminAccountId: uuid('admin_account_id').references(() => accounts.id, {
+      onDelete: 'set null',
+    }),
+    adminEmail: text('admin_email').notNull(),
+    action: text('action').notNull(),
+    targetKind: text('target_kind').notNull(),
+    targetId: text('target_id').notNull(),
+    details: jsonb('details').$type<Record<string, unknown>>().notNull(),
+  },
+  (t) => [index('platform_audit_events_at_idx').on(t.at)],
 );

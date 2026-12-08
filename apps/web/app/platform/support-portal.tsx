@@ -1,0 +1,415 @@
+'use client';
+
+import type {
+  PlatformAuditResponse,
+  PlatformOverviewDto,
+  SupportAccountDto,
+  SupportShowDetail,
+  SupportShowDto,
+} from '@klockr/contracts';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ApiError,
+  fetchPlatformAudit,
+  fetchPlatformOverview,
+  fetchSupportShow,
+  searchSupportAccounts,
+  searchSupportShows,
+  startImpersonation,
+  supportRevokeGrant,
+} from '../../lib/api';
+import home from '../home.module.css';
+import styles from './platform.module.css';
+
+const time = (ms: number | null) => (ms === null ? '—' : new Date(ms).toLocaleString());
+const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
+
+/**
+ * Platform support portal (docs/ADMIN_PORTAL.md). Read-only by default; revoking access and
+ * impersonating are explicit, need a reason and are recorded in the platform audit trail.
+ */
+export function SupportPortal() {
+  const router = useRouter();
+  const [overview, setOverview] = useState<PlatformOverviewDto | null>(null);
+  const [denied, setDenied] = useState(false);
+  const [audit, setAudit] = useState<PlatformAuditResponse['events']>([]);
+  const [version, setVersion] = useState(0);
+  const refresh = useCallback(() => {
+    setVersion((v) => v + 1);
+  }, []);
+
+  useEffect(() => {
+    fetchPlatformOverview().then(setOverview, (e: unknown) => {
+      if (e instanceof ApiError && e.status === 401) router.replace('/login?returnTo=/platform');
+      else setDenied(true);
+    });
+  }, [router, version]);
+
+  useEffect(() => {
+    if (!overview) return;
+    fetchPlatformAudit().then(
+      (r) => {
+        setAudit(r.events);
+      },
+      () => undefined,
+    );
+  }, [overview]);
+
+  if (denied) {
+    return (
+      <main className={home.page}>
+        <p className={home.lead} data-testid="support-denied">
+          The support portal is only available to KLOCKR platform staff.
+        </p>
+        <Link href="/">Back to KLOCKR</Link>
+      </main>
+    );
+  }
+  if (!overview) return <main className={home.page} aria-busy="true" />;
+
+  const grants = Object.entries(overview.activeGrants).sort(([a], [b]) => a.localeCompare(b));
+  return (
+    <main className={styles.page}>
+      <header className={styles.header}>
+        <Link href="/" className={`${home.brand} ${styles.brand}`}>
+          KLOCKR
+        </Link>
+        <h1 className={styles.title}>Support</h1>
+        <span className={styles.muted}>
+          Read-only. Revoking access and impersonating are explicit and audited.
+        </span>
+      </header>
+
+      <section className={styles.panel} aria-label="Platform overview" data-testid="overview">
+        <span className="label">Overview</span>
+        <dl className={styles.stats}>
+          <div>
+            <dt>Accounts</dt>
+            <dd>{overview.accounts}</dd>
+          </div>
+          <div>
+            <dt>Shows</dt>
+            <dd>
+              {overview.shows.account} saved · {overview.shows.anonymous} anonymous
+            </dd>
+          </div>
+          <div>
+            <dt>Events</dt>
+            <dd>
+              {overview.events.account} saved · {overview.events.anonymous} anonymous
+            </dd>
+          </div>
+          <div>
+            <dt>Devices</dt>
+            <dd>{overview.devices}</dd>
+          </div>
+          <div className={styles.wideStat}>
+            <dt>Active grants</dt>
+            <dd className={styles.chips}>
+              {grants.length === 0
+                ? '—'
+                : grants.map(([kind, n]) => (
+                    <span key={kind} className={styles.chip}>
+                      {kind} <strong>{n}</strong>
+                    </span>
+                  ))}
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      <Accounts />
+      <Shows onChange={refresh} />
+
+      <section className={styles.panel} aria-label="Support audit trail">
+        <span className="label">Support audit trail</span>
+        <ul className={styles.list} data-testid="platform-audit">
+          {audit.map((e) => (
+            <li key={e.id} className={styles.row}>
+              <span className={styles.mono}>{time(e.at)}</span>
+              <strong>{e.action}</strong>
+              <span className={styles.muted}>
+                {e.adminEmail} → {e.target.kind} {e.target.id.slice(0, 8)}
+                {typeof e.details.reason === 'string' ? ` · “${e.details.reason}”` : ''}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </main>
+  );
+}
+
+function useSearch<T>(search: (q: string) => Promise<T[]>) {
+  const [query, setQuery] = useState('');
+  const [rows, setRows] = useState<T[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const run = (q: string) => {
+    setError(null);
+    search(q).then(setRows, (e: unknown) => {
+      setError(message(e, 'Search failed'));
+    });
+  };
+  return { query, setQuery, rows, error, run };
+}
+
+function Accounts() {
+  const s = useSearch<SupportAccountDto>((q) => searchSupportAccounts(q).then((r) => r.accounts));
+  const [target, setTarget] = useState<SupportAccountDto | null>(null);
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <section className={styles.panel} aria-label="Accounts" data-testid="support-accounts">
+      <span className="label">Accounts</span>
+      <form
+        className={styles.form}
+        onSubmit={(e) => {
+          e.preventDefault();
+          s.run(s.query);
+        }}
+      >
+        <input
+          className={home.textInput}
+          value={s.query}
+          placeholder="E-mail contains…"
+          aria-label="Search accounts"
+          onChange={(e) => {
+            s.setQuery(e.target.value);
+          }}
+        />
+        <button type="submit" className={home.secondary}>
+          Search
+        </button>
+      </form>
+      {s.error && <p className={home.error}>{s.error}</p>}
+      <ul className={styles.list}>
+        {s.rows.map((a) => (
+          <li key={a.id} className={styles.row} data-testid="support-account-row">
+            <strong>{a.email}</strong>
+            <span className={styles.muted}>
+              {a.scopes} Shows/Events · created {time(a.createdAt)} · last sign-in{' '}
+              {time(a.lastLoginAt)}
+            </span>
+            {a.platformAdmin ? (
+              <span className={styles.muted}>Platform Admin</span>
+            ) : (
+              <button
+                type="button"
+                className={home.secondary}
+                aria-label={`Impersonate ${a.email}`}
+                onClick={() => {
+                  setTarget(a);
+                  setReason('');
+                  setError(null);
+                }}
+              >
+                Impersonate…
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {target && (
+        <form
+          className={styles.confirm}
+          data-testid="impersonate-confirm"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setError(null);
+            startImpersonation(target.id, reason).then(
+              () => {
+                // Full page load: start the impersonated context from a clean client state.
+                // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+                window.location.assign('/account');
+              },
+              (err: unknown) => {
+                setError(message(err, 'Could not start impersonation'));
+              },
+            );
+          }}
+        >
+          <p>
+            Act as <strong>{target.email}</strong> for at most one hour. Everything you do is
+            recorded as yours. A banner stays visible until you exit.
+          </p>
+          <input
+            className={home.textInput}
+            value={reason}
+            minLength={5}
+            maxLength={200}
+            required
+            placeholder="Reason, e.g. ticket number"
+            aria-label="Reason for impersonation"
+            onChange={(e) => {
+              setReason(e.target.value);
+            }}
+          />
+          <button type="submit" className={home.primary}>
+            Start impersonation
+          </button>
+          <button
+            type="button"
+            className={home.secondary}
+            onClick={() => {
+              setTarget(null);
+            }}
+          >
+            Cancel
+          </button>
+          {error && <p className={home.error}>{error}</p>}
+        </form>
+      )}
+    </section>
+  );
+}
+
+function Shows(props: { onChange: () => void }) {
+  const s = useSearch<SupportShowDto>((q) => searchSupportShows(q).then((r) => r.shows));
+  const [detail, setDetail] = useState<SupportShowDetail | null>(null);
+  const [revoking, setRevoking] = useState<string | null>(null);
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const inspect = (id: string) => {
+    setError(null);
+    fetchSupportShow(id).then(setDetail, (e: unknown) => {
+      setError(message(e, 'Could not load the Show'));
+    });
+  };
+  return (
+    <section className={styles.panel} aria-label="Shows" data-testid="support-shows">
+      <span className="label">Shows</span>
+      <form
+        className={styles.form}
+        onSubmit={(e) => {
+          e.preventDefault();
+          s.run(s.query);
+        }}
+      >
+        <input
+          className={home.textInput}
+          value={s.query}
+          placeholder="Title contains… or Show id"
+          aria-label="Search shows"
+          onChange={(e) => {
+            s.setQuery(e.target.value);
+          }}
+        />
+        <button type="submit" className={home.secondary}>
+          Search
+        </button>
+      </form>
+      {(s.error ?? error) && <p className={home.error}>{s.error ?? error}</p>}
+      <ul className={styles.list}>
+        {s.rows.map((show) => (
+          <li key={show.id} className={styles.row} data-testid="support-show-row">
+            <strong>{show.title}</strong>
+            <span className={styles.muted}>
+              {show.ownership} · last active {time(show.lastActiveAt)}
+              {show.expiresAt !== null ? ` · expires ${time(show.expiresAt)}` : ''}
+              {show.eventId ? ' · in an Event' : ''}
+            </span>
+            <button
+              type="button"
+              className={home.secondary}
+              aria-label={`Inspect ${show.title}`}
+              onClick={() => {
+                inspect(show.id);
+              }}
+            >
+              Inspect
+            </button>
+          </li>
+        ))}
+      </ul>
+      {detail && (
+        <div className={styles.detail} data-testid="support-show-detail">
+          <h2 className={styles.subtitle}>
+            {detail.show.title} <span className={styles.mono}>{detail.show.id}</span>
+          </h2>
+          <span className="label">Access</span>
+          <ul className={styles.list}>
+            {detail.grants.map((g) => (
+              <li
+                key={g.id}
+                className={styles.row}
+                data-testid="support-grant-row"
+                data-kind={g.kind}
+              >
+                <strong>{g.kind}</strong>
+                <span className={styles.muted}>
+                  {[g.scope, g.role, g.label, g.accountEmail, g.apiScopes?.join(' ')]
+                    .filter(Boolean)
+                    .join(' · ')}
+                  {' · '}
+                  {g.active ? 'active' : g.revokedAt !== null ? 'revoked' : 'expired'}
+                </span>
+                {g.active && (
+                  <button
+                    type="button"
+                    className={home.secondary}
+                    aria-label={`Revoke ${g.kind} ${g.label ?? g.accountEmail ?? ''}`.trim()}
+                    onClick={() => {
+                      setRevoking(g.id);
+                      setReason('');
+                    }}
+                  >
+                    Revoke…
+                  </button>
+                )}
+                {revoking === g.id && (
+                  <form
+                    className={styles.confirm}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      supportRevokeGrant(g.id, reason).then(
+                        () => {
+                          setRevoking(null);
+                          inspect(detail.show.id);
+                          props.onChange();
+                        },
+                        (err: unknown) => {
+                          setError(message(err, 'Could not revoke'));
+                        },
+                      );
+                    }}
+                  >
+                    <input
+                      className={home.textInput}
+                      value={reason}
+                      minLength={5}
+                      maxLength={200}
+                      required
+                      placeholder="Reason"
+                      aria-label="Reason for revoking"
+                      onChange={(e) => {
+                        setReason(e.target.value);
+                      }}
+                    />
+                    <button type="submit" className={home.primary}>
+                      Revoke now
+                    </button>
+                  </form>
+                )}
+              </li>
+            ))}
+          </ul>
+          <span className="label">Recent audit</span>
+          <ul className={styles.list}>
+            {detail.audit.map((e) => (
+              <li key={e.id} className={styles.row}>
+                <span className={styles.mono}>{time(e.at)}</span>
+                <strong>{e.action}</strong>
+                <span className={styles.muted}>
+                  {e.actor.kind}
+                  {e.actor.impersonatedBy ? ' (support)' : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}

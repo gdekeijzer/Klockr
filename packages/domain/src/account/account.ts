@@ -64,6 +64,8 @@ export interface AccountSession {
   readonly createdAt: EpochMs;
   readonly expiresAt: EpochMs;
   readonly revokedAt: EpochMs | null;
+  /** M6 support: the Platform Admin acting as this Account (impersonation session). */
+  readonly impersonatedBy?: AccountId | null | undefined;
 }
 
 export function isSessionActive(session: AccountSession, now: EpochMs): boolean {

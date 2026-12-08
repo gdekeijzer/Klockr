@@ -2,7 +2,9 @@ import {
   claimEvent,
   claimShow,
   getAccountOverview,
+  endImpersonation,
   logout,
+  platformAdminOf,
   requestMagicLink,
   verifyMagicLink,
   type AppError,
@@ -20,7 +22,10 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import {
   anonymousManagementFromCookies,
+  clearSupportCookies,
   eventOwnerFromCookies,
+  impersonationFromCookies,
+  ownSessionFromCookies,
   SESSION_COOKIE,
   sessionFromCookies,
 } from './auth';
@@ -78,15 +83,27 @@ export function registerAccountRoutes(app: FastifyInstance, options: ApiOptions)
   );
 
   app.post('/api/v1/auth/logout', async (request, reply) => {
+    // While impersonating, "sign out" only ends the impersonation (back to the admin's own
+    // context); the admin's own session stays.
+    const acting = await impersonationFromCookies(request.cookies, services);
+    const own = await ownSessionFromCookies(request.cookies, services);
+    const admin = platformAdminOf(own, services);
+    if (acting && admin) {
+      await endImpersonation(admin, acting, services);
+      clearSupportCookies(reply);
+      return reply.code(204).send();
+    }
     const token = request.cookies[SESSION_COOKIE];
     if (token) await logout(token, services);
     reply.clearCookie(SESSION_COOKIE, { path: '/' });
+    clearSupportCookies(reply);
     return reply.code(204).send();
   });
 
   app.get('/api/v1/me', async (request, reply) => {
     const session = await sessionFromCookies(request.cookies, services);
     if (!session) return reply.code(401).send(unauthenticated);
+    const own = await ownSessionFromCookies(request.cookies, services);
     const overview = await getAccountOverview(session.account.id, services);
     if (!overview.ok) return fail(reply, overview.error);
     const { account, scopes } = overview.value;
@@ -107,6 +124,16 @@ export function registerAccountRoutes(app: FastifyInstance, options: ApiOptions)
             ]
           : [],
       ),
+      support: {
+        platformAdmin: platformAdminOf(own, services) !== null,
+        impersonation: session.impersonator
+          ? {
+              adminEmail: session.impersonator.email,
+              startedAt: session.session.createdAt,
+              expiresAt: session.session.expiresAt,
+            }
+          : null,
+      },
     };
     return response;
   });

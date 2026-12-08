@@ -17,6 +17,7 @@ import {
   type AccessGrant,
   type Account,
   type AccountSession,
+  type PlatformAuditRecord,
   type EpochMs,
   type MagicLinkChallenge,
   type MemberInvitation,
@@ -33,6 +34,7 @@ import {
   accountSessions,
   accounts,
   auditEvents,
+  platformAuditEvents,
   emailOutbox,
   events,
   magicLinkChallenges,
@@ -93,6 +95,20 @@ function sessionFromRow(row: typeof accountSessions.$inferSelect): AccountSessio
     createdAt: toMs(row.createdAt),
     expiresAt: toMs(row.expiresAt),
     revokedAt: toMsOrNull(row.revokedAt),
+    ...(row.impersonatedBy !== null ? { impersonatedBy: AccountId(row.impersonatedBy) } : {}),
+  };
+}
+
+export function platformAuditRow(record: PlatformAuditRecord) {
+  return {
+    id: record.id,
+    at: toDate(record.at),
+    adminAccountId: record.adminAccountId,
+    adminEmail: record.adminEmail,
+    action: record.action,
+    targetKind: record.target.kind,
+    targetId: record.target.id,
+    details: { ...record.details },
   };
 }
 
@@ -223,6 +239,39 @@ export class PgAccountStore
       .where(eq(accountSessions.tokenHash, tokenHash))
       .limit(1);
     return row ? sessionFromRow(row) : null;
+  }
+
+  async createImpersonationSession(
+    session: AccountSession,
+    tokenHash: string,
+    audit: PlatformAuditRecord,
+  ): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx.insert(accountSessions).values({
+        id: session.id,
+        accountId: session.accountId,
+        tokenHash,
+        createdAt: toDate(session.createdAt),
+        expiresAt: toDate(session.expiresAt),
+        revokedAt: null,
+        impersonatedBy: session.impersonatedBy ?? null,
+      });
+      await tx.insert(platformAuditEvents).values(platformAuditRow(audit));
+    });
+  }
+
+  async endImpersonationSession(
+    id: string,
+    at: EpochMs,
+    audit: PlatformAuditRecord,
+  ): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx
+        .update(accountSessions)
+        .set({ revokedAt: toDate(at) })
+        .where(and(eq(accountSessions.id, id), isNull(accountSessions.revokedAt)));
+      await tx.insert(platformAuditEvents).values(platformAuditRow(audit));
+    });
   }
 
   async revokeSession(id: string, at: EpochMs): Promise<void> {

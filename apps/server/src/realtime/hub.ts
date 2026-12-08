@@ -44,6 +44,16 @@ export const grantRoom = (grantId: string): string => `grant:${grantId}`;
 export const accessRoom = (actor: Actor): string =>
   actor.kind === 'user' ? `account:${actor.id}` : grantRoom(actor.id);
 
+/** M6 support: every socket opened while a Platform Admin impersonates someone. */
+export const impersonationRoom = (adminAccountId: string): string =>
+  `impersonation:${adminAccountId}`;
+
+/** Rooms through which a management socket's access is re-checked or cut off. */
+export const accessRooms = (actor: Actor): string[] =>
+  actor.kind === 'user' && actor.impersonatedBy !== undefined
+    ? [accessRoom(actor), impersonationRoom(actor.impersonatedBy)]
+    : [accessRoom(actor)];
+
 /** What a socket subscribed to, decided at the handshake. */
 export type Subscription =
   | { readonly role: 'operator'; readonly showId: ShowId; readonly actor: Actor }
@@ -195,6 +205,9 @@ export class RealtimeHub implements EventPublisher, DevicePresence {
         );
         return;
       }
+      case 'impersonation.ended':
+        this.#cutOff(impersonationRoom(event.adminAccountId), 'access_revoked');
+        return;
       case 'access.changed':
         for (const accountId of event.accountIds) {
           const sockets = await io.in(accessRoom({ kind: 'user', id: accountId })).fetchSockets();

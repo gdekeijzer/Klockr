@@ -1,0 +1,162 @@
+import {
+  endImpersonation,
+  getSupportOverview,
+  getSupportShow,
+  listPlatformAudit,
+  platformAdminOf,
+  revokeGrantAsSupport,
+  searchSupportAccounts,
+  searchSupportShows,
+  startImpersonation,
+  type AppError,
+} from '@klockr/application';
+import {
+  idSchema,
+  startImpersonationRequestSchema,
+  supportRevokeGrantRequestSchema,
+  type StartImpersonationResponse,
+} from '@klockr/contracts';
+import type { Account } from '@klockr/domain';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import {
+  clearSupportCookies,
+  impersonationFromCookies,
+  ownSessionFromCookies,
+  SUPPORT_COOKIE,
+  SUPPORT_MARKER_COOKIE,
+} from './auth';
+import { errorBody, httpStatusOf, unauthenticated } from './errors';
+import { badRequest, type ApiOptions } from './routes';
+
+const fail = (reply: FastifyReply, error: AppError) =>
+  reply.code(httpStatusOf(error)).send(errorBody(error));
+
+const queryParams = z.object({ query: z.string().max(200).default('') });
+
+/**
+ * M6 platform support API (docs/ADMIN_PORTAL.md). Only the browser's OWN session of a configured
+ * Platform Admin may call it (an impersonation session never can). Read-only inspection, support
+ * revocation and explicit impersonation; every action except listing is audited.
+ */
+export function registerPlatformRoutes(app: FastifyInstance, options: ApiOptions): void {
+  const { services } = options;
+
+  /** The calling Platform Admin, or a 401/403 already sent. */
+  async function adminOf(request: FastifyRequest, reply: FastifyReply): Promise<Account | null> {
+    const own = await ownSessionFromCookies(request.cookies, services);
+    if (!own) {
+      await reply.code(401).send(unauthenticated);
+      return null;
+    }
+    const admin = platformAdminOf(own, services);
+    if (!admin) {
+      await reply
+        .code(403)
+        .send(errorBody({ code: 'forbidden', message: 'Platform support only' }));
+      return null;
+    }
+    return admin;
+  }
+
+  app.get('/api/v1/platform/overview', async (request, reply) => {
+    const admin = await adminOf(request, reply);
+    if (!admin) return reply;
+    const result = await getSupportOverview(admin, services);
+    return result.ok ? result.value : fail(reply, result.error);
+  });
+
+  app.get('/api/v1/platform/accounts', async (request, reply) => {
+    const query = queryParams.safeParse(request.query);
+    if (!query.success) return badRequest(reply, query.error);
+    const admin = await adminOf(request, reply);
+    if (!admin) return reply;
+    const result = await searchSupportAccounts(admin, query.data.query, services);
+    return result.ok ? result.value : fail(reply, result.error);
+  });
+
+  app.get('/api/v1/platform/shows', async (request, reply) => {
+    const query = queryParams.safeParse(request.query);
+    if (!query.success) return badRequest(reply, query.error);
+    const admin = await adminOf(request, reply);
+    if (!admin) return reply;
+    const result = await searchSupportShows(admin, query.data.query, services);
+    return result.ok ? result.value : fail(reply, result.error);
+  });
+
+  app.get('/api/v1/platform/shows/:showId', async (request, reply) => {
+    const params = z.object({ showId: idSchema }).safeParse(request.params);
+    if (!params.success) return badRequest(reply, params.error);
+    const admin = await adminOf(request, reply);
+    if (!admin) return reply;
+    const result = await getSupportShow(admin, params.data.showId, services);
+    return result.ok ? result.value : fail(reply, result.error);
+  });
+
+  app.post('/api/v1/platform/grants/:grantId/revoke', async (request, reply) => {
+    const params = z.object({ grantId: idSchema }).safeParse(request.params);
+    if (!params.success) return badRequest(reply, params.error);
+    const body = supportRevokeGrantRequestSchema.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    const admin = await adminOf(request, reply);
+    if (!admin) return reply;
+    const result = await revokeGrantAsSupport(
+      admin,
+      params.data.grantId,
+      body.data.reason,
+      services,
+    );
+    return result.ok ? { ok: true } : fail(reply, result.error);
+  });
+
+  app.get('/api/v1/platform/audit', async (request, reply) => {
+    const admin = await adminOf(request, reply);
+    if (!admin) return reply;
+    const result = await listPlatformAudit(admin, services);
+    return result.ok ? result.value : fail(reply, result.error);
+  });
+
+  /** Start impersonating: a separate HttpOnly support cookie; the own session stays intact. */
+  app.post(
+    '/api/v1/platform/impersonation',
+    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const body = startImpersonationRequestSchema.safeParse(request.body);
+      if (!body.success) return badRequest(reply, body.error);
+      const admin = await adminOf(request, reply);
+      if (!admin) return reply;
+      // One impersonation at a time: end the current one first.
+      const current = await impersonationFromCookies(request.cookies, services);
+      if (current) await endImpersonation(admin, current, services);
+      const result = await startImpersonation(admin, body.data, services);
+      if (!result.ok) return fail(reply, result.error);
+      const maxAge = Math.max(
+        1,
+        Math.floor((result.value.expiresAt - services.clock.now()) / 1000),
+      );
+      const cookie = {
+        sameSite: 'strict' as const,
+        secure: options.secureCookies,
+        path: '/',
+        maxAge,
+      };
+      reply.setCookie(SUPPORT_COOKIE, result.value.token, { ...cookie, httpOnly: true });
+      reply.setCookie(SUPPORT_MARKER_COOKIE, '1', { ...cookie, httpOnly: false });
+      const response: StartImpersonationResponse = {
+        account: result.value.account,
+        expiresAt: result.value.expiresAt,
+      };
+      return reply.code(201).send(response);
+    },
+  );
+
+  /** Exit back to the Platform Admin context. Idempotent. */
+  app.post('/api/v1/platform/impersonation/end', async (request, reply) => {
+    const admin = await adminOf(request, reply);
+    if (!admin) return reply;
+    const current = await impersonationFromCookies(request.cookies, services);
+    const result = await endImpersonation(admin, current, services);
+    clearSupportCookies(reply);
+    return result.ok ? { ok: true } : fail(reply, result.error);
+  });
+}

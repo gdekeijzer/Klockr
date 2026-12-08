@@ -2,11 +2,12 @@ import {
   createDatabase,
   PgAccountStore,
   PgIdempotencyStore,
+  PgPlatformStore,
   PgShowStore,
   pingDatabase,
   runMigrations,
 } from '@klockr/db';
-import { systemClock } from '@klockr/domain';
+import { parsePlatformAdmins, systemClock } from '@klockr/domain';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from './app';
 import { loadConfig } from './config';
@@ -27,6 +28,7 @@ if (config.MIGRATE_ON_START) {
 }
 
 const hub = new RealtimeHub(systemClock);
+const platformAdmins = parsePlatformAdmins(config.KLOCKR_PLATFORM_ADMINS);
 const services = createServices({
   clock: systemClock,
   events: hub,
@@ -35,8 +37,10 @@ const services = createServices({
     store: new PgShowStore(database.db),
     idempotency: new PgIdempotencyStore(database.db),
     accounts: new PgAccountStore(database.db),
+    platform: new PgPlatformStore(database.db),
   },
   publicUrl: config.KLOCKR_PUBLIC_URL ?? null,
+  platformAdmins,
 });
 
 const app = await buildApp({
@@ -66,6 +70,10 @@ try {
   process.exit(1);
 }
 app.log.info(
-  { publicUrl: config.KLOCKR_PUBLIC_URL ?? null, secureCookies: config.COOKIE_SECURE },
+  {
+    publicUrl: config.KLOCKR_PUBLIC_URL ?? null,
+    secureCookies: config.COOKIE_SECURE,
+    platformAdmins: platformAdmins.length,
+  },
   'configuration',
 );

@@ -16,6 +16,11 @@ const envSchema = z.object({
    * traffic stays same-origin and does not depend on it.
    */
   KLOCKR_PUBLIC_URL: z.url().optional(),
+  /**
+   * M6 support (V1): comma-separated e-mail addresses of Platform Admins. Empty = no support
+   * portal. V1.1 replaces this with a real Platform Admin login (OPEN_QUESTIONS #51).
+   */
+  KLOCKR_PLATFORM_ADMINS: z.string().optional(),
 });
 
 export type ServerConfig = z.infer<typeof envSchema>;

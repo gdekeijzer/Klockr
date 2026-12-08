@@ -27,9 +27,16 @@ export type Actor =
   | { readonly kind: 'management_grant'; readonly id: string }
   | { readonly kind: 'board_share'; readonly id: string }
   | { readonly kind: 'role_link'; readonly id: string }
-  | { readonly kind: 'user'; readonly id: string }
+  | {
+      readonly kind: 'user';
+      readonly id: string;
+      /** M6 support: set while a Platform Admin impersonates this user (audit attribution). */
+      readonly impersonatedBy?: string | undefined;
+    }
   | { readonly kind: 'api_token'; readonly id: string }
-  | { readonly kind: 'system'; readonly id: string };
+  | { readonly kind: 'system'; readonly id: string }
+  /** M6 support: a Platform Admin acting in support mode. Holds no Show/Event capability. */
+  | { readonly kind: 'platform_admin'; readonly id: string };
 
 export interface CommandContext {
   readonly actor: Actor;

@@ -16,6 +16,8 @@ export interface LockTarget {
 export interface ActorRef {
   readonly kind: string;
   readonly id: string;
+  /** M6 support: the Platform Admin who acted as this user (impersonation), for attribution. */
+  readonly impersonatedBy?: string | undefined;
 }
 
 export interface Lock {

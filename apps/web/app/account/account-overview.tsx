@@ -41,6 +41,11 @@ export function AccountOverview() {
           <span className={styles.note} data-testid="account-email">
             {me.account.email}
           </span>
+          {me.support.platformAdmin && (
+            <Link href="/platform" className={styles.note} data-testid="support-link">
+              Support portal
+            </Link>
+          )}
           <button
             type="button"
             className={styles.secondary}

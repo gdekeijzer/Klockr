@@ -1,0 +1,105 @@
+import { z } from 'zod';
+import { accountSummarySchema } from './account';
+import { apiScopeSchema } from './collaboration';
+import { epochMsSchema, idSchema } from './common';
+import { auditEventSchema } from './queue';
+
+/**
+ * M6 platform support (docs/ADMIN_PORTAL.md, ADR-0012 §10): read-only inspection for Platform
+ * Admins, revocation of compromised access and explicit, audited impersonation. Metadata only:
+ * never secrets or token hashes.
+ */
+
+/** GET /api/v1/platform/overview */
+export const platformOverviewSchema = z.object({
+  accounts: z.number().int(),
+  shows: z.object({ anonymous: z.number().int(), account: z.number().int() }),
+  events: z.object({ anonymous: z.number().int(), account: z.number().int() }),
+  devices: z.number().int(),
+  activeGrants: z.record(z.string(), z.number().int()),
+});
+export type PlatformOverviewDto = z.infer<typeof platformOverviewSchema>;
+
+export const supportAccountSchema = z.object({
+  id: idSchema,
+  email: z.string(),
+  createdAt: epochMsSchema,
+  lastLoginAt: epochMsSchema.nullable(),
+  scopes: z.number().int(),
+  platformAdmin: z.boolean(),
+});
+export type SupportAccountDto = z.infer<typeof supportAccountSchema>;
+
+/** GET /api/v1/platform/accounts?query= */
+export const supportAccountsResponseSchema = z.object({
+  accounts: z.array(supportAccountSchema),
+});
+export type SupportAccountsResponse = z.infer<typeof supportAccountsResponseSchema>;
+
+export const supportShowSchema = z.object({
+  id: idSchema,
+  title: z.string(),
+  ownership: z.string(),
+  eventId: idSchema.nullable(),
+  createdAt: epochMsSchema,
+  lastActiveAt: epochMsSchema,
+  expiresAt: epochMsSchema.nullable(),
+});
+export type SupportShowDto = z.infer<typeof supportShowSchema>;
+
+/** GET /api/v1/platform/shows?query= */
+export const supportShowsResponseSchema = z.object({ shows: z.array(supportShowSchema) });
+export type SupportShowsResponse = z.infer<typeof supportShowsResponseSchema>;
+
+export const supportGrantSchema = z.object({
+  id: idSchema,
+  kind: z.string(),
+  scope: z.enum(['show', 'event']),
+  label: z.string().nullable(),
+  role: z.string().nullable(),
+  apiScopes: z.array(apiScopeSchema).nullable(),
+  accountEmail: z.string().nullable(),
+  createdAt: epochMsSchema,
+  expiresAt: epochMsSchema.nullable(),
+  revokedAt: epochMsSchema.nullable(),
+  active: z.boolean(),
+});
+export type SupportGrantDto = z.infer<typeof supportGrantSchema>;
+
+/** GET /api/v1/platform/shows/:showId — viewing is recorded in the platform audit trail. */
+export const supportShowDetailSchema = z.object({
+  show: supportShowSchema,
+  grants: z.array(supportGrantSchema),
+  audit: z.array(auditEventSchema),
+});
+export type SupportShowDetail = z.infer<typeof supportShowDetailSchema>;
+
+/** POST /api/v1/platform/grants/:grantId/revoke */
+export const supportRevokeGrantRequestSchema = z.object({
+  reason: z.string().trim().min(5).max(200),
+});
+
+/** POST /api/v1/platform/impersonation — explicit start, reason required, 1 hour. */
+export const startImpersonationRequestSchema = z.object({
+  accountId: idSchema,
+  reason: z.string().trim().min(5).max(200),
+});
+export const startImpersonationResponseSchema = z.object({
+  account: accountSummarySchema,
+  expiresAt: epochMsSchema,
+});
+export type StartImpersonationResponse = z.infer<typeof startImpersonationResponseSchema>;
+
+export const platformAuditEventSchema = z.object({
+  id: idSchema,
+  at: epochMsSchema,
+  adminEmail: z.string(),
+  action: z.string(),
+  target: z.object({ kind: z.string(), id: z.string() }),
+  details: z.record(z.string(), z.unknown()),
+});
+/** GET /api/v1/platform/audit */
+export const platformAuditResponseSchema = z.object({
+  events: z.array(platformAuditEventSchema),
+});
+export type PlatformAuditResponse = z.infer<typeof platformAuditResponseSchema>;

@@ -15,6 +15,7 @@ import type {
   GrantId,
   PairingSession,
   Permission,
+  PlatformAuditRecord,
   ShowAggregate,
   QueueItemId,
   QuickTimerShow,
@@ -314,7 +315,15 @@ export type ApplicationEvent =
   | EventChangedEvent
   | DevicesChangedEvent
   | AccessRevokedEvent
-  | AccessChangedEvent;
+  | AccessChangedEvent
+  | ImpersonationEndedEvent;
+
+/** M6 support: a Platform Admin's impersonation ended; its open connections are closed. */
+export interface ImpersonationEndedEvent {
+  readonly type: 'impersonation.ended';
+  readonly adminAccountId: string;
+  readonly occurredAt: EpochMs;
+}
 
 /**
  * Receives committed transitions (realtime hub, future Actions). Delivery failures must never
@@ -360,6 +369,14 @@ export interface AccountRepository {
   ): Promise<Result<{ readonly account: Account; readonly session: AccountSession }, AppError>>;
   findSessionByTokenHash(tokenHash: string): Promise<AccountSession | null>;
   revokeSession(id: string, at: EpochMs): Promise<void>;
+  /** M6 support: create an impersonation session together with its platform audit record. */
+  createImpersonationSession(
+    session: AccountSession,
+    tokenHash: string,
+    audit: PlatformAuditRecord,
+  ): Promise<void>;
+  /** M6 support: end an impersonation session together with its platform audit record. */
+  endImpersonationSession(id: string, at: EpochMs, audit: PlatformAuditRecord): Promise<void>;
   /** Shows / Events the Account holds an active member grant for, with display names. */
   listAccountScopes(accountId: AccountId, now: EpochMs): Promise<readonly AccountScopeRow[]>;
 }
@@ -446,4 +463,59 @@ export interface InvitationRepository {
       AppError
     >
   >;
+}
+
+// --- M6 platform support (read-only inspection, docs/ADMIN_PORTAL.md) ---------------------------
+
+export interface PlatformOverview {
+  readonly accounts: number;
+  readonly shows: { readonly anonymous: number; readonly account: number };
+  readonly events: { readonly anonymous: number; readonly account: number };
+  readonly devices: number;
+  /** Active (not revoked, not expired) grants per kind. */
+  readonly activeGrants: Readonly<Record<string, number>>;
+}
+
+export interface SupportAccountRow {
+  readonly id: string;
+  readonly email: string;
+  readonly createdAt: EpochMs;
+  readonly lastLoginAt: EpochMs | null;
+  /** Active member grants (Shows and Events the Account can open). */
+  readonly scopes: number;
+}
+
+export interface SupportShowRow {
+  readonly id: string;
+  readonly title: string;
+  readonly ownership: string;
+  readonly eventId: string | null;
+  readonly createdAt: EpochMs;
+  readonly lastActiveAt: EpochMs;
+  readonly expiresAt: EpochMs | null;
+}
+
+export interface SupportGrantRow {
+  readonly grant: AccessGrant;
+  /** E-mail of the member Account (member grants only). */
+  readonly accountEmail: string | null;
+}
+
+/** Read models for the support portal. Metadata only: never secrets or token hashes. */
+export interface PlatformSupportRepository {
+  platformOverview(now: EpochMs): Promise<PlatformOverview>;
+  searchAccounts(query: string, limit: number): Promise<readonly SupportAccountRow[]>;
+  searchShows(query: string, limit: number): Promise<readonly SupportShowRow[]>;
+  findSupportShow(showId: string): Promise<SupportShowRow | null>;
+  /** Every grant on the Show (and, for a placed Show, on its Event), including revoked ones. */
+  listSupportGrants(show: SupportShowRow): Promise<readonly SupportGrantRow[]>;
+  /** Revoke a grant with the scoped audit record and the platform audit record (one tx). */
+  revokeGrantAsSupport(
+    id: GrantId,
+    at: EpochMs,
+    audit: readonly AuditRecord[],
+    platform: PlatformAuditRecord,
+  ): Promise<void>;
+  appendPlatformAudit(record: PlatformAuditRecord): Promise<void>;
+  listPlatformAudit(limit: number): Promise<readonly PlatformAuditRecord[]>;
 }

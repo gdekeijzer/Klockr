@@ -2,7 +2,16 @@
 
 ## Phase
 
-**M6 in progress — Accounts / collaboration / RBAC / API.** Slices 6a (accounts, magic link, claiming), 6b (role links, members, invitations, access-based UI, Request Unlock delivery) and 6c (API credentials + public control API) delivered 2026-12-08; next 6d (platform support / impersonation). M5 approved (2026-12-08); ACC runs on the UGREEN NAS at `https://acc.klockr.live`. Decisions: ADR-0012. Workflow: local checks → commit directly on `main` → push → verify CI + GHCR publish on `main` (PRs only on explicit request).
+**M6 delivered — Accounts / collaboration / RBAC / API — awaiting acceptance on ACC.** Slices 6a (accounts, magic link, claiming), 6b (role links, members, invitations, access-based UI, Request Unlock delivery), 6c (API credentials + public control API) and 6d (platform support / impersonation) delivered 2026-12-08. ACC upgrade: `docs/DEPLOYMENT_UGREEN_ACC.md`, "Upgrading ACC to M6" (SMTP on the worker, `KLOCKR_PLATFORM_ADMINS` on the server). M5 approved (2026-12-08); ACC runs on the UGREEN NAS at `https://acc.klockr.live`. Decisions: ADR-0012. Workflow: local checks → commit directly on `main` → push → verify CI + GHCR publish on `main` (PRs only on explicit request).
+
+## M6 slice 6d delivered (2026-12-08) — platform support, impersonation
+
+- Platform Admins by e-mail in `KLOCKR_PLATFORM_ADMINS` (V1; a real Platform Admin login follows in V1.1, OPEN_QUESTIONS #51); a platform role outside Show/Event RBAC
+- `/platform` support portal: overview, account and Show search, Show inspection (grants without secrets, audit tail), revoke any compromised grant with a reason, support audit trail
+- impersonation: explicit start with a reason, 1 hour, own cookie bound to the admin's own session, never another Platform Admin; persistent `SUPPORT · IMPERSONATING` banner on every page; Exit (or sign-out) ends it and closes its realtime connections; every action attributed (`impersonatedBy`)
+- append-only platform audit trail; Show views, revocations, impersonation start/end recorded
+- migration `0011_platform_support` (additive)
+- tests: 488 unit/component (domain 246, contracts 19, application 117, ui 18, server 48, worker 4, web 36), 35 PostgreSQL integration (db 34, server 1), 18 Playwright E2E (support flow added)
 
 ## M6 slice 6c delivered (2026-12-08) — API credentials, public control API
 
@@ -34,14 +43,14 @@
 - migration `0008_accounts_claims` (additive), tested against an M5-filled database
 - tests: 441 unit/component (domain 230, contracts 19, application 99, ui 18, server 38, worker 4, web 33), 30 PostgreSQL integration (db 29, server 1), 14 Playwright E2E (sign-in + claim flow added)
 
-## Known limitations after M6 slice 6c
+## Known limitations after M6
 
-- No platform support yet (6d).
+- Platform Admins are configured by e-mail (V1); a normal Platform Admin login is wanted for V1.1 (OPEN_QUESTIONS #51). The portal does not yet revoke Devices, show system/realtime health or the cleanup queue.
+- A realtime connection opened during an impersonation that expires on its own (not exited) stays open until it reconnects; HTTP requests stop at once.
 - Integrations use HTTP only (poll `GET …/state`); no realtime connection for API credentials in V1.
 - Request Unlock is delivered in-app only to people who have the Show open (no e-mail in V1, by decision).
 - Role link expiry is enforced on every request; an open realtime connection of an expired (not revoked) link is closed at its next reconnect, not at the exact second.
 - Event-level access gating in the Room View / Devices page follows the server checks; only the Event Dashboard hides planning controls.
-- Platform Admin will be configured through `KLOCKR_PLATFORM_ADMINS` in V1; a normal Platform Admin login is wanted for V1.1 (OPEN_QUESTIONS #51).
 - No cleanup job yet (M7); it must never delete anonymous Shows placed in a claimed Event.
 - ACC needs SMTP settings on the worker and the `edge` network (`docs/DEPLOYMENT_UGREEN_ACC.md`, "Upgrading ACC to M6").
 
@@ -253,7 +262,7 @@ OPEN_QUESTIONS #34-37 resolved in the review.
 
 ## Next milestone
 
-**M6 — Accounts / collaboration / RBAC / API** (see `docs/IMPLEMENTATION_PLAN.md`, ADR-0012), slice 6d. OPEN_QUESTIONS #38, #48-51 remain open.
+**M7 — MVP hardening and environments** (see `docs/IMPLEMENTATION_PLAN.md`), after M6 is accepted on ACC. OPEN_QUESTIONS #38, #48-51 remain open.
 
 ## Decisions that do not block M6 / M7
 

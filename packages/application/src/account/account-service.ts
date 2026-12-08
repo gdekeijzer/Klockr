@@ -4,6 +4,7 @@ import {
   claim,
   consumeChallenge,
   GrantId,
+  isPlatformAdmin,
   isSessionActive,
   MAGIC_LINK_EMAIL_WINDOW_MS,
   MAGIC_LINK_MAX_PER_EMAIL,
@@ -40,6 +41,8 @@ export interface AccountDeps extends PlatformDeps {
    * Host header: a spoofed Host would send a valid login token to another domain.
    */
   readonly publicUrl: string | null;
+  /** M6 support: Platform Admin e-mail addresses (`KLOCKR_PLATFORM_ADMINS`, normalized). */
+  readonly platformAdmins?: readonly string[] | undefined;
 }
 
 export interface MagicLinkInput {
@@ -152,19 +155,35 @@ export interface AuthenticatedAccount {
   readonly account: Account;
   readonly session: AccountSession;
   readonly actor: Actor;
+  /** M6 support: the Platform Admin behind an impersonation session, else null. */
+  readonly impersonator: Account | null;
 }
 
-/** Resolve a session cookie. Null for unknown, malformed, revoked or expired sessions. */
+/**
+ * Resolve a session cookie. Null for unknown, malformed, revoked or expired sessions. An
+ * impersonation session is only valid while its Platform Admin is still configured as one;
+ * its actor carries `impersonatedBy` so every action stays attributable.
+ */
 export async function authenticateSession(
   token: string,
-  deps: Pick<AccountDeps, 'accounts' | 'tokens' | 'clock'>,
+  deps: Pick<AccountDeps, 'accounts' | 'tokens' | 'clock' | 'platformAdmins'>,
 ): Promise<AuthenticatedAccount | null> {
   if (deps.tokens.kindOf(token) !== 'session') return null;
   const session = await deps.accounts.findSessionByTokenHash(deps.tokens.hash(token));
   if (!session || !isSessionActive(session, deps.clock.now())) return null;
   const account = await deps.accounts.findAccountById(session.accountId);
   if (!account) return null;
-  return { account, session, actor: { kind: 'user', id: account.id } };
+  if (session.impersonatedBy) {
+    const admin = await deps.accounts.findAccountById(session.impersonatedBy);
+    if (!admin || !isPlatformAdmin(admin, deps.platformAdmins ?? [])) return null;
+    return {
+      account,
+      session,
+      impersonator: admin,
+      actor: { kind: 'user', id: account.id, impersonatedBy: admin.id },
+    };
+  }
+  return { account, session, impersonator: null, actor: { kind: 'user', id: account.id } };
 }
 
 export async function logout(token: string, deps: AccountDeps): Promise<void> {

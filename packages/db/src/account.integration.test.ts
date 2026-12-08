@@ -8,6 +8,13 @@ import {
   createEvent,
   createApiCredential,
   createRoleLink,
+  endImpersonation,
+  getSupportOverview,
+  getSupportShow,
+  listPlatformAudit,
+  revokeGrantAsSupport,
+  searchSupportAccounts,
+  startImpersonation,
   describeAccess,
   listApiCredentials,
   revokeApiCredential,
@@ -26,7 +33,7 @@ import {
   type AccountDeps,
 } from '@klockr/application';
 import { FakeTokenService, RecordingEventPublisher } from '@klockr/application/testing';
-import { EventId, ManualClock, MINUTE_MS, ShowId } from '@klockr/domain';
+import { AccountId, EventId, ManualClock, MINUTE_MS, ShowId } from '@klockr/domain';
 import { randomUUID } from 'node:crypto';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -34,6 +41,7 @@ import { join } from 'node:path';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PgAccountStore } from './account-store';
+import { PgPlatformStore } from './platform-store';
 import { createDatabase, type DatabaseHandle } from './client';
 import { migrationsFolder, runMigrations } from './migrate';
 import { PgIdempotencyStore, PgShowStore } from './repositories';
@@ -293,6 +301,66 @@ describe('M6 collaboration on PostgreSQL', () => {
     const revoked = await revokeApiCredential(scope, created.value.apiCredential.id, owner, deps);
     expect(revoked.ok).toBe(true);
     expect(await authenticateToken(created.value.apiToken, 'api', deps)).toBeNull();
+  });
+
+  it('platform support: inspect, revoke and impersonate with a persisted, attributed audit trail', async () => {
+    const { showId, scope, owner } = await claimedShow();
+    const adminEmail = uniqueEmail();
+    const deps = {
+      ...services(clock),
+      platformAdmins: [adminEmail],
+      platform: new PgPlatformStore(handle.db),
+    };
+    clock.advance(1_000);
+    await requestMagicLink({ email: adminEmail }, deps);
+    const signedIn = await verifyMagicLink(await linkTokenFor(adminEmail), deps);
+    if (!signedIn.ok) throw new Error('admin login');
+    const admin = signedIn.value.account;
+    const jan = must(await deps.accounts.findAccountById(AccountId(owner.actor.id)));
+
+    const overview = await getSupportOverview(admin, deps);
+    expect(overview.ok && overview.value.accounts).toBeGreaterThan(1);
+    const found = await searchSupportAccounts(admin, jan.email.toUpperCase(), deps);
+    expect(found.ok && found.value.accounts.map((a) => a.email)).toEqual([jan.email]);
+    expect(found.ok && found.value.accounts[0]?.scopes).toBe(1);
+
+    const link = await createRoleLink(scope, { role: 'operator' }, owner, deps);
+    if (!link.ok) throw new Error('role link');
+    const detail = await getSupportShow(admin, showId, deps);
+    if (!detail.ok) throw new Error(detail.error.message);
+    expect(detail.value.grants.find((g) => g.kind === 'member')?.accountEmail).toBe(jan.email);
+    const grant = must(detail.value.grants.find((g) => g.kind === 'role_link'));
+    expect((await revokeGrantAsSupport(admin, grant.id, 'Leaked link', deps)).ok).toBe(true);
+    expect(await authenticateToken(link.value.roleLinkToken, 'role', deps)).toBeNull();
+
+    const started = await startImpersonation(
+      admin,
+      { accountId: jan.id, reason: 'Ticket 4711' },
+      deps,
+    );
+    if (!started.ok) throw new Error(started.error.message);
+    const acting = must(await authenticateSession(started.value.token, deps));
+    expect(acting.actor).toEqual({ kind: 'user', id: jan.id, impersonatedBy: admin.id });
+    await createRoleLink(scope, { role: 'viewer' }, { actor: acting.actor }, deps);
+    const { rows } = await handle.pool.query<{ actor_impersonated_by: string | null }>(
+      `select actor_impersonated_by from audit_events
+        where show_id = $1 and action = 'role_link.create' order by seq desc limit 1`,
+      [showId],
+    );
+    expect(rows[0]?.actor_impersonated_by).toBe(admin.id);
+    expect((await endImpersonation(admin, acting, deps)).ok).toBe(true);
+    expect(await authenticateSession(started.value.token, deps)).toBeNull();
+
+    const trail = await listPlatformAudit(admin, deps);
+    expect(
+      trail.ok &&
+        trail.value.events.filter((e) => e.adminEmail === adminEmail).map((e) => e.action),
+    ).toEqual([
+      'support.impersonation.end',
+      'support.impersonation.start',
+      'support.grant.revoke',
+      'support.show.view',
+    ]);
   });
 
   it('an invitation is accepted once (concurrently), creates the Account and the member grant', async () => {

@@ -1,6 +1,7 @@
 import {
   GrantAuthorizer,
-  type AccountDeps,
+  type PlatformSupportRepository,
+  type SupportDeps,
   type AccountRepository,
   type ClaimRepository,
   type InvitationRepository,
@@ -30,6 +31,8 @@ export interface Persistence {
   readonly idempotency: IdempotencyStore;
   /** M6: Accounts, sessions, magic links, claiming (and the e-mail outbox they write). */
   readonly accounts: AccountRepository & ClaimRepository & InvitationRepository;
+  /** M6: platform support read models and audit trail. */
+  readonly platform: PlatformSupportRepository;
 }
 
 /** Composition root for the application layer. Adapters in, use-case dependencies out. */
@@ -42,8 +45,10 @@ export function createServices(options: {
   readonly onPublishError?: (error: unknown) => void;
   /** Public origin for links in e-mails (`KLOCKR_PUBLIC_URL`); never the request Host. */
   readonly publicUrl?: string | null;
-}): AccountDeps {
-  const { store, idempotency, accounts } = options.persistence;
+  /** M6: normalized Platform Admin e-mail addresses (`KLOCKR_PLATFORM_ADMINS`). */
+  readonly platformAdmins?: readonly string[];
+}): SupportDeps {
+  const { store, idempotency, accounts, platform } = options.persistence;
   return {
     clock: options.clock,
     shows: store,
@@ -64,6 +69,8 @@ export function createServices(options: {
     claims: accounts,
     invitations: accounts,
     publicUrl: options.publicUrl ?? null,
+    platform,
+    platformAdmins: options.platformAdmins ?? [],
     ...(options.onPublishError ? { onPublishError: options.onPublishError } : {}),
   };
 }
