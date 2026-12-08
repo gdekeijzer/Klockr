@@ -449,6 +449,8 @@ export const accessGrants = pgTable(
      * `member` or `role_link` grant. */
     accountId: uuid('account_id').references(() => accounts.id, { onDelete: 'cascade' }),
     role: text('role'),
+    /** M6: scopes of an `api_credential` grant (closed list, ADR-0012). */
+    apiScopes: text('api_scopes').array(),
     /** Null for grants without a secret of their own (member grants). */
     tokenHash: text('token_hash').unique(),
     createdAt: tstz('created_at').notNull(),
@@ -458,7 +460,12 @@ export const accessGrants = pgTable(
   (t) => [
     check(
       'access_grants_kind_check',
-      sql`${t.kind} in ('anonymous_owner', 'anonymous_event_owner', 'board_share', 'member', 'role_link')`,
+      sql`${t.kind} in ('anonymous_owner', 'anonymous_event_owner', 'board_share', 'member', 'role_link', 'api_credential')`,
+    ),
+    /** M6: an API credential always has a secret, a name and at least one scope. */
+    check(
+      'access_grants_api_credential_check',
+      sql`(${t.kind} = 'api_credential') = (${t.apiScopes} is not null) and (${t.kind} <> 'api_credential' or (${t.tokenHash} is not null and ${t.label} is not null and cardinality(${t.apiScopes}) > 0))`,
     ),
     /** M6: a role link always has a secret, a role and an expiry. */
     check(

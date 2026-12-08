@@ -32,3 +32,4 @@ ADR-0007 fixes the credential families. M1–M5 implemented the anonymous Show/E
 - The authorizer resolves an Account actor to all its active grants and permits when any one of them does.
 - The worker needs database access and SMTP configuration on ACC/PRD.
 - ADR-0011's anonymous Event owner grant stays; claiming adds an account path next to it.
+- API credentials (6c) store their scopes on the grant (`api_scopes`); they belong to the scope, not to the Owner who created them, and keep working when Owners change until revoked. A bearer header on the Show endpoints switches off the cookie fallback, so a bad token never silently acts as the browser's principal. V1 offers integrations HTTP only (state polling + commands), no realtime connection.

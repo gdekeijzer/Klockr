@@ -37,6 +37,7 @@ import {
   type AccessGrant,
   type Board,
   type EpochMs,
+  type ApiScope,
   type GrantKind,
   type RoleKey,
   type ShowOwnership,
@@ -239,6 +240,7 @@ export function grantFromRow(row: GrantRow): AccessGrant {
     label: row.label,
     accountId: row.accountId === null ? null : AccountId(row.accountId),
     role: row.role as RoleKey | null,
+    ...(row.apiScopes !== null ? { apiScopes: row.apiScopes as ApiScope[] } : {}),
     createdAt: toMs(row.createdAt),
     expiresAt: toMsOrNull(row.expiresAt),
     revokedAt: toMsOrNull(row.revokedAt),
@@ -256,6 +258,7 @@ export function grantColumns(record: NewGrantRecord) {
     label: grant.label,
     accountId: grant.accountId,
     role: grant.role,
+    apiScopes: grant.apiScopes ? [...grant.apiScopes] : null,
     tokenHash: record.tokenHash,
     createdAt: toDate(grant.createdAt),
     expiresAt: toDateOrNull(grant.expiresAt),
@@ -712,6 +715,10 @@ export class PgShowStore
   /** M6: role link grants scoped exactly to this Show or Event. */
   listRoleLinks(scope: OwnerScope): Promise<readonly AccessGrant[]> {
     return this.#grantsOfKind('role_link', scope);
+  }
+
+  listApiCredentials(scope: OwnerScope): Promise<readonly AccessGrant[]> {
+    return this.#grantsOfKind('api_credential', scope);
   }
 
   async #grantsOfKind(kind: GrantKind, scope: OwnerScope): Promise<readonly AccessGrant[]> {

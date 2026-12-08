@@ -1,18 +1,28 @@
 'use client';
 
-import type { AccessSnapshot, MembersResponse, RoleKeyDto, RoleLinkDto } from '@klockr/contracts';
+import type {
+  AccessSnapshot,
+  ApiCredentialDto,
+  ApiScopeDto,
+  MembersResponse,
+  RoleKeyDto,
+  RoleLinkDto,
+} from '@klockr/contracts';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { can } from '../../lib/access';
 import {
   ApiError,
   changeMemberRole,
+  createApiCredential,
   createRoleLink,
+  fetchApiCredentials,
   fetchMembers,
   fetchRoleLinks,
   inviteMember,
   regenerateRoleLink,
   removeMember,
+  revokeApiCredential,
   revokeInvitation,
   revokeRoleLink,
   roleLinkUrl,
@@ -41,6 +51,13 @@ const DURATIONS = [
   { value: 3 * 24 * HOUR, label: '3 days' },
   { value: 7 * 24 * HOUR, label: '7 days' },
 ] as const;
+
+const API_SCOPES: readonly { value: ApiScopeDto; label: string }[] = [
+  { value: 'show.read', label: 'Read state' },
+  { value: 'timer.control', label: 'Control timers' },
+  { value: 'item.control', label: 'Set current / next' },
+  { value: 'message.send', label: 'Send messages' },
+];
 
 const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
@@ -73,6 +90,9 @@ export function PeopleManager(props: {
             </p>
           </section>
         )
+      )}
+      {can(props.access, 'api.manage') && (
+        <ApiCredentials scope={props.scope} disabled={props.disabled ?? false} />
       )}
     </>
   );
@@ -408,6 +428,146 @@ function Members(props: { scope: Scope; disabled: boolean }) {
       <p className={styles.muted}>
         Manage your own Shows and Events on <Link href="/account">your account</Link>.
       </p>
+    </section>
+  );
+}
+
+/**
+ * API credentials for integrations (Stream Deck, Companion, scripts): one per integration, with
+ * explicit scopes, shown once, revocable. Only Owners of a saved Show/Event see this.
+ */
+function ApiCredentials(props: { scope: Scope; disabled: boolean }) {
+  const scope = useScope(props.scope);
+  const [credentials, setCredentials] = useState<readonly ApiCredentialDto[]>([]);
+  const [label, setLabel] = useState('');
+  const [scopes, setScopes] = useState<readonly ApiScopeDto[]>(['show.read', 'timer.control']);
+  const [created, setCreated] = useState<{ token: string; label: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+  const reload = () => {
+    setVersion((v) => v + 1);
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchApiCredentials(scope).then(
+      (r) => {
+        if (!cancelled) setCredentials(r.apiCredentials);
+      },
+      (e: unknown) => {
+        if (!cancelled) setError(message(e, 'Could not load API credentials'));
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [scope, version]);
+
+  const scopeLabel = (s: ApiScopeDto) => API_SCOPES.find((x) => x.value === s)?.label ?? s;
+
+  return (
+    <section className={styles.panel} aria-label="API credentials" data-testid="api-credentials">
+      <span className="label">API credentials</span>
+      <p className={styles.muted}>
+        One credential per integration. It can only do what its scopes allow, never edit the show or
+        manage access. The secret is shown once; revoke it when the integration is retired.
+      </p>
+      <form
+        className={m5.form}
+        onSubmit={(e) => {
+          e.preventDefault();
+          setError(null);
+          void createApiCredential(scope, { label: label.trim(), scopes: [...scopes] })
+            .then((r) => {
+              setCreated({ token: r.apiToken, label: r.apiCredential.label });
+              setLabel('');
+              reload();
+            })
+            .catch((err: unknown) => {
+              setError(message(err, 'Could not create the API credential'));
+            });
+        }}
+      >
+        <input
+          className={styles.input}
+          value={label}
+          required
+          maxLength={80}
+          placeholder="Integration, e.g. Companion"
+          aria-label="Integration name"
+          onChange={(e) => {
+            setLabel(e.target.value);
+          }}
+        />
+        {API_SCOPES.map((s) => (
+          <label key={s.value} className={styles.rowSub}>
+            <input
+              type="checkbox"
+              checked={scopes.includes(s.value)}
+              onChange={(e) => {
+                setScopes((current) =>
+                  e.target.checked ? [...current, s.value] : current.filter((x) => x !== s.value),
+                );
+              }}
+            />{' '}
+            {s.label}
+          </label>
+        ))}
+        <button
+          type="submit"
+          className={styles.button}
+          disabled={props.disabled || scopes.length === 0 || !label.trim()}
+        >
+          New API credential
+        </button>
+      </form>
+      {created && (
+        <div className={styles.column}>
+          <span className={styles.rowSub}>
+            Secret for {created.label} — copy it now, it is not shown again. Send it as{' '}
+            <code>Authorization: Bearer …</code>
+          </span>
+          <input
+            className={`${styles.input} mono`}
+            readOnly
+            value={created.token}
+            aria-label="New API secret"
+            data-testid="new-api-token"
+            onFocus={(e) => {
+              e.target.select();
+            }}
+          />
+        </div>
+      )}
+      {error && (
+        <p role="alert" className={styles.error}>
+          {error}
+        </p>
+      )}
+      <ul className={styles.list}>
+        {credentials.map((c) => (
+          <li key={c.id} className={m5.deviceRow} data-testid="api-credential-row">
+            <div className={m5.deviceMain}>
+              <strong>{c.label}</strong>
+              <span className={styles.rowSub}>{c.scopes.map(scopeLabel).join(' · ')}</span>
+            </div>
+            <button
+              type="button"
+              className={`${styles.button} ${styles.small}`}
+              aria-label={`Revoke ${c.label}`}
+              disabled={props.disabled}
+              onClick={() => {
+                void revokeApiCredential(scope, c.id).then(reload, (e: unknown) => {
+                  setError(message(e, 'Could not revoke the credential'));
+                  reload();
+                });
+              }}
+            >
+              Revoke
+            </button>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

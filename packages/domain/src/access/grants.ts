@@ -49,11 +49,44 @@ export type Permission =
  * - `board_share`: read-only access to one Board projection.
  * - `member` (M6): an Account's role in a Show or Event. Has no secret of its own; the Account
  *   authenticates with its session.
+ * - `api_credential` (M6): one integration's token with an explicit, closed list of API scopes
+ *   (never a human session; revocable).
  * - `role_link` (M6): temporary scoped role access for live production staff without an account
  *   (secret link, expires, revocable).
  */
 export type GrantKind =
-  'anonymous_owner' | 'anonymous_event_owner' | 'board_share' | 'member' | 'role_link';
+  | 'anonymous_owner'
+  | 'anonymous_event_owner'
+  | 'board_share'
+  | 'member'
+  | 'role_link'
+  | 'api_credential';
+
+/**
+ * Scopes an API credential can carry (ADR-0012, closed list). An integration reads the Show
+ * and operates it live; it never edits structure, manages access or reaches Boards/Devices.
+ */
+export type ApiScope = 'show.read' | 'timer.control' | 'item.control' | 'message.send';
+export const API_SCOPES: readonly ApiScope[] = [
+  'show.read',
+  'timer.control',
+  'item.control',
+  'message.send',
+];
+
+const API_SCOPE_PERMISSIONS: Readonly<Record<ApiScope, readonly Permission[]>> = {
+  'show.read': ['show.read', 'queue.read', 'schedule.read'],
+  'timer.control': ['timer.control'],
+  'item.control': ['item.control'],
+  'message.send': ['message.send'],
+};
+
+/** Normalize requested scopes: known, unique, at least one. Null when invalid. */
+export function normalizeApiScopes(raw: readonly string[]): readonly ApiScope[] | null {
+  const known = API_SCOPES as readonly string[];
+  if (raw.length === 0 || raw.some((r) => !known.includes(r))) return null;
+  return API_SCOPES.filter((s) => raw.includes(s));
+}
 
 /** Role presets (M6). A role is only a key for a permission bundle; never branch on it. */
 export type RoleKey = 'owner' | 'master' | 'operator' | 'viewer';
@@ -93,6 +126,8 @@ export interface AccessGrant {
   readonly accountId: AccountId | null;
   /** M6: permission bundle of a role-based grant (`member`, `role_link`). */
   readonly role: RoleKey | null;
+  /** M6: scopes of an `api_credential` grant. */
+  readonly apiScopes?: readonly ApiScope[] | undefined;
   readonly createdAt: EpochMs;
   readonly expiresAt: EpochMs | null;
   readonly revokedAt: EpochMs | null;
@@ -164,7 +199,9 @@ const ROLE_BUNDLES: Readonly<Record<RoleKey, Bundle>> = {
   viewer: { show: READ, event: EVENT_READ },
 };
 
-const KIND_BUNDLES: Readonly<Record<Exclude<GrantKind, 'member' | 'role_link'>, Bundle>> = {
+const KIND_BUNDLES: Readonly<
+  Record<Exclude<GrantKind, 'member' | 'role_link' | 'api_credential'>, Bundle>
+> = {
   // Temporary Owner/Master-level management of exactly one anonymous Show; may claim it.
   // Member invitations and API credentials need a claimed Show (ADR-0012).
   anonymous_owner: { show: [...SHOW_MANAGE, 'show.claim'], event: [] },
@@ -186,6 +223,15 @@ export function permissionsOfRole(role: RoleKey, scope: 'show' | 'event'): reado
 
 /** Capabilities a grant holds: its role or kind bundle, by scope. */
 export function grantPermissions(grant: AccessGrant): readonly Permission[] {
+  if (grant.kind === 'api_credential') {
+    // Intersection of the scopes and what an Owner of the scope holds.
+    const owner = permissionsOfRole('owner', grant.eventId !== null ? 'event' : 'show');
+    const mapped = (grant.apiScopes ?? []).flatMap((s) => [
+      ...API_SCOPE_PERMISSIONS[s],
+      ...(s === 'show.read' && grant.eventId !== null ? (['event.read'] as const) : []),
+    ]);
+    return [...new Set(mapped)].filter((p) => owner.includes(p));
+  }
   if (grant.kind === 'member' || grant.kind === 'role_link') {
     if (!grant.role) return [];
     const all = permissionsOfRole(grant.role, grant.eventId !== null ? 'event' : 'show');

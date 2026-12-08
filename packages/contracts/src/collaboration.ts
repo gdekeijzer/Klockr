@@ -12,7 +12,7 @@ export type ScopeRef = z.infer<typeof scopeRefSchema>;
 
 /** Effective access of the current principal on one Show or Event. */
 export const accessSnapshotSchema = z.object({
-  via: z.enum(['account', 'anonymous', 'role_link']),
+  via: z.enum(['account', 'anonymous', 'role_link', 'api']),
   role: roleKeySchema.nullable(),
   /** Role link label ("temporary access"). */
   label: z.string().nullable(),
@@ -115,3 +115,42 @@ export const redeemRoleLinkResponseSchema = z.object({
   expiresAt: epochMsSchema,
 });
 export type RedeemRoleLinkResponse = z.infer<typeof redeemRoleLinkResponseSchema>;
+
+// --- API credentials (`api.manage`, ADR-0012) -------------------------------------------------
+
+export const apiScopeSchema = z.enum([
+  'show.read',
+  'timer.control',
+  'item.control',
+  'message.send',
+]);
+export type ApiScopeDto = z.infer<typeof apiScopeSchema>;
+
+export const apiCredentialSchema = z.object({
+  id: idSchema,
+  label: z.string(),
+  scopes: z.array(apiScopeSchema),
+  createdAt: epochMsSchema,
+  revokedAt: epochMsSchema.nullable(),
+});
+export type ApiCredentialDto = z.infer<typeof apiCredentialSchema>;
+
+/** GET /api/v1/{shows|events}/:id/api-credentials */
+export const apiCredentialsResponseSchema = z.object({
+  apiCredentials: z.array(apiCredentialSchema),
+});
+export type ApiCredentialsResponse = z.infer<typeof apiCredentialsResponseSchema>;
+
+/** POST /api/v1/{shows|events}/:id/api-credentials — Owner with an account only. */
+export const createApiCredentialRequestSchema = z.object({
+  label: z.string().trim().min(1).max(80),
+  scopes: z.array(apiScopeSchema).min(1).max(4),
+});
+export type CreateApiCredentialRequest = z.infer<typeof createApiCredentialRequestSchema>;
+
+/** The secret (`kla_…`) is returned once; only its hash is stored. */
+export const createApiCredentialResponseSchema = z.object({
+  apiCredential: apiCredentialSchema,
+  apiToken: z.string(),
+});
+export type CreateApiCredentialResponse = z.infer<typeof createApiCredentialResponseSchema>;

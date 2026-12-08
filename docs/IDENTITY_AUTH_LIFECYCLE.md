@@ -141,3 +141,8 @@ Rules:
 - People tab (`/show/<id>/people`, `/event/<id>/people`): role links (create, list with time left, regenerate, revoke) and, on claimed scopes, members (invite, change role, remove, withdraw invitations).
 - `/join#token=…` stores the role link and opens the Show (Master for a Master link) or Event; the header shows `TEMPORARY <ROLE> · <time left>`.
 - `/invite#token=…` → Accept invitation → signed in, opened on the Show/Event with the invited role.
+
+## Implemented in M6 — slice 6c
+
+- People tab, section API credentials (Owners of a saved Show/Event only): name the integration, tick scopes, create → the secret is shown once with the `Authorization: Bearer` hint; list with scopes; revoke.
+- Lifecycle: no expiry, explicit revocation; deleting the Show/Event deletes its credentials (cascade).

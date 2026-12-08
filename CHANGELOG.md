@@ -1,5 +1,16 @@
 # Changelog
 
+## M6 slice 6c — 2026-12-08 — API credentials, public control API
+
+- domain: grant kind `api_credential` with `apiScopes`, `ApiScope`/`API_SCOPES`, `normalizeApiScopes`; capabilities = scopes ∩ Owner bundle;
+- application: `listApiCredentials`, `createApiCredential`, `revokeApiCredential` (user actor with `api.manage`); `authenticateToken(…, 'api')` → actor `api_token`; `describeAccess` via `api`;
+- contracts: API credential DTOs and requests, `AccessSnapshot.via` adds `api`;
+- db: migration `0010_api_credentials` (`api_scopes text[]`, kind check);
+- server: `kla_` prefix; `…/api-credentials` routes; `Bearer kla_` on Show state and commands (no cookie fallback, idempotency key required, rate-limited);
+- web: People tab section API credentials (create with scopes, secret shown once, revoke);
+- tests: 478 unit/component, 34 PostgreSQL integration, 17 Playwright E2E;
+- docs: ADR-0012 consequences; M6 6c sections in API_CONTRACT, AUTH_RBAC, DATA_MODEL, SECURITY_MODEL, IDENTITY_AUTH_LIFECYCLE, DEPLOYMENT_UGREEN_ACC.
+
 ## M6 slice 6b — 2026-12-08 — role links, members, invitations
 
 - domain: grant kind `role_link` (role bundle minus access-granting capabilities), `roleLinkTtl` (24 h default, 15 min – 7 days); `MemberInvitation`, `acceptInvitation`, `checkMemberChange` (last Owner protection);

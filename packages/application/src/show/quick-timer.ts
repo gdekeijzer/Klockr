@@ -67,7 +67,7 @@ const TOKEN_KIND = {
 /** New grant record + its secret (returned once; only the hash is persisted). */
 export function newGrant(
   deps: Pick<ShowServiceDeps, 'tokens' | 'ids' | 'clock'>,
-  kind: Exclude<GrantKind, 'member' | 'role_link'>,
+  kind: Exclude<GrantKind, 'member' | 'role_link' | 'api_credential'>,
   scope: ShowId | { readonly showId: ShowId | null; readonly eventId: EventId | null },
   boardId: BoardId | null,
   label: string | null = null,

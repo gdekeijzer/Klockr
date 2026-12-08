@@ -11,6 +11,7 @@ const PREFIX: Readonly<Record<TokenKind, string>> = {
   magic: 'klm_',
   role: 'klr_',
   invite: 'kli_',
+  api: 'kla_',
 };
 
 /**

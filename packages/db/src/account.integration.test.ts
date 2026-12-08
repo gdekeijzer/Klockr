@@ -6,8 +6,11 @@ import {
   changeMemberRole,
   claimShow,
   createEvent,
+  createApiCredential,
   createRoleLink,
   describeAccess,
+  listApiCredentials,
+  revokeApiCredential,
   inviteMember,
   listMembers,
   listRoleLinks,
@@ -264,6 +267,33 @@ describe('M6 collaboration on PostgreSQL', () => {
       owner: { actor: { kind: 'user' as const, id: verified.value.account.id } },
     };
   }
+
+  it('an API credential stores its scopes, authenticates on its own channel and is revoked at once', async () => {
+    const { showId, scope, owner } = await claimedShow();
+    const deps = services(clock);
+    const created = await createApiCredential(
+      scope,
+      { label: 'Companion', scopes: ['timer.control', 'show.read'] },
+      owner,
+      deps,
+    );
+    if (!created.ok) throw new Error(created.error.message);
+    const principal = must(await authenticateToken(created.value.apiToken, 'api', deps));
+    expect(principal.grant).toMatchObject({
+      kind: 'api_credential',
+      label: 'Companion',
+      apiScopes: ['show.read', 'timer.control'],
+      expiresAt: null,
+    });
+    const show = { kind: 'show', id: showId } as const;
+    expect(await deps.authorizer.can(principal.actor, 'timer.control', show)).toBe(true);
+    expect(await deps.authorizer.can(principal.actor, 'item.control', show)).toBe(false);
+    const listed = await listApiCredentials(scope, owner, deps);
+    expect(listed.ok && listed.value.apiCredentials.map((c) => c.label)).toEqual(['Companion']);
+    const revoked = await revokeApiCredential(scope, created.value.apiCredential.id, owner, deps);
+    expect(revoked.ok).toBe(true);
+    expect(await authenticateToken(created.value.apiToken, 'api', deps)).toBeNull();
+  });
 
   it('an invitation is accepted once (concurrently), creates the Account and the member grant', async () => {
     const { showId, scope, owner } = await claimedShow();

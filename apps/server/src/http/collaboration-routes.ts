@@ -1,6 +1,9 @@
 import {
   acceptMemberInvitation,
   changeMemberRole,
+  createApiCredential,
+  listApiCredentials,
+  revokeApiCredential,
   createRoleLink,
   describeAccess,
   inviteMember,
@@ -17,6 +20,7 @@ import {
 import {
   acceptInvitationRequestSchema,
   changeMemberRoleRequestSchema,
+  createApiCredentialRequestSchema,
   createRoleLinkRequestSchema,
   idSchema,
   inviteMemberRequestSchema,
@@ -188,6 +192,46 @@ export function registerCollaborationRoutes(app: FastifyInstance, options: ApiOp
       const p = await principalOf(request, kind, parsed.data.id);
       if (!p) return reply.code(401).send(unauthenticated);
       const result = await revokeRoleLink(p.scope, parsed.data.linkId, p.principal, services);
+      return result.ok ? { ok: true } : fail(reply, result.error);
+    });
+
+    // API credentials: managed in the browser by an Owner with an Account; the secret is shown
+    // once. Never manageable with an API credential itself (cookie principals only).
+    app.get(`${base}/api-credentials`, async (request, reply) => {
+      const parsed = params.safeParse(request.params);
+      if (!parsed.success) return badRequest(reply, parsed.error);
+      const p = await principalOf(request, kind, parsed.data.id);
+      if (!p) return reply.code(401).send(unauthenticated);
+      const result = await listApiCredentials(p.scope, p.principal, services);
+      return result.ok ? result.value : fail(reply, result.error);
+    });
+
+    app.post(
+      `${base}/api-credentials`,
+      { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+      async (request, reply) => {
+        const parsed = params.safeParse(request.params);
+        if (!parsed.success) return badRequest(reply, parsed.error);
+        const p = await principalOf(request, kind, parsed.data.id);
+        if (!p) return reply.code(401).send(unauthenticated);
+        const body = createApiCredentialRequestSchema.safeParse(request.body);
+        if (!body.success) return badRequest(reply, body.error);
+        const result = await createApiCredential(p.scope, body.data, p.principal, services);
+        return result.ok ? reply.code(201).send(result.value) : fail(reply, result.error);
+      },
+    );
+
+    app.post(`${base}/api-credentials/:credentialId/revoke`, async (request, reply) => {
+      const parsed = params.extend({ credentialId: idSchema }).safeParse(request.params);
+      if (!parsed.success) return badRequest(reply, parsed.error);
+      const p = await principalOf(request, kind, parsed.data.id);
+      if (!p) return reply.code(401).send(unauthenticated);
+      const result = await revokeApiCredential(
+        p.scope,
+        parsed.data.credentialId,
+        p.principal,
+        services,
+      );
       return result.ok ? { ok: true } : fail(reply, result.error);
     });
   }

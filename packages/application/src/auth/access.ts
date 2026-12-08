@@ -30,7 +30,8 @@ export async function grantsOfActor(
   switch (actor.kind) {
     case 'management_grant':
     case 'board_share':
-    case 'role_link': {
+    case 'role_link':
+    case 'api_token': {
       const grant = await grants.findById(GrantId(actor.id));
       return grant ? [grant] : [];
     }
@@ -78,7 +79,7 @@ export async function resolveResource(
 
 /** How the current principal reaches a Show or Event (for UI gating and the access badge). */
 export interface AccessDescription {
-  readonly via: 'account' | 'anonymous' | 'role_link';
+  readonly via: 'account' | 'anonymous' | 'role_link' | 'api';
   /** Highest role among the grants that cover the scope (null for anonymous ownership). */
   readonly role: RoleKey | null;
   /** Role link label (shown as "temporary access"). */
@@ -112,11 +113,17 @@ export async function describeAccess(
   const roles = covering.flatMap((g) => (g.role ? [g.role] : []));
   const role = ROLE_KEYS.find((r) => roles.includes(r)) ?? null;
   const via =
-    actor.kind === 'user' ? 'account' : first.kind === 'role_link' ? 'role_link' : 'anonymous';
+    actor.kind === 'user'
+      ? 'account'
+      : first.kind === 'role_link'
+        ? 'role_link'
+        : first.kind === 'api_credential'
+          ? 'api'
+          : 'anonymous';
   return {
     via,
     role,
-    label: via === 'role_link' ? first.label : null,
+    label: via === 'role_link' || via === 'api' ? first.label : null,
     expiresAt: via === 'account' ? null : first.expiresAt,
     permissions: [...permissions].sort(),
   };

@@ -2,7 +2,15 @@
 
 ## Phase
 
-**M6 in progress — Accounts / collaboration / RBAC / API.** Slices 6a (accounts, magic link, claiming) and 6b (role links, members, invitations, access-based UI, Request Unlock delivery) delivered 2026-12-08; next 6c (API credentials + public control API), 6d (platform support / impersonation). M5 approved (2026-12-08); ACC runs on the UGREEN NAS at `https://acc.klockr.live`. Decisions: ADR-0012. Workflow: local checks → commit directly on `main` → push → verify CI + GHCR publish on `main` (PRs only on explicit request).
+**M6 in progress — Accounts / collaboration / RBAC / API.** Slices 6a (accounts, magic link, claiming), 6b (role links, members, invitations, access-based UI, Request Unlock delivery) and 6c (API credentials + public control API) delivered 2026-12-08; next 6d (platform support / impersonation). M5 approved (2026-12-08); ACC runs on the UGREEN NAS at `https://acc.klockr.live`. Decisions: ADR-0012. Workflow: local checks → commit directly on `main` → push → verify CI + GHCR publish on `main` (PRs only on explicit request).
+
+## M6 slice 6c delivered (2026-12-08) — API credentials, public control API
+
+- API credentials per integration on claimed Shows/Events: name, scopes from the closed list (`show.read`, `timer.control`, `item.control`, `message.send`), secret `kla_…` shown once, no expiry, immediate revocation; only Owners signed in with an Account manage them (People tab → API credentials)
+- public API: `Authorization: Bearer kla_…` on `GET /api/v1/shows/:id/state` and `POST /api/v1/shows/:id/commands` (same application commands as the UI); idempotency key required; bearer requests rate-limited; no cookie fallback when a bearer header is present; Board/Device/role-link/session secrets refused
+- capabilities = scopes ∩ Owner bundle: never structure edits, access management, lock override, Boards or Devices; Event credentials reach the Shows placed in the Event
+- migration `0010_api_credentials` (additive)
+- tests: 478 unit/component (domain 243, contracts 19, application 113, ui 18, server 45, worker 4, web 36), 34 PostgreSQL integration (db 33, server 1), 17 Playwright E2E (integration starts a timer via the API, then revoked)
 
 ## M6 slice 6b delivered (2026-12-08) — role links, members, invitations
 
@@ -26,9 +34,10 @@
 - migration `0008_accounts_claims` (additive), tested against an M5-filled database
 - tests: 441 unit/component (domain 230, contracts 19, application 99, ui 18, server 38, worker 4, web 33), 30 PostgreSQL integration (db 29, server 1), 14 Playwright E2E (sign-in + claim flow added)
 
-## Known limitations after M6 slice 6b
+## Known limitations after M6 slice 6c
 
-- No API credentials yet (6c); no platform support (6d).
+- No platform support yet (6d).
+- Integrations use HTTP only (poll `GET …/state`); no realtime connection for API credentials in V1.
 - Request Unlock is delivered in-app only to people who have the Show open (no e-mail in V1, by decision).
 - Role link expiry is enforced on every request; an open realtime connection of an expired (not revoked) link is closed at its next reconnect, not at the exact second.
 - Event-level access gating in the Room View / Devices page follows the server checks; only the Event Dashboard hides planning controls.
@@ -244,7 +253,7 @@ OPEN_QUESTIONS #34-37 resolved in the review.
 
 ## Next milestone
 
-**M6 — Accounts / collaboration / RBAC / API** (see `docs/IMPLEMENTATION_PLAN.md`, ADR-0012), slices 6b-6d. OPEN_QUESTIONS #38, #48-51 remain open.
+**M6 — Accounts / collaboration / RBAC / API** (see `docs/IMPLEMENTATION_PLAN.md`, ADR-0012), slice 6d. OPEN_QUESTIONS #38, #48-51 remain open.
 
 ## Decisions that do not block M6 / M7
 

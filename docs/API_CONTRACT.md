@@ -222,3 +222,13 @@ Per scope `{shows|events}/:id` (any management principal; the use case checks th
 - `POST /api/v1/role-links/redeem { token }` → `{ scope, role, label, expiresAt }` and an HttpOnly SameSite=Strict cookie `klockr_role_<scope>` that expires with the link. The share URL is `/join#token=klr_…` (built by the client from its own origin).
 - `POST /api/v1/invitations/accept { token }` → `{ account, scope, joined }` and the session cookie. The e-mailed URL is `${KLOCKR_PUBLIC_URL}/invite#token=kli_…`; it is accepted only by an explicit click.
 - Realtime: management sockets receive `access.state` (their `AccessSnapshot`) on connect and when their access changes; `access.revoked` now also carries `access_revoked` (role link revoked, membership removed).
+
+## Implemented in M6 — slice 6c (API credentials, public control API)
+
+- Management (browser, `api.manage` = Owner signed in with an Account on a claimed Show/Event; anonymous owners and role links get 403): `GET …/api-credentials` (active only) → `{ apiCredentials: [{ id, label, scopes, createdAt, revokedAt }] }`; `POST …/api-credentials { label, scopes[] }` → 201 `{ apiCredential, apiToken }` (secret `kla_…`, returned once; rate-limited 20/min); `POST …/api-credentials/:id/revoke`. Credentials do not expire; revocation is immediate.
+- Scopes (closed list): `show.read` (state, Queues, schedule; plus the Event on an Event credential), `timer.control`, `item.control` (current/next), `message.send`. A credential never edits structure, manages access, overrides locks or reads Boards/Devices.
+- Public API: `GET /api/v1/shows/:showId/state` and `POST /api/v1/shows/:showId/commands` accept `Authorization: Bearer kla_…`. With a bearer header only that credential counts (no cookie fallback); Board, Device, role-link, invitation and session secrets are refused (401). An Event credential reaches the Shows placed in that Event.
+- API commands must carry `idempotencyKey` (8–128 chars; 400 `validation_failed` without); a retry with the same key returns the original outcome. `expectedRevision` stays optional. Commands outside the scopes → 403 `forbidden`.
+- Bearer requests on these two endpoints are rate-limited (300/min per client IP, 429 `rate_limited`); browser (cookie) requests are not.
+- Example: `curl -H "Authorization: Bearer kla_…" -H "Content-Type: application/json" -d '{"commandId":"<uuid>","idempotencyKey":"companion-btn-17","type":"timer.start","payload":{"queueItemId":"<id>"}}' https://<host>/api/v1/shows/<showId>/commands`.
+- Not in V1: realtime (Socket.IO) for API credentials; integrations poll `GET …/state`.

@@ -1,0 +1,4 @@
+ALTER TABLE "access_grants" DROP CONSTRAINT "access_grants_kind_check";--> statement-breakpoint
+ALTER TABLE "access_grants" ADD COLUMN "api_scopes" text[];--> statement-breakpoint
+ALTER TABLE "access_grants" ADD CONSTRAINT "access_grants_api_credential_check" CHECK (("access_grants"."kind" = 'api_credential') = ("access_grants"."api_scopes" is not null) and ("access_grants"."kind" <> 'api_credential' or ("access_grants"."token_hash" is not null and "access_grants"."label" is not null and cardinality("access_grants"."api_scopes") > 0)));--> statement-breakpoint
+ALTER TABLE "access_grants" ADD CONSTRAINT "access_grants_kind_check" CHECK ("access_grants"."kind" in ('anonymous_owner', 'anonymous_event_owner', 'board_share', 'member', 'role_link', 'api_credential'));

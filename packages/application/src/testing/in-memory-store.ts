@@ -346,6 +346,18 @@ export class InMemoryStore
     );
   }
 
+  listApiCredentials(scope: OwnerScope): Promise<readonly AccessGrant[]> {
+    return Promise.resolve(
+      [...this.grants.values()]
+        .map((r) => r.grant)
+        .filter(
+          (g) =>
+            g.kind === 'api_credential' &&
+            (scope.showId !== null ? g.showId === scope.showId : g.eventId === scope.eventId),
+        ),
+    );
+  }
+
   listRoleLinks(scope: OwnerScope): Promise<readonly AccessGrant[]> {
     return Promise.resolve(
       [...this.grants.values()]
@@ -764,6 +776,7 @@ const TOKEN_PREFIX: Readonly<Record<TokenKind, string>> = {
   magic: 'klm',
   role: 'klr',
   invite: 'kli',
+  api: 'kla',
 };
 
 /** Deterministic token service for tests. Production uses a CSPRNG + SHA-256 (apps/server). */

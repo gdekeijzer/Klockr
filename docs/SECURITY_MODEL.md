@@ -155,3 +155,10 @@ Anonymous cleanup verifies expiry, active-use protection and grace/safety policy
 - Role links cannot escalate: no Owner role and none of the capabilities that hand out access.
 - Invitations are single use (compare-and-set), expire after 7 days, are accepted only on an explicit click (mail scanners) and sign in only the invited address.
 - Invitation e-mails use `KLOCKR_PUBLIC_URL`, never the request Host.
+
+## Implemented in M6 — slice 6c
+
+- API credentials: 256-bit `kla_` secrets, SHA-256 hash only, shown once, never logged; one per integration; revocation takes effect on the next request.
+- Channel separation: a bearer header on the Show endpoints is authenticated only as an API credential (no cookie fallback), and an API credential is never accepted as a cookie, Board, Device or role-link credential — tested at application, server, PostgreSQL and E2E level.
+- Replay: API commands require an idempotency key; bearer requests are rate-limited per client.
+- Bearer credentials are not ambient (no CSRF exposure); management of credentials is cookie-only, SameSite=Strict.

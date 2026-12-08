@@ -27,9 +27,15 @@ import {
   type TimerCommandDto,
 } from '@klockr/contracts';
 import { ANONYMOUS_SHOW_TTL_MS, ShowId } from '@klockr/domain';
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { boardFromRequest, managementFromRequest, ownerCookieName } from './auth';
+import {
+  boardFromRequest,
+  hasBearer,
+  managementFromRequest,
+  ownerCookieName,
+  showPrincipalFromRequest,
+} from './auth';
 import { registerAccountRoutes } from './account-routes';
 import { registerCollaborationRoutes } from './collaboration-routes';
 import { registerM5Routes } from './m5-routes';
@@ -84,10 +90,22 @@ export function registerApiRoutes(app: FastifyInstance, options: ApiOptions): vo
     },
   );
 
-  app.get('/api/v1/shows/:showId/state', async (request, reply) => {
+  // Browser (cookie) and public API (`Bearer kla_…`) clients share these endpoints; API
+  // requests are rate limited per client, browser requests are not.
+  const apiRateLimit = {
+    config: {
+      rateLimit: {
+        max: 300,
+        timeWindow: '1 minute',
+        allowList: (request: FastifyRequest) => !hasBearer(request),
+      },
+    },
+  };
+
+  app.get('/api/v1/shows/:showId/state', apiRateLimit, async (request, reply) => {
     const params = showParams.safeParse(request.params);
     if (!params.success) return badRequest(reply, params.error);
-    const owner = await managementFromRequest(request, params.data.showId, services);
+    const owner = await showPrincipalFromRequest(request, params.data.showId, services);
     if (!owner) return reply.code(401).send(unauthenticated);
     const state = await getShowStateWithContext(
       ShowId(params.data.showId),
@@ -98,13 +116,23 @@ export function registerApiRoutes(app: FastifyInstance, options: ApiOptions): vo
     return state.value;
   });
 
-  app.post('/api/v1/shows/:showId/commands', async (request, reply) => {
+  app.post('/api/v1/shows/:showId/commands', apiRateLimit, async (request, reply) => {
     const params = showParams.safeParse(request.params);
     if (!params.success) return badRequest(reply, params.error);
-    const owner = await managementFromRequest(request, params.data.showId, services);
+    const owner = await showPrincipalFromRequest(request, params.data.showId, services);
     if (!owner) return reply.code(401).send(unauthenticated);
     const command = showCommandSchema.safeParse(request.body);
     if (!command.success) return badRequest(reply, command.error);
+    // Integrations retry over unreliable networks: an API command without an idempotency key
+    // could apply twice (ADR-0012), so it is refused at the boundary.
+    if (owner.actor.kind === 'api_token' && command.data.idempotencyKey === undefined) {
+      return reply.code(400).send(
+        errorBody({
+          code: 'validation_failed',
+          message: 'API commands require an idempotencyKey',
+        }),
+      );
+    }
     const showId = ShowId(params.data.showId);
     const context = { actor: owner.actor };
 

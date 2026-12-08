@@ -86,7 +86,7 @@ Decisions: ADR-0012.
   On an Event scope the bundle also carries the matching Event capabilities, and covers the Shows placed in that Event.
 - Grant kind `member` (no token): `accountId` + `role` on a Show or Event scope. A user actor is authorized when any of its member grants permits.
 - Claiming turns an anonymous Show/Event into an account-owned one with an Owner member grant; the anonymous owner cookie keeps working until it expires.
-- Not yet: invitations, role links, member management (slice 6b), API credentials (6c), platform support (6d).
+- Not yet (at 6a): invitations, role links, member management (slice 6b), API credentials (6c), platform support (6d).
 
 ## Implemented in M6 — slice 6b
 
@@ -95,3 +95,8 @@ Decisions: ADR-0012.
 - Cookie principals of a Show, in order: Account session (if it has access) → anonymous owner (Show, then its Event) → role link (Show, then its Event).
 - The UI gates views and controls on the pushed `access.state` (capabilities, never role names): Master needs `queue.manage`, Boards `board.manage`, People `role_link.manage` or `member.manage`, Operator controls `timer.control`/`item.control`, Messages `message.send`.
 - Request Unlock (#39): everyone holding `lock.manage` on the Show sees a live badge with the number of open unlock requests in the header, linking to Master.
+
+## Implemented in M6 — slice 6c
+
+- Grant kind `api_credential` (`kla_` secret, label = integration name, `apiScopes`, no expiry, revocable), actor kind `api_token`. Its capabilities are the union of its scopes' capabilities, intersected with the Owner bundle of its scope — so never more than an Owner, and never `queue.manage`, `board.*`, `device.*`, `lock.override`, `role_link.manage`, `member.manage`, `api.manage` or claim capabilities.
+- Only a user actor holding `api.manage` (Owner of a claimed scope) creates, lists or revokes credentials. Credentials belong to the scope, not to the Owner who created them: they keep working when Owners change, until revoked.

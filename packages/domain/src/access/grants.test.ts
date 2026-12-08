@@ -3,6 +3,7 @@ import { AccountId, BoardId, EventId, GrantId, ShowId } from '../ids';
 import {
   grantPermissions,
   grantPermits,
+  normalizeApiScopes,
   permissionsOfRole,
   ROLE_KEYS,
   ROLE_LINK_DEFAULT_TTL_MS,
@@ -237,5 +238,63 @@ describe('role links (M6, ADR-0012 §7)', () => {
     expect(roleLinkTtl(ROLE_LINK_MAX_TTL_MS + 1)).toBeNull();
     expect(roleLinkTtl(60_000)).toBeNull();
     expect(roleLinkTtl(1.5)).toBeNull();
+  });
+});
+
+describe('API credentials (M6, ADR-0012 §8)', () => {
+  const event = EventId('event-a');
+  const credential = (scopes: AccessGrant['apiScopes'], onEvent = false): AccessGrant => ({
+    ...owner,
+    id: GrantId('api-1'),
+    kind: 'api_credential',
+    label: 'Companion',
+    showId: onEvent ? null : show,
+    eventId: onEvent ? event : null,
+    apiScopes: scopes,
+  });
+  const onShow = { kind: 'show', showId: show } as const;
+
+  it('holds exactly the capabilities of its scopes', () => {
+    const c = credential(['show.read', 'timer.control']);
+    expect(grantPermits(c, 'show.read', onShow, 1)).toBe(true);
+    expect(grantPermits(c, 'queue.read', onShow, 1)).toBe(true);
+    expect(grantPermits(c, 'timer.control', onShow, 1)).toBe(true);
+    expect(grantPermits(c, 'item.control', onShow, 1)).toBe(false);
+    expect(grantPermits(c, 'message.send', onShow, 1)).toBe(false);
+  });
+
+  it('never edits structure, manages access, or reaches Boards and Devices', () => {
+    const all = credential(['show.read', 'timer.control', 'item.control', 'message.send']);
+    for (const p of [
+      'queue.manage',
+      'board.read',
+      'device.read',
+      'lock.override',
+      'role_link.manage',
+      'member.manage',
+      'api.manage',
+      'show.claim',
+    ] as Permission[]) {
+      expect(grantPermits(all, p, onShow, 1)).toBe(false);
+    }
+    expect(grantPermissions(credential(undefined))).toEqual([]);
+  });
+
+  it('an Event credential reads the Event and operates its placed Shows', () => {
+    const c = credential(['show.read', 'timer.control'], true);
+    expect(grantPermits(c, 'event.read', { kind: 'event', eventId: event }, 1)).toBe(true);
+    expect(grantPermits(c, 'event.manage', { kind: 'event', eventId: event }, 1)).toBe(false);
+    expect(
+      grantPermits(c, 'timer.control', { kind: 'show', showId: other, eventId: event }, 1),
+    ).toBe(true);
+  });
+
+  it('accepts only known scopes, at least one', () => {
+    expect(normalizeApiScopes(['timer.control', 'show.read', 'show.read'])).toEqual([
+      'show.read',
+      'timer.control',
+    ]);
+    expect(normalizeApiScopes([])).toBeNull();
+    expect(normalizeApiScopes(['show.read', 'queue.manage'])).toBeNull();
   });
 });

@@ -200,6 +200,8 @@ export interface GrantRepository {
   listMemberGrants(scope: OwnerScope): Promise<readonly AccessGrant[]>;
   /** M6: role link grants scoped exactly to this Show or Event (including revoked ones). */
   listRoleLinks(scope: OwnerScope): Promise<readonly AccessGrant[]>;
+  /** M6: API credential grants scoped exactly to this Show or Event (including revoked ones). */
+  listApiCredentials(scope: OwnerScope): Promise<readonly AccessGrant[]>;
   /** M6: change the role of a member grant; audited in the same transaction. */
   updateMemberRole(id: GrantId, role: RoleKey, audit: readonly AuditRecord[]): Promise<void>;
 }
@@ -215,11 +217,12 @@ export type TokenKind =
   | 'board'
   | 'device'
   | 'pairing'
-  // M6: Account session cookie, magic link, temporary role link, member invitation.
+  // M6: Account session cookie, magic link, temporary role link, member invitation, API credential.
   | 'session'
   | 'magic'
   | 'role'
-  | 'invite';
+  | 'invite'
+  | 'api';
 
 /**
  * Issues and hashes opaque high-entropy credentials. Implementations must use a CSPRNG and a

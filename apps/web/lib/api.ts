@@ -1,6 +1,9 @@
 import type {
   AcceptInvitationResponse,
   AccessSnapshot,
+  ApiCredentialsResponse,
+  ApiScopeDto,
+  CreateApiCredentialResponse,
   CreateRoleLinkResponse,
   MembersResponse,
   RedeemRoleLinkResponse,
@@ -380,6 +383,27 @@ export function regenerateRoleLink(scope: Scope, id: string): Promise<CreateRole
 
 export function revokeRoleLink(scope: Scope, id: string) {
   return request<{ ok: true }>(`${scopePath(scope)}/role-links/${id}/revoke`, {
+    method: 'POST',
+    body: '{}',
+  });
+}
+
+export function fetchApiCredentials(scope: Scope): Promise<ApiCredentialsResponse> {
+  return request(`${scopePath(scope)}/api-credentials`);
+}
+
+export function createApiCredential(
+  scope: Scope,
+  input: { label: string; scopes: ApiScopeDto[] },
+): Promise<CreateApiCredentialResponse> {
+  return request(`${scopePath(scope)}/api-credentials`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export function revokeApiCredential(scope: Scope, id: string) {
+  return request<{ ok: true }>(`${scopePath(scope)}/api-credentials/${id}/revoke`, {
     method: 'POST',
     body: '{}',
   });

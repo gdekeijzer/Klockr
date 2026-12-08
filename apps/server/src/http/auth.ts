@@ -172,6 +172,29 @@ function bearer(request: FastifyRequest): string | null {
   return header?.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : null;
 }
 
+/** True when the request presents a credential in the Authorization header. */
+export function hasBearer(request: FastifyRequest): boolean {
+  return bearer(request) !== null;
+}
+
+/**
+ * M6 public API: a request with `Authorization: Bearer kla_…` acts only as that API credential
+ * (no cookie fallback; any other bearer secret — Board, Device, role link, session — is
+ * refused). Without a bearer header the browser's cookie principal applies.
+ */
+export async function showPrincipalFromRequest(
+  request: FastifyRequest,
+  showId: string,
+  services: AccountDeps,
+): Promise<ManagementPrincipal | null> {
+  const token = bearer(request);
+  if (token !== null) {
+    const principal = await authenticateToken(token, 'api', services);
+    return principal ? { actor: principal.actor } : null;
+  }
+  return managementFromRequest(request, showId, services);
+}
+
 /** Board credentials are presented as `Authorization: Bearer klb_...`, never as cookies. */
 export async function boardFromRequest(
   request: FastifyRequest,

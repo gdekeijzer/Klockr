@@ -210,3 +210,9 @@ Additive; tested against an M5-filled database.
 - `member_invitations` (Show XOR Event, normalized e-mail, role, token hash, invited by, created/expires/accepted/revoked; acceptance is a compare-and-set on `accepted_at`).
 
 Additive.
+
+## Implemented in M6 — slice 6c (migration `0010_api_credentials`)
+
+- `access_grants.kind` adds `api_credential`; new nullable column `api_scopes text[]`, present exactly for API credentials, which also need a token hash, a label and at least one scope (`access_grants_api_credential_check`).
+
+Additive.

@@ -43,6 +43,24 @@ async function newRoleLink(page: Page, role: 'Operator' | 'Viewer', label: strin
   return url;
 }
 
+/** Create a Quick Timer, sign in as `owner` and save it to that account. */
+async function claimedShow(page: Page, owner: string): Promise<string> {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Create Quick Timer' }).click();
+  await expect(page).toHaveURL(/\/show\/[0-9a-f-]{36}$/);
+  const showId = page.url().split('/').at(-1) ?? '';
+  await page.goto(`/show/${showId}/master`);
+  await page.getByTestId('claim-sign-in').click();
+  await page.getByLabel('E-mail address').fill(owner);
+  await page.getByRole('button', { name: 'Send sign-in link' }).click();
+  await page.goto(await mailedLink(owner));
+  await page.getByTestId('confirm-sign-in').click();
+  await expect(page).toHaveURL(new RegExp(`/show/${showId}/master$`));
+  await page.getByTestId('claim-button').click();
+  await expect(page.getByTestId('claim-notice')).toHaveAttribute('data-state', 'claimed');
+  return showId;
+}
+
 test('M6: role links give production staff scoped, revocable access without an account', async ({
   page,
   browser,
@@ -92,23 +110,9 @@ test('M6: invite a member to a claimed Show; the invitation signs them in with t
   page,
   browser,
 }) => {
-  const owner = `owner-${String(Date.now())}@example.com`;
   const member = `member-${String(Date.now())}@example.com`;
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Create Quick Timer' }).click();
-  await expect(page).toHaveURL(/\/show\/[0-9a-f-]{36}$/);
-  const showId = page.url().split('/').at(-1) ?? '';
-
-  // Sign in and claim (members need a Show saved to an account).
-  await page.goto(`/show/${showId}/master`);
-  await page.getByTestId('claim-sign-in').click();
-  await page.getByLabel('E-mail address').fill(owner);
-  await page.getByRole('button', { name: 'Send sign-in link' }).click();
-  await page.goto(await mailedLink(owner));
-  await page.getByTestId('confirm-sign-in').click();
-  await expect(page).toHaveURL(new RegExp(`/show/${showId}/master$`));
-  await page.getByTestId('claim-button').click();
-  await expect(page.getByTestId('claim-notice')).toHaveAttribute('data-state', 'claimed');
+  // Members need a Show saved to an account.
+  const showId = await claimedShow(page, `owner-${String(Date.now())}@example.com`);
 
   await page.goto(`/show/${showId}/people`);
   await page.getByLabel('E-mail address to invite').fill(member);
@@ -133,4 +137,46 @@ test('M6: invite a member to a claimed Show; the invitation signs them in with t
   await expect(invited.getByTestId('access-chip')).toHaveText('VIEWER');
   await expect(invited.getByTestId('read-only-note')).toBeVisible();
   await other.close();
+});
+
+test('M6: an API credential lets an integration start a timer, until it is revoked', async ({
+  page,
+  playwright,
+}) => {
+  const showId = await claimedShow(page, `api-${String(Date.now())}@example.com`);
+  await page.goto(`/show/${showId}/people`);
+  await page.getByLabel('Integration name').fill('Companion');
+  await page.getByRole('button', { name: 'New API credential' }).click();
+  const token = await page.getByTestId('new-api-token').inputValue();
+  expect(token).toMatch(/^kla_/);
+  await expect(page.getByTestId('api-credential-row')).toContainText('Companion');
+
+  // The integration has no browser session: only its bearer secret.
+  const integration = await playwright.request.newContext({
+    baseURL: 'http://localhost:3000',
+    extraHTTPHeaders: { authorization: `Bearer ${token}` },
+  });
+  const state = await integration.get(`/api/v1/shows/${showId}/state`);
+  expect(state.status()).toBe(200);
+  const body = (await state.json()) as { queues: { items: { id: string }[] }[] };
+  const itemId = body.queues[0]?.items[0]?.id ?? '';
+  const start = await integration.post(`/api/v1/shows/${showId}/commands`, {
+    data: {
+      commandId: crypto.randomUUID(),
+      idempotencyKey: `companion-${String(Date.now())}`,
+      type: 'timer.start',
+      payload: { queueItemId: itemId },
+    },
+  });
+  expect(start.status()).toBe(200);
+
+  // The Operator view follows live.
+  await page.goto(`/show/${showId}`);
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+
+  await page.goto(`/show/${showId}/people`);
+  await page.getByRole('button', { name: 'Revoke Companion' }).click();
+  await expect(page.getByTestId('api-credential-row')).toHaveCount(0);
+  expect((await integration.get(`/api/v1/shows/${showId}/state`)).status()).toBe(401);
+  await integration.dispose();
 });
