@@ -68,4 +68,24 @@ describe('HTTP hardening', () => {
       await server.close();
     }
   });
+
+  it('rate-limits per real client behind the tunnel (CF-Connecting-IP), not per proxy', async () => {
+    const server = await startTestServer();
+    try {
+      const verify = (client: string, xff?: string) =>
+        server.app.inject({
+          method: 'POST',
+          url: '/api/v1/auth/verify',
+          headers: { 'cf-connecting-ip': client, ...(xff ? { 'x-forwarded-for': xff } : {}) },
+          payload: { token: 'klm_nope' },
+        });
+      // Spoofed X-Forwarded-For values do not create fresh budgets for one client.
+      for (let i = 0; i < 20; i++) await verify('203.0.113.1', `198.51.100.${String(i)}`);
+      expect((await verify('203.0.113.1', '198.51.100.99')).statusCode).toBe(429);
+      // Another client behind the same tunnel is unaffected.
+      expect((await verify('203.0.113.2')).statusCode).not.toBe(429);
+    } finally {
+      await server.close();
+    }
+  });
 });

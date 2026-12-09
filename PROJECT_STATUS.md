@@ -2,7 +2,15 @@
 
 ## Phase
 
-**M7 in progress — MVP hardening and environments.** Slices 7a (anonymous lifecycle cleanup and housekeeping), 7b (observability, security review) and 7c (PRD Compose, backups, release runbooks) delivered 2026-12-09; next: 7d accessibility, regression/reconnect/load tests. M6 approved on ACC (2026-12-09; SMTP via the provider's host name, Platform Admin portal works — still basic). Decisions: ADR-0013 (OPEN_QUESTIONS #10, #11 resolved; #28 partly). Workflow: local checks → commit directly on `main` → push → verify CI + GHCR publish on `main` (PRs only on explicit request).
+**M7 complete — MVP hardening and environments, ready for acceptance on ACC.** Slices 7a (anonymous lifecycle cleanup and housekeeping), 7b (observability, security review), 7c (PRD Compose, backups, release runbooks) and 7d (accessibility, regression, load/reconnect/soak) delivered 2026-12-09. PRD has not been deployed: first install and promotion are manual steps by the operator (`docs/DEPLOYMENT_UGREEN_PRD.md`, `docs/RUNBOOK_RELEASE.md`). M6 approved on ACC (2026-12-09). Decisions: ADR-0013 (OPEN_QUESTIONS #10, #11, #27 resolved; #28 partly). Workflow: local checks → commit directly on `main` → push → verify CI + GHCR publish on `main` (PRs only on explicit request).
+
+## M7 slice 7d delivered (2026-12-09) — accessibility, regression, load
+
+- axe-core WCAG 2.1 A/AA checks in Playwright on start, Operator, Master, Boards, Speaker Board, sign-in, Event Dashboard and Device pairing: no violations; fixed `text.muted` contrast (`#848B95`), filled primary buttons (`accent.blueAction` `#2563EB`), progress bar name, accessible names containing the visible text; token contrast unit test
+- E2E: security headers and the platform System panel added; 20 Playwright tests
+- rate limits keyed per real client via `CF-Connecting-IP` (behind the tunnel all clients shared one address; leftmost `X-Forwarded-For` was spoofable); realtime handshakes 120/min per client
+- `apps/server/scripts/load-realtime.mjs` and report `docs/reviews/2026-12-09-m7-load-test.md`: 500 concurrent Boards, fan-out p95 84 ms, full resync after a server restart in 3.2 s, 10-minute soak without missed deliveries or memory growth
+- tests: 523 unit/component (domain 254, contracts 19, application 128, ui 19, server 60, worker 7, web 36), 40 PostgreSQL integration (db 39, server 1), 20 Playwright E2E
 
 ## M7 slice 7c delivered (2026-12-09) — PRD, backups, release
 

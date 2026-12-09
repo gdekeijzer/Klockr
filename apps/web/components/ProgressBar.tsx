@@ -4,6 +4,7 @@ export function ProgressBar({ fraction, color }: { fraction: number | null; colo
   return (
     <div
       role="progressbar"
+      aria-label="Time remaining"
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(fraction * 100)}

@@ -107,7 +107,7 @@ Anonymous cleanup verifies expiry, active-use protection and grace/safety policy
 - **Owner credential in the browser:** HttpOnly, `SameSite=Strict`, `Path=/` cookie per Show (`Secure` when `COOKIE_SECURE=true`). The Show id in the operator URL grants nothing; other browsers get a "no control access" page. Commands require JSON bodies, which together with SameSite=Strict blocks cross-site request forgery.
 - **Board link:** `/b/<board token>`; the page sets `referrer: no-referrer` and `noindex`. The Board has no management data, no expiry warnings and cannot reach any mutating endpoint.
 - **Cross-Show probing:** a command for another Show's item via your own Show id returns `not_found`.
-- **Rate limits:** Show creation 20/min/IP, board state 120/min/IP, realtime handshakes 60/min/IP (in-process; one server instance). The server trusts `X-Forwarded-For` and must only be reachable through the reverse proxy.
+- **Rate limits:** Show creation 20/min/IP, board state 120/min/IP, realtime handshakes 120/min per client (in-process; one server instance; M7: 60 → 120). Since M7 the client is identified by `CF-Connecting-IP` (Cloudflare), falling back to the socket/proxy address; the server must only be reachable through the tunnel.
 - **Logging:** cookie, authorization and set-cookie headers are redacted; realtime logs contain role, Show id and rejection reason only.
 - Not yet: credential revocation UI, PIN/expiry on board links, cleanup of expired anonymous Shows (worker), CSP headers.
 
@@ -178,4 +178,5 @@ Review: `docs/reviews/2026-12-09-m7-security-review.md`.
 - Realtime DoS advisories fixed (`engine.io` ≥ 6.6.13, `ws` ≥ 8.23.0 via pnpm overrides); Socket.IO frames capped at 16 KiB.
 - Web hardening headers: same-origin CSP, `frame-ancestors 'none'` / `X-Frame-Options: DENY` (read-only Board links `/b/*` may be embedded), `nosniff`, `Referrer-Policy`, `Permissions-Policy`, HSTS. API responses `Cache-Control: no-store`.
 - Form-encoded or malformed bodies on commands are refused (415/400), covered by tests (CSRF boundary).
-- Accepted risks: Board token in the URL path, `trustProxy` on LAN-reachable ports (restrict to the tunnel), inline scripts in the CSP (Next.js), dev-only lint advisories.
+- Rate limits (HTTP and realtime handshakes) are keyed per real client via `CF-Connecting-IP`, not the tunnel's socket address or the client-controllable `X-Forwarded-For` (slice 7d).
+- Accepted risks: Board token in the URL path, rate-limit header trusted on LAN-reachable ports (restrict to the tunnel), inline scripts in the CSP (Next.js), dev-only lint advisories.

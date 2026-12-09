@@ -419,7 +419,8 @@ function Controls(props: {
                   type="button"
                   className={`${styles.button} mono`}
                   disabled={disabled || !canAdjust}
-                  aria-label={`${d > 0 ? 'Add' : 'Remove'} ${String(Math.abs(d) / 1000)} seconds`}
+                  // Label in name (WCAG 2.5.3): the visible "+30s" comes first, then the meaning.
+                  aria-label={`${d > 0 ? '+' : '−'}${String(Math.abs(d) / 1000)}s: ${d > 0 ? 'Add' : 'Remove'} ${String(Math.abs(d) / 1000)} seconds`}
                   onClick={() => {
                     onTimer({ type: 'timer.adjust', deltaMs: d });
                   }}
@@ -453,7 +454,6 @@ function Controls(props: {
                 type="button"
                 className={`${styles.button} ${styles.primary} ${styles.endNext}`}
                 disabled={disabled}
-                aria-label="End + Next"
                 title={
                   autoStart
                     ? 'END this item, make the next item current and START its timer (its start mode).'

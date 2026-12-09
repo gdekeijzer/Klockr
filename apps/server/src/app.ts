@@ -5,6 +5,7 @@ import fastifyCookie from '@fastify/cookie';
 import fastifyRateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import { registerCommandLog } from './http/command-log';
+import { clientAddress } from './infra/client-address';
 import { registerApiRoutes } from './http/routes';
 import type { ServerMetrics } from './infra/metrics';
 
@@ -88,7 +89,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
   if (options.services) {
     await app.register(fastifyCookie);
-    await app.register(fastifyRateLimit, { global: false });
+    // Per real client behind the Cloudflare Tunnel (CF-Connecting-IP), see infra/client-address.
+    await app.register(fastifyRateLimit, {
+      global: false,
+      keyGenerator: (request) => clientAddress(request.headers, request.ip),
+    });
     registerCommandLog(app, options.metrics);
     registerApiRoutes(app, {
       services: options.services,

@@ -198,7 +198,7 @@ Slice 7b (observability, security review) — no configuration change:
 2. The worker image now has a Docker `HEALTHCHECK` (heartbeat file, unhealthy after 3 minutes without a job cycle); the Composer shows it as healthy/unhealthy like server and web.
 3. `/platform` shows a **System** panel (database, worker heartbeat, realtime connections, command results).
 4. `/health/ready` on the server also reports `realtime`.
-5. Recommendation from the security review: allow only the Cloudflare Tunnel to reach host ports 3100/4100 (NAS firewall), because the server trusts `X-Forwarded-For` for rate limiting.
+5. Recommendation from the security review: allow only the Cloudflare Tunnel to reach host ports 3100/4100 (NAS firewall), because the server trusts `CF-Connecting-IP` for rate limiting.
 
 Slice 7c (backups) — the Compose file gains a service:
 

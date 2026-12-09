@@ -23,6 +23,7 @@
     "socket.io-client": "4.8.4"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@klockr/config": "workspace:*",
     "@playwright/test": "1.65.0",
     "@types/node": "24.19.2",

@@ -204,6 +204,9 @@ test('M6: support inspects read-only, impersonates with a reason under a banner,
   await expect(page).toHaveURL(/\/platform$/);
   await expect(page.getByTestId('overview')).toBeVisible();
   await expect(page.getByTestId('support-banner')).toHaveCount(0);
+  // M7 System panel: live server facts (the E2E run has no worker, so no heartbeat check).
+  await expect(page.getByTestId('support-system')).toBeVisible();
+  await expect(page.getByTestId('system-database')).toHaveAttribute('data-state', 'ok');
 
   // Read-only inspection first.
   await page.getByLabel('Search shows').fill(showId);

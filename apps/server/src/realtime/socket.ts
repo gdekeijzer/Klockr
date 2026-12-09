@@ -21,6 +21,7 @@ import type { Server as HttpServer } from 'node:http';
 import { Server } from 'socket.io';
 import { eventManagementFromCookies, managementFromCookies } from '../http/auth';
 import { FixedWindowLimiter } from '../infra/rate-limiter';
+import { clientAddress } from '../infra/client-address';
 import type { ServerMetrics } from '../infra/metrics';
 import type { ActivityRecorder } from './activity';
 import {
@@ -79,11 +80,14 @@ export function attachRealtime(
     // M7 security review: clients only send tiny messages (clock sync); cap frames at 16 KiB.
     maxHttpBufferSize: 16 * 1024,
   });
-  const limiter = new FixedWindowLimiter(60, 60_000, () => services.clock.now());
+  // Per real client (CF-Connecting-IP behind the tunnel). 120 handshakes per minute leaves room
+  // for a venue with many displays behind one public address reconnecting after a restart.
+  const limiter = new FixedWindowLimiter(120, 60_000, () => services.clock.now());
 
   io.use((socket: KlockrSocket, next) => {
     void (async () => {
-      if (!limiter.allow(socket.handshake.address)) throw new Error('rate_limited');
+      const address = clientAddress(socket.handshake.headers, socket.handshake.address);
+      if (!limiter.allow(address)) throw new Error('rate_limited');
       const auth = realtimeAuthSchema.safeParse(socket.handshake.auth);
       if (!auth.success) throw new Error('invalid_auth');
 

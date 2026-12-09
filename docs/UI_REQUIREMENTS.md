@@ -93,6 +93,8 @@ Live-show outputs require high legibility:
 - do not rely on color alone for critical state;
 - keyboard operation for Operator/Master should be considered from V1.
 
+Implemented in M7 (slice 7d): automated WCAG 2.1 A/AA checks with axe-core in Playwright (`apps/web/e2e/accessibility.spec.ts`) on the start page, Operator (running timer), Master, Boards, Speaker Board, sign-in, Event Dashboard and Device pairing, in the real dark theme; they must report no violations. Fixed: contrast of low-priority text (`text.muted` → `#848B95`) and filled primary buttons (`accent.blueAction`), a name for the timer progress bar, accessible names that contain the visible text (adjust buttons, END + NEXT, Master structure tree). Token contrast ratios are guarded by a unit test. Automated checks cover a subset of WCAG; keyboard flow, screen-reader announcements and distance legibility on real displays remain manual acceptance checks.
+
 ## Visual language
 
 KLOCKR is dark-first for professional live-production environments. Use blue as the product/information accent. Green/amber/red communicate operational state, not decoration.

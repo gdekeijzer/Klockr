@@ -1255,11 +1255,12 @@ function StructureTree(props: {
         className={editor.treeNode}
         style={{ paddingLeft: `${String(8 + depth * 14)}px` }}
         data-selected={selection?.kind === kind && selection.id === id}
-        aria-label={`Select ${kind} ${label}`}
         onClick={() => {
           onSelect({ kind, id });
         }}
       >
+        {/* Name from content (WCAG 2.5.3 label in name): hidden verb + every visible text. */}
+        <span className="visually-hidden">Select {kind} </span>
         <span className={editor.treeLabel}>{label}</span>
         {extra && <span className={styles.tag}>{extra}</span>}
         {lockMark({ kind, id })}

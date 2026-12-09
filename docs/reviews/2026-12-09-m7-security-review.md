@@ -14,6 +14,7 @@ No critical or high finding remains open in runtime code. Fixed in slice 7b:
 | 4 | API responses had no explicit cache policy. | Low | Every server response gets `Cache-Control: no-store` (unless set) and `X-Content-Type-Options: nosniff`. |
 | 5 | Socket.IO accepted messages up to 1 MB although clients only send clock pings. | Low | `maxHttpBufferSize` 16 KiB. |
 | 6 | `SMTP_SECURE` with a stray space or empty value crashed the worker at start (seen on ACC). | Low (availability) | Tolerant parsing (trim, empty = default); nonsense still refused. |
+| 7 | Rate limits keyed on the wrong address (found in slice 7d while preparing the load test). Behind the Cloudflare Tunnel all realtime handshakes share cloudflared's socket address, so the 60/min handshake limit applied to **all clients together** (a server restart with many Boards would throttle reconnects); HTTP limits used the leftmost `X-Forwarded-For`, which a client can set itself through Cloudflare to get a fresh budget. | Medium | Both limits key on `CF-Connecting-IP` (set by Cloudflare, not client-controllable through the tunnel), falling back to the socket/proxy address locally; realtime handshake limit 120/min per client (venues with many displays behind one NAT). Tested (`hardening.test.ts`, load test). |
 
 ## Verified (no change needed)
 
@@ -31,7 +32,7 @@ No critical or high finding remains open in runtime code. Fixed in slice 7b:
 ## Accepted / open (documented, not fixed)
 
 - **Board links carry the token in the path** (`/b/<token>`, M1 design): it can appear in Cloudflare/proxy logs and browser history. Mitigations: per-Board, read-only, revocable, `no-referrer`, `noindex`. A fragment-based variant can follow if needed.
-- **`trustProxy`:** the server trusts `X-Forwarded-For` for rate limiting. Host ports 3100/4100 are reachable on the NAS LAN; a LAN client can spoof its address to evade rate limits. Recommendation: allow only the tunnel to reach the ports (firewall), or bind them to the interface cloudflared uses.
+- **Direct LAN access to the host ports:** rate limits trust `CF-Connecting-IP`. Host ports 3100/4100 (ACC) and 3200/4200 (PRD) are reachable on the NAS LAN; a LAN client can set that header itself to evade rate limits. Recommendation: allow only the tunnel to reach the ports (firewall), or bind them to the interface cloudflared uses.
 - **CSP allows `'unsafe-inline'` scripts and styles** (Next.js inline bootstrap). Nonce-based CSP is a later hardening step.
 - **Lint tooling advisories** (`minimatch` moderate, dev-only via ESLint): not in any image; not exploitable without attacker-controlled glob patterns.
 - **Passkeys/MFA** (OPEN_QUESTIONS #14) and **Device credential rotation** (#20) remain post-MVP decisions.

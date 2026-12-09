@@ -53,6 +53,6 @@ The `/platform` System panel on `https://klockr.live/platform` shows the server,
 
 ## Security notes
 
-- Allow only the Cloudflare Tunnel (`cloudflared`) to reach host ports 3200/4200 (NAS firewall). The server trusts `X-Forwarded-For` for rate limiting; a LAN client reaching the ports directly could spoof it (security review 2026-12-09).
+- Allow only the Cloudflare Tunnel (`cloudflared`) to reach host ports 3200/4200 (NAS firewall). The server trusts `CF-Connecting-IP` for rate limiting; a LAN client reaching the ports directly could set it itself (security review 2026-12-09).
 - PRD secrets (database password, SMTP password) live only in the Composer project on the NAS: never in the repository, a ticket, a chat or a prompt.
 - `docker compose down -v` and deleting `/volume1/docker/klockr-prd/db/data` destroy production data. Never do either.

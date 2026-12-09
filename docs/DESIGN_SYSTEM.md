@@ -62,15 +62,18 @@ The normal timer on a Speaker/Confidence Board should not be bright green by def
 | `border.strong`    | `#3A4049` | stronger separation, selected neutral state  |
 | `text.primary`     | `#F5F7FA` | primary text and normal speaker timer        |
 | `text.secondary`   | `#9AA0A6` | labels, metadata                             |
-| `text.muted`       | `#6F7680` | disabled/low-priority information            |
+| `text.muted`       | `#848B95` | disabled/low-priority information            |
 
 ### 3.2 Product accent
 
 | Token               | Hex       | Usage                                    |
 | ------------------- | --------- | ---------------------------------------- |
 | `accent.blue`       | `#3B82F6` | primary accent, information, selection   |
+| `accent.blueAction` | `#2563EB` | filled primary action behind light text  |
 | `accent.blueStrong` | `#1D9BF0` | selected edges/high-emphasis information |
 | `accent.blueDim`    | `#0C3151` | selected row/background tint             |
+
+M7 accessibility (WCAG 2.1 AA, checked with axe-core in E2E): `text.muted` was raised from `#6F7680` to `#848B95` so low-priority text reaches 4.5:1 on canvas, chrome, surface, raised and control backgrounds; filled primary buttons use `accent.blueAction` because light text on `accent.blue` is only 3.4:1. `accent.blue` itself is unchanged for accents, selection and focus. A unit test (`packages/ui/src/tokens.test.ts`) guards these ratios.
 
 ### 3.3 Operational states
 

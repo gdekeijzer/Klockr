@@ -80,7 +80,8 @@
 
 .primary {
   min-height: 48px;
-  background: var(--k-accent-blue);
+  /* Filled action: light text needs the darker action blue for WCAG AA (M7). */
+  background: var(--k-accent-blue-action);
   border: 0;
   border-radius: var(--k-radius-control);
   font-weight: 700;
