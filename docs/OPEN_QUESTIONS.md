@@ -64,7 +64,7 @@ Remaining:
 25. ~~Container registry/provider and image naming~~ — **Resolved:** GHCR, `ghcr.io/gdekeijzer/klockr-{web,server,worker}`, tags `latest` + full Git SHA (published by GitHub Actions on `main`).
 26. ~~Reverse proxy~~ — **Resolved:** no proxy container; an external Cloudflare Tunnel routes `/api/v1/*` and `/realtime/*` to the server port and everything else to the web port (`docs/DEPLOYMENT_UGREEN_ACC.md`).
 27. ~~Backup destination, schedule, encryption and retention~~ — **Resolved (M7, 2026-12-09):** nightly verified `pg_dump` at 03:30 by a `backup` service per stack, 14 days on the NAS, Sunday restore test; off-NAS copy (encrypted where possible) via the UGREEN backup app, arranged by the operator; KLOCKR does not encrypt dumps itself (`docs/RUNBOOK_BACKUP_RESTORE.md`). RPO 24 hours until #29 says otherwise.
-28. Log/audit retention periods. — **Partly decided (M7):** short-lived records have operational defaults (ADR-0013: magic links/pairings 1 day after expiry, sessions 7 days, e-mail outbox 30 days, invitations 30 days, idempotency records 7 days). Audit trail retention and container log retention remain open.
+28. Log/audit retention periods. — **Decided (2026-12-09, #59):** platform audit 2 years, per-scope audit for the scope's lifetime, container logs 14 days. **Earlier (M7):** short-lived records have operational defaults (ADR-0013: magic links/pairings 1 day after expiry, sessions 7 days, e-mail outbox 30 days, invitations 30 days, idempotency records 7 days). Audit trail retention and container log retention remain open.
 29. Production RPO/RTO targets for claimed Shows.
 30. Licensing/subscription/entitlement model.
 
@@ -105,4 +105,16 @@ Remaining:
 
 ## Raised during M6 (Accounts / collaboration / RBAC / API)
 
-51. **Platform Admin login (V1.1).** V1 designates Platform Admins by e-mail in `KLOCKR_PLATFORM_ADMINS`. V1.1 must replace this with a real Platform Admin login and management. Decided direction (2026-12-08), design still open.
+51. ~~Platform Admin login (V1.1)~~ — **Resolved (2026-12-09):** staff are Accounts with a `platform_staff` record, roles Support/Admin/Owner, mandatory TOTP, platform session with step-up, `KLOCKR_PLATFORM_ADMINS` only as bootstrap while no Owner exists (ADR-0014). Original question: V1 designates Platform Admins by e-mail in `KLOCKR_PLATFORM_ADMINS`. V1.1 must replace this with a real Platform Admin login and management. Decided direction (2026-12-08), design still open.
+
+## Raised for V1.1 (Platform Admin & Support Portal) — all resolved 2026-12-09, design in `docs/V1_1_PLATFORM_ADMIN.md`, ADR-0014
+
+52. ~~Staff second factor (D1).~~ — **Resolved (2026-12-09):** TOTP mandatory for all platform staff in V1.1, with recovery codes; passkeys later (#14).
+53. ~~Staff roles (D2).~~ — **Resolved (2026-12-09):** Support / Admin / Owner as capability bundles (design §3).
+54. ~~One portal or separate Admin and Support (D3).~~ — **Resolved (2026-12-09):** one `/platform` portal, sections gated by capability. Bootstrap via `KLOCKR_PLATFORM_ADMINS` only while no Owner exists (D10).
+55. ~~Blocking an account and live Shows (D4).~~ — **Resolved (2026-12-09):** sign-in, sessions and API credentials stop; Board shares, Devices and role links of its Shows/Events keep working.
+56. ~~Account deletion and owned scopes (D5).~~ — **Resolved (2026-12-09):** soft delete for 30 days; per owned Show/Event staff choose transfer or delete; no orphaned scopes.
+57. ~~Ownership transfer by staff (D6).~~ — **Resolved (2026-12-09):** allowed for Admin/Owner, both parties notified, audited.
+58. ~~Abuse tooling depth (D7).~~ — **Resolved (2026-12-09):** signals (top creators, rejections, sign-in floods) with hashed client ids kept 14 days, account actions and a "pause anonymous creation" switch; no IP blocking in KLOCKR.
+59. ~~Audit retention (D8, resolves #28).~~ — **Resolved (2026-12-09):** platform audit 2 years; per-scope audit for the scope's lifetime; container logs 14 days.
+60. ~~Licensing / feature flags in V1.1 (D9).~~ — **Resolved (2026-12-09):** out; only the maintenance banner and "pause anonymous creation" switches.

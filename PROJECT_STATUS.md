@@ -4,6 +4,12 @@
 
 **M7 approved on ACC (2026-12-09) — V1 implementation plan (M0–M7) complete.** Slices 7a (anonymous lifecycle cleanup and housekeeping), 7b (observability, security review), 7c (PRD Compose, backups, release runbooks) and 7d (accessibility, regression, load/reconnect/soak) delivered 2026-12-09. PRD has not been deployed: first install and promotion are manual steps by the operator (`docs/DEPLOYMENT_UGREEN_PRD.md`, `docs/RUNBOOK_RELEASE.md`). M6 and M7 approved on ACC (2026-12-09; nightly backup and restore test verified on ACC). Decisions: ADR-0013 (OPEN_QUESTIONS #10, #11, #27 resolved; #28 partly). Workflow: local checks → commit directly on `main` → push → verify CI + GHCR publish on `main` (PRs only on explicit request).
 
+## Next: V1.1 — Platform Admin & Support Portal (design accepted 2026-12-09)
+
+- V1.0 is on ACC but not yet considered MVP-ready by the product owner; PRD goes live with V1.1 or V1.2.
+- Design: `docs/V1_1_PLATFORM_ADMIN.md`, ADR-0014; decisions D1–D10 accepted (OPEN_QUESTIONS #51–#60, #28).
+- Planned slices 11a–11f (staff login/roles, portal shell and accounts, Shows/Events/access, abuse and audit, system and settings, V1.0 MVP details + security review). Not started.
+
 ## GUI / brand pass V2 (2026-12-09) — not a milestone
 
 - V2 visual direction is the current source of truth (`docs/design/assets/*-v2.png`, V1 mockups kept as superseded); comparison and intentional differences in `docs/reviews/2026-12-09-gui-brand-pass-v2.md`, screenshots in `docs/design/screenshots/`
