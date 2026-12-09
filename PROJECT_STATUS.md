@@ -2,7 +2,15 @@
 
 ## Phase
 
-**M7 in progress — MVP hardening and environments.** Slices 7a (anonymous lifecycle cleanup and housekeeping) and 7b (observability, security review) delivered 2026-12-09; next slices: 7c PRD Compose, backups and release runbooks, 7d accessibility, regression/reconnect/load tests. M6 approved on ACC (2026-12-09; SMTP via the provider's host name, Platform Admin portal works — still basic). Decisions: ADR-0013 (OPEN_QUESTIONS #10, #11 resolved; #28 partly). Workflow: local checks → commit directly on `main` → push → verify CI + GHCR publish on `main` (PRs only on explicit request).
+**M7 in progress — MVP hardening and environments.** Slices 7a (anonymous lifecycle cleanup and housekeeping), 7b (observability, security review) and 7c (PRD Compose, backups, release runbooks) delivered 2026-12-09; next: 7d accessibility, regression/reconnect/load tests. M6 approved on ACC (2026-12-09; SMTP via the provider's host name, Platform Admin portal works — still basic). Decisions: ADR-0013 (OPEN_QUESTIONS #10, #11 resolved; #28 partly). Workflow: local checks → commit directly on `main` → push → verify CI + GHCR publish on `main` (PRs only on explicit request).
+
+## M7 slice 7c delivered (2026-12-09) — PRD, backups, release
+
+- `deploy/prd/compose.yml`: Composer project `klockr-prd` on the same UGREEN NAS (ports 3200/4200, `/volume1/docker/klockr-prd`, own password, images pinned to the accepted Git SHA, `KLOCKR_PUBLIC_URL=https://klockr.live`); `docs/DEPLOYMENT_UGREEN_PRD.md`
+- `backup` service in ACC and PRD: nightly 03:30 `pg_dump -Fc`, verified with `pg_restore --list`, 14 days, Sunday restore test into a scratch database, unhealthy after 26 hours without a successful backup, `klockr-backup` by hand; tested locally against PostgreSQL 18 (dump, restore test, retention, failure path, clean stop) — OPEN_QUESTIONS #27 resolved
+- `.github/workflows/promote.yml`: manual promotion (SHA + `PROMOTE`), requires a green `ci` run on `main`, resolves digests, moves tag `prd` without rebuild, records a GitHub Release `prd-…` with image lines, digests and rollback reference; deploys nothing
+- concrete `docs/RUNBOOK_RELEASE.md` (candidate, ACC acceptance, promote, manual PRD deploy, failure/rollback) and `docs/RUNBOOK_BACKUP_RESTORE.md`
+- PRD has not been deployed; that remains a manual step by the operator
 
 ## M7 slice 7b delivered (2026-12-09) — observability, security review
 

@@ -1,0 +1,241 @@
+# KLOCKR — PRD (production) stack for the UGREEN NAS Docker Composer.
+#
+#   Public URL : https://klockr.live   (Cloudflare Tunnel, outside this stack)
+#   Host ports : web 3200 -> 3000, server 4200 -> 4000   (nothing else is exposed)
+#   Storage    : /volume1/docker/klockr-prd/db/{data,backups}   (PostgreSQL data + nightly dumps)
+#
+# Runbook: docs/RUNBOOK_RELEASE.md (promotion) and docs/DEPLOYMENT_UGREEN_PRD.md (first install,
+# backup/restore). PRD is only ever changed deliberately, by a person, outside a live show.
+#
+# Before the first start:
+#   1. replace CHANGE_ME_TO_A_LONG_RANDOM_PRD_PASSWORD in BOTH places below (letters/digits only;
+#      never the ACC password);
+#   2. fill in the SMTP settings of service `worker` and KLOCKR_PLATFORM_ADMINS of `server`;
+#   3. create the host directories (docs/DEPLOYMENT_UGREEN_PRD.md).
+#
+# Images: ALWAYS the exact Git SHA accepted on ACC, the same for all four image lines
+# (migrate, server, worker, web). Never `latest`, never a rebuild. Replace ACCEPTED_GIT_SHA with
+# the 40-character SHA recorded by the `promote` workflow (GitHub Release prd-…).
+#
+# Isolation: PRD never shares its database, storage, credentials or ports with ACC.
+
+name: klockr-prd
+
+# Change the password here AND in POSTGRES_PASSWORD (service `db`).
+x-database-url: &database-url 'postgres://klockr:CHANGE_ME_TO_A_LONG_RANDOM_PRD_PASSWORD@db:5432/klockr'
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: klockr
+      POSTGRES_USER: klockr
+      POSTGRES_PASSWORD: 'CHANGE_ME_TO_A_LONG_RANDOM_PRD_PASSWORD'
+      TZ: Europe/Amsterdam
+      PGTZ: Europe/Amsterdam
+    volumes:
+      # PostgreSQL 18 keeps its versioned data directory below /var/lib/postgresql
+      # (not the PG17-era /var/lib/postgresql/data).
+      - /volume1/docker/klockr-prd/db/data:/var/lib/postgresql
+      - /volume1/docker/klockr-prd/db/backups:/backups
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U klockr -d klockr']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    networks:
+      - internal
+    # No `ports`: PostgreSQL is reachable only inside this stack.
+
+  # M7: automatic logical backups (OPEN_QUESTIONS #27). Every night at BACKUP_AT a pg_dump
+  # (custom format) to /backups, checked with pg_restore --list before it counts; on Sundays
+  # it is also restored into a scratch database (restore test). Dumps older than
+  # BACKUP_KEEP_DAYS are removed, but only after a successful backup. Unhealthy when there was
+  # no successful backup for 26 hours. Backup by hand:  docker compose exec backup klockr-backup
+  # Copy /backups off the NAS as well (UGREEN backup app); this service keeps local copies only.
+  backup:
+    image: postgres:18
+    restart: unless-stopped
+    init: true
+    environment:
+      DATABASE_URL: *database-url
+      BACKUP_AT: '03:30'
+      BACKUP_KEEP_DAYS: '14'
+      TZ: Europe/Amsterdam
+    volumes:
+      - /volume1/docker/klockr-prd/db/backups:/backups
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        set -eu
+        cat > /usr/local/bin/klockr-backup <<'SCRIPT'
+        #!/bin/sh
+        set -u
+        name="klockr-$$(date +%Y%m%d-%H%M%S).dump"
+        part="/backups/.$$name.partial"
+        if ! pg_dump -Fc -d "$$DATABASE_URL" -f "$$part" || ! pg_restore --list "$$part" >/dev/null; then
+          rm -f "$$part"; echo "backup FAILED: $$name" >&2; exit 1
+        fi
+        mv "$$part" "/backups/$$name"
+        if [ "$$(date +%u)" = 7 ] || [ "$${1:-}" = --restore-test ]; then
+          test_url="$${DATABASE_URL%/*}/klockr_restore_test"
+          dropdb --if-exists --maintenance-db="$$DATABASE_URL" klockr_restore_test
+          createdb --maintenance-db="$$DATABASE_URL" klockr_restore_test
+          if pg_restore --no-owner -d "$$test_url" "/backups/$$name" &&
+            shows=$$(psql -d "$$test_url" -tAc 'select count(*) from shows'); then
+            echo "restore test ok: $$name ($$shows shows)"
+          else
+            echo "restore test FAILED: $$name" >&2
+            dropdb --if-exists --maintenance-db="$$DATABASE_URL" klockr_restore_test; exit 1
+          fi
+          dropdb --maintenance-db="$$DATABASE_URL" klockr_restore_test
+        fi
+        date +%s > /backups/.last-success
+        find /backups -maxdepth 1 -name 'klockr-*.dump' -mtime +"$$((BACKUP_KEEP_DAYS - 1))" -delete
+        echo "backup ok: $$name ($$(du -h "/backups/$$name" | cut -f1))"
+        SCRIPT
+        chmod +x /usr/local/bin/klockr-backup
+        date +%s > /tmp/started
+        echo "klockr-backup: daily at $$BACKUP_AT, keeping $$BACKUP_KEEP_DAYS days"
+        trap 'exit 0' TERM INT
+        while :; do
+          now=$$(date +%s); next=$$(date -d "today $$BACKUP_AT" +%s)
+          [ "$$next" -gt "$$now" ] || next=$$(date -d "tomorrow $$BACKUP_AT" +%s)
+          sleep $$((next - now)) & wait $$!
+          klockr-backup || true
+        done
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          's=$$(cat /backups/.last-success 2>/dev/null || echo 0); t=$$(cat /tmp/started); [ $$s -gt $$t ] || s=$$t; [ $$(($$(date +%s) - s)) -lt 93600 ]',
+        ]
+      interval: 5m
+      timeout: 10s
+      start_period: 1m
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - internal
+
+  # One-shot: applies pending Drizzle migrations, then exits 0. Server and worker start only
+  # after it succeeded; a failing migration blocks the deployment (no reset, no recreate).
+  migrate:
+    image: ghcr.io/gdekeijzer/klockr-server:ACCEPTED_GIT_SHA
+    command: ['node', 'dist/migrate.js']
+    restart: 'no'
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: *database-url
+      TZ: Europe/Amsterdam
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - internal
+
+  server:
+    image: ghcr.io/gdekeijzer/klockr-server:ACCEPTED_GIT_SHA
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: '4000'
+      DATABASE_URL: *database-url
+      KLOCKR_PUBLIC_URL: https://klockr.live
+      # M6 support portal (/platform): comma-separated Platform Admin e-mail addresses.
+      # Empty = no support access. V1.1 replaces this with a real Platform Admin login.
+      KLOCKR_PLATFORM_ADMINS: ''
+      # Served over HTTPS (Cloudflare): credential cookies get the Secure attribute.
+      COOKIE_SECURE: 'true'
+      # Migrations run in `migrate`, never concurrently from the server.
+      MIGRATE_ON_START: 'false'
+      LOG_LEVEL: info
+      TZ: Europe/Amsterdam
+    ports:
+      - '4200:4000'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - internal
+      - edge
+
+  worker:
+    image: ghcr.io/gdekeijzer/klockr-worker:ACCEPTED_GIT_SHA
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: *database-url
+      LOG_LEVEL: info
+      TZ: Europe/Amsterdam
+      # M6: sign-in links (magic links) are sent from the outbox via your own SMTP server.
+      MAIL_TRANSPORT: smtp
+      MAIL_FROM: 'KLOCKR <CHANGE_ME@example.com>'
+      SMTP_HOST: CHANGE_ME.example.com
+      SMTP_PORT: '587'
+      # 'true' = implicit TLS (usually port 465); 'false' = STARTTLS, which is then required.
+      SMTP_SECURE: 'false'
+      SMTP_USER: CHANGE_ME
+      SMTP_PASSWORD: CHANGE_ME
+    # No port. The image's HEALTHCHECK watches the job loop's heartbeat file (M7).
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - internal
+      # Outbound SMTP (the internal network has no route to the outside world).
+      - edge
+
+  web:
+    image: ghcr.io/gdekeijzer/klockr-web:ACCEPTED_GIT_SHA
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      KLOCKR_PUBLIC_URL: https://klockr.live
+      TZ: Europe/Amsterdam
+    ports:
+      - '3200:3000'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+    depends_on:
+      server:
+        condition: service_healthy
+    networks:
+      - edge
+
+networks:
+  # Database traffic only; no route to the outside world.
+  internal:
+    internal: true
+  # Published ports (web 3200, server 4200) and web -> server fallback.
+  edge: {}

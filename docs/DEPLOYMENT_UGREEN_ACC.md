@@ -1,6 +1,6 @@
 # ACC deployment on the UGREEN NAS
 
-ACC (pre-production) runs at **`https://acc.klockr.live`** as one Docker Compose project in the UGREEN NAS **Docker Composer**. The template is [`deploy/acc/compose.yml`](../deploy/acc/compose.yml). PRD (`https://klockr.live`) will later get its own stack, host directory, ports and credentials and run the **same images**.
+ACC (pre-production) runs at **`https://acc.klockr.live`** as one Docker Compose project in the UGREEN NAS **Docker Composer**. The template is [`deploy/acc/compose.yml`](../deploy/acc/compose.yml). PRD (`https://klockr.live`) has its own stack, host directory, ports and credentials and runs the **same images**: [`DEPLOYMENT_UGREEN_PRD.md`](DEPLOYMENT_UGREEN_PRD.md).
 
 ```text
 Cloudflare (DNS, TLS, WebSockets) ── Cloudflare Tunnel (outside this stack)
@@ -20,7 +20,8 @@ There is no reverse proxy or gateway container in the stack. The browser only us
 | `db`      | `postgres:18`                             | —         | PostgreSQL 18, data and backups on NAS bind mounts, `pg_isready` health   |
 | `migrate` | `ghcr.io/gdekeijzer/klockr-server`        | —         | one-shot `node dist/migrate.js` (Drizzle migrations), then exits 0        |
 | `server`  | `ghcr.io/gdekeijzer/klockr-server`        | `4100`    | Fastify API `/api/v1`, Socket.IO `/realtime/`, health `/health`           |
-| `worker`  | `ghcr.io/gdekeijzer/klockr-worker`        | —         | background housekeeping loop (no port, no health endpoint; logs a cycle) |
+| `worker`  | `ghcr.io/gdekeijzer/klockr-worker`        | —         | background jobs (e-mail, cleanup, housekeeping); healthcheck = heartbeat |
+| `backup`  | `postgres:18`                             | —         | nightly verified `pg_dump` to `db/backups`, 14 days (M7)                 |
 | `web`     | `ghcr.io/gdekeijzer/klockr-web`           | `3100`    | Next.js (Operator, Master, Boards), health `/healthz`                     |
 
 Start order (enforced by `depends_on`): `db` healthy → `migrate` completed successfully → `server` + `worker` → `server` healthy → `web`. A failed migration leaves server, worker and web in `Created`; nothing is reset or recreated. Only `migrate` runs migrations (`MIGRATE_ON_START=false` on the server).
@@ -143,32 +144,17 @@ docker compose down
 
 > **Never** run `docker compose down -v` out of habit, and **never** delete `/volume1/docker/klockr/db/data` by hand. That directory **is** the ACC database. A container may be recreated; this directory and the backups may not.
 
-## Backup (logical, manual)
+## Backup and restore
+
+Automatic since M7: the `backup` service dumps the database every night at 03:30 into `/volume1/docker/klockr/db/backups`, verifies it, keeps 14 days and runs a restore test on Sundays. Backup by hand, restore and the off-NAS copy: [`RUNBOOK_BACKUP_RESTORE.md`](RUNBOOK_BACKUP_RESTORE.md).
 
 ```sh
-docker compose exec db sh -c 'pg_dump -U klockr -d klockr -Fc -f /backups/klockr-$(date +%Y%m%d-%H%M).dump'
-ls -la /volume1/docker/klockr/db/backups
+docker compose exec backup klockr-backup
 ```
-
-`/backups` in the container is `/volume1/docker/klockr/db/backups` on the NAS. Copy dumps off the NAS as well (backup destination, schedule and retention: OPEN_QUESTIONS #27). This slice has no automated backup service.
-
-## Restore
-
-Restore into an **empty** database. Stop the application first so nothing writes during the restore:
-
-```sh
-docker compose stop web server worker
-docker compose exec db dropdb -U klockr klockr
-docker compose exec db createdb -U klockr klockr
-docker compose exec db pg_restore -U klockr -d klockr --no-owner /backups/<file>.dump
-docker compose up -d
-```
-
-`migrate` then applies any migrations newer than the dump. To test a dump without touching the live database, restore it into a scratch database (`createdb -U klockr klockr_restore_test` … `dropdb …`).
 
 ## ACC versus PRD isolation
 
-ACC and PRD never share a PostgreSQL instance or database, persistent storage, credentials or ports. They do share the **images** (same SHA). PRD gets its own Compose project (e.g. `klockr-prd`), its own host directory, its own password and `KLOCKR_PUBLIC_URL=https://klockr.live`. Production promotion is always an explicit, manual step.
+ACC and PRD never share a PostgreSQL instance or database, persistent storage, credentials or ports. They do share the **images** (same SHA). PRD has its own Compose project `klockr-prd` (`deploy/prd/compose.yml`, ports 3200/4200, `/volume1/docker/klockr-prd`), its own password and `KLOCKR_PUBLIC_URL=https://klockr.live`. Production promotion is always an explicit, manual step ([`RUNBOOK_RELEASE.md`](RUNBOOK_RELEASE.md)).
 
 ## Upgrading ACC to M5
 
@@ -213,3 +199,10 @@ Slice 7b (observability, security review) — no configuration change:
 3. `/platform` shows a **System** panel (database, worker heartbeat, realtime connections, command results).
 4. `/health/ready` on the server also reports `realtime`.
 5. Recommendation from the security review: allow only the Cloudflare Tunnel to reach host ports 3100/4100 (NAS firewall), because the server trusts `X-Forwarded-For` for rate limiting.
+
+Slice 7c (backups) — the Compose file gains a service:
+
+1. Copy the new `backup` service from `deploy/acc/compose.yml` into the Composer project (between `db` and `migrate`). Adjust the backups path to your ACC directory (e.g. `/volume1/docker/klockr-acc/db/backups`, the same as the `db` service's `/backups` mount). It reuses the `x-database-url` anchor, so no extra password is needed.
+2. Redeploy. `backup` logs `klockr-backup: daily at 03:30, keeping 14 days` and becomes healthy.
+3. Test it once: `docker compose exec backup klockr-backup --restore-test` → `restore test ok` and `backup ok`.
+

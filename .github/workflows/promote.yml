@@ -1,0 +1,100 @@
+# M7 release promotion (docs/RUNBOOK_RELEASE.md). Manual only. It does NOT deploy anything:
+# it checks that the accepted ACC SHA was built and verified by CI on main, resolves the exact
+# image digests, moves the informational `prd` tag to them (no rebuild) and records everything
+# in a GitHub Release `prd-<date>-<sha7>`. The operator then puts that SHA in the PRD Compose
+# project on the NAS and redeploys it by hand.
+name: promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'Full 40-character Git SHA accepted on ACC'
+        required: true
+        type: string
+      confirm:
+        description: 'Type PROMOTE to confirm that this SHA was accepted on ACC'
+        required: true
+        type: string
+
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Add required reviewers to this GitHub environment for an extra approval step.
+    environment: production
+    permissions:
+      actions: read
+      contents: write
+      packages: write
+    env:
+      SHA: ${{ inputs.sha }}
+      CONFIRM: ${{ inputs.confirm }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Validate input
+        run: |
+          [[ "$CONFIRM" == "PROMOTE" ]] || { echo "::error::confirm must be PROMOTE"; exit 1; }
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha must be a full 40-character lowercase Git SHA"; exit 1; }
+
+      - name: Require a successful CI run (checks + publish) on main for this SHA
+        run: |
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&head_sha=$SHA&status=success" --jq '.total_count')
+          [[ "$runs" -gt 0 ]] || { echo "::error::no successful CI run on main for $SHA"; exit 1; }
+
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve digests and tag prd (no rebuild)
+        run: |
+          {
+            echo "Promoted Git SHA \`$SHA\` (accepted on ACC) by @${GITHUB_ACTOR} on $(date -u +%Y-%m-%dT%H:%MZ)."
+            echo
+            echo "This release does not deploy. Put these image lines in the PRD Compose project (klockr-prd) and redeploy it by hand, outside a live show (docs/RUNBOOK_RELEASE.md)."
+            echo
+            echo '```yaml'
+          } > notes.md
+          : > digests.md
+          : > previous.md
+          for app in web server worker; do
+            ref="ghcr.io/gdekeijzer/klockr-$app"
+            digest=$(docker buildx imagetools inspect "$ref:$SHA" --format '{{json .Manifest}}' | jq -r .digest)
+            [[ "$digest" == sha256:* ]] || { echo "::error::image $ref:$SHA not found"; exit 1; }
+            if prev=$(docker buildx imagetools inspect "$ref:prd" --format '{{json .Manifest}}' 2>/dev/null | jq -r .digest); then
+              echo "- klockr-$app: \`$ref@$prev\`" >> previous.md
+            fi
+            docker buildx imagetools create --tag "$ref:prd" "$ref@$digest"
+            echo "image: $ref:$SHA" >> notes.md
+            echo "- klockr-$app: \`$ref@$digest\`" >> digests.md
+          done
+          {
+            echo '```'
+            echo
+            echo "(\`klockr-server\` is used by both \`migrate\` and \`server\`.)"
+            echo
+            echo "### Digests"
+            cat digests.md
+            if [[ -s previous.md ]]; then
+              echo
+              echo "### Previous \`prd\` digests (rollback reference)"
+              cat previous.md
+            fi
+          } >> notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Record the promotion as a GitHub Release
+        run: |
+          tag="prd-$(date -u +%Y%m%d-%H%M)-${SHA:0:7}"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$SHA" \
+            --title "PRD promotion $tag" --notes-file notes.md --latest=false

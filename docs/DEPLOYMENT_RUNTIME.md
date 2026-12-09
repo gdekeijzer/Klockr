@@ -111,7 +111,7 @@ There is no reverse proxy or gateway container in the KLOCKR stacks. A Cloudflar
 2. `^/realtime/` → server host port (Socket.IO polling + WebSocket);
 3. everything else → web host port.
 
-ACC: `acc.klockr.live` → NAS 4100 / 4100 / 3100 (`docs/DEPLOYMENT_UGREEN_ACC.md`). PRD later: the same rules on `klockr.live` with the PRD stack's ports.
+ACC: `acc.klockr.live` → NAS 4100 / 4100 / 3100 (`docs/DEPLOYMENT_UGREEN_ACC.md`). PRD: the same rules on `klockr.live` → NAS 4200 / 4200 / 3200 (`docs/DEPLOYMENT_UGREEN_PRD.md`).
 
 ## Redis
 
@@ -137,3 +137,10 @@ Before PRD promotion:
 10. PRD smoke/health checks run after deployment.
 
 For later mature production, consider a deployment guard that reports active live Shows before restart. Do not invent automatic forced restarts during a live production.
+
+## Implemented in M7
+
+- PRD Compose project `klockr-prd` on the same UGREEN NAS (`deploy/prd/compose.yml`, `docs/DEPLOYMENT_UGREEN_PRD.md`): ports 3200/4200, `/volume1/docker/klockr-prd`, own password, images pinned to the accepted Git SHA.
+- `backup` service in ACC and PRD: nightly verified dump, 14 days, Sunday restore test, unhealthy after 26 hours without a successful backup (`docs/RUNBOOK_BACKUP_RESTORE.md`).
+- Health: server `/health/ready` checks database and realtime; worker image `HEALTHCHECK` on its job heartbeat; `/platform` System panel.
+- Promotion without rebuild: `promote` workflow + manual PRD deploy (`docs/RUNBOOK_RELEASE.md`).

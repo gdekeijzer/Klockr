@@ -58,6 +58,13 @@ ACC runs on the UGREEN NAS (`docs/DEPLOYMENT_UGREEN_ACC.md`); the operator redep
 
 PRD is not rebuilt. A manual promotion updates the PRD Compose release version/digests to the already accepted release.
 
+### Implemented: promotion (`.github/workflows/promote.yml`, M7)
+
+- `workflow_dispatch` only, inputs `sha` (full 40-character SHA accepted on ACC) and `confirm` = `PROMOTE`; GitHub environment `production` (reviewers can be added there).
+- Refuses a SHA without a successful `ci` run on `main`; resolves the image digests; moves the informational tag `prd` to them with `docker buildx imagetools create` (no rebuild, no new layers).
+- Records the promotion as a GitHub Release `prd-<date>-<sha7>` (target = the SHA) with the PRD image lines, digests and the previous `prd` digests as rollback reference.
+- It deploys nothing. The operator puts the SHA in the `klockr-prd` Composer project on the NAS and redeploys by hand (`docs/RUNBOOK_RELEASE.md`).
+
 Production credentials remain only in the deployment environment/secrets store and are never exposed to Claude prompts, repository files or application logs.
 
 ## Failure behavior

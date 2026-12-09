@@ -2,7 +2,7 @@
 #
 #   Public URL : https://acc.klockr.live   (Cloudflare Tunnel, outside this stack)
 #   Host ports : web 3100 -> 3000, server 4100 -> 4000   (nothing else is exposed)
-#   Storage    : /volume1/docker/klockr/db/{data,backups}   (PostgreSQL only)
+#   Storage    : /volume1/docker/klockr/db/{data,backups}   (PostgreSQL data + nightly dumps)
 #
 # Deploy template: paste into UGREEN Docker Composer as one project. Before the first start:
 #   1. replace CHANGE_ME_TO_A_LONG_RANDOM_PASSWORD in BOTH places below (letters/digits only);
@@ -46,6 +46,78 @@ services:
     networks:
       - internal
     # No `ports`: PostgreSQL is reachable only inside this stack.
+
+  # M7: automatic logical backups (OPEN_QUESTIONS #27). Every night at BACKUP_AT a pg_dump
+  # (custom format) to /backups, checked with pg_restore --list before it counts; on Sundays
+  # it is also restored into a scratch database (restore test). Dumps older than
+  # BACKUP_KEEP_DAYS are removed, but only after a successful backup. Unhealthy when there was
+  # no successful backup for 26 hours. Backup by hand:  docker compose exec backup klockr-backup
+  # Copy /backups off the NAS as well (UGREEN backup app); this service keeps local copies only.
+  backup:
+    image: postgres:18
+    restart: unless-stopped
+    init: true
+    environment:
+      DATABASE_URL: *database-url
+      BACKUP_AT: '03:30'
+      BACKUP_KEEP_DAYS: '14'
+      TZ: Europe/Amsterdam
+    volumes:
+      - /volume1/docker/klockr/db/backups:/backups
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        set -eu
+        cat > /usr/local/bin/klockr-backup <<'SCRIPT'
+        #!/bin/sh
+        set -u
+        name="klockr-$$(date +%Y%m%d-%H%M%S).dump"
+        part="/backups/.$$name.partial"
+        if ! pg_dump -Fc -d "$$DATABASE_URL" -f "$$part" || ! pg_restore --list "$$part" >/dev/null; then
+          rm -f "$$part"; echo "backup FAILED: $$name" >&2; exit 1
+        fi
+        mv "$$part" "/backups/$$name"
+        if [ "$$(date +%u)" = 7 ] || [ "$${1:-}" = --restore-test ]; then
+          test_url="$${DATABASE_URL%/*}/klockr_restore_test"
+          dropdb --if-exists --maintenance-db="$$DATABASE_URL" klockr_restore_test
+          createdb --maintenance-db="$$DATABASE_URL" klockr_restore_test
+          if pg_restore --no-owner -d "$$test_url" "/backups/$$name" &&
+            shows=$$(psql -d "$$test_url" -tAc 'select count(*) from shows'); then
+            echo "restore test ok: $$name ($$shows shows)"
+          else
+            echo "restore test FAILED: $$name" >&2
+            dropdb --if-exists --maintenance-db="$$DATABASE_URL" klockr_restore_test; exit 1
+          fi
+          dropdb --maintenance-db="$$DATABASE_URL" klockr_restore_test
+        fi
+        date +%s > /backups/.last-success
+        find /backups -maxdepth 1 -name 'klockr-*.dump' -mtime +"$$((BACKUP_KEEP_DAYS - 1))" -delete
+        echo "backup ok: $$name ($$(du -h "/backups/$$name" | cut -f1))"
+        SCRIPT
+        chmod +x /usr/local/bin/klockr-backup
+        date +%s > /tmp/started
+        echo "klockr-backup: daily at $$BACKUP_AT, keeping $$BACKUP_KEEP_DAYS days"
+        trap 'exit 0' TERM INT
+        while :; do
+          now=$$(date +%s); next=$$(date -d "today $$BACKUP_AT" +%s)
+          [ "$$next" -gt "$$now" ] || next=$$(date -d "tomorrow $$BACKUP_AT" +%s)
+          sleep $$((next - now)) & wait $$!
+          klockr-backup || true
+        done
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          's=$$(cat /backups/.last-success 2>/dev/null || echo 0); t=$$(cat /tmp/started); [ $$s -gt $$t ] || s=$$t; [ $$(($$(date +%s) - s)) -lt 93600 ]',
+        ]
+      interval: 5m
+      timeout: 10s
+      start_period: 1m
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - internal
 
   # One-shot: applies pending Drizzle migrations, then exits 0. Server and worker start only
   # after it succeeded; a failing migration blocks the deployment (no reset, no recreate).
@@ -121,7 +193,7 @@ services:
       SMTP_SECURE: 'false'
       SMTP_USER: CHANGE_ME
       SMTP_PASSWORD: CHANGE_ME
-    # No port and no health endpoint; it logs every cycle to stdout.
+    # No port. The image's HEALTHCHECK watches the job loop's heartbeat file (M7).
     depends_on:
       db:
         condition: service_healthy
