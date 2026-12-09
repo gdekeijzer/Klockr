@@ -15,16 +15,15 @@ import {
   GrantId,
   IMPERSONATION_TTL_MS,
   isGrantActive,
-  isPlatformAdmin,
   lifecycleState,
   ok,
   purgeAt,
   ShowId,
   type Account,
   type AccountSession,
-  type PlatformAuditRecord,
+  type PlatformCapability,
 } from '@klockr/domain';
-import type { AccountDeps, AuthenticatedAccount } from '../account/account-service';
+import type { AuthenticatedAccount } from '../account/account-service';
 import type { Actor } from '../command';
 import { appError, type CommandResult } from '../errors';
 import {
@@ -34,6 +33,8 @@ import {
 } from '../lifecycle/lifecycle-service';
 import type { AuditRecord, PlatformSupportRepository, SupportShowRow } from '../ports';
 import { actorRef } from '../queue/mutate';
+import { platformAuditRecord } from './platform-audit';
+import { requirePlatform, type StaffContext, type StaffDeps } from './staff-service';
 
 /**
  * M6 platform support (docs/ADMIN_PORTAL.md, ADR-0012 §10). Least privilege: read-only
@@ -43,7 +44,7 @@ import { actorRef } from '../queue/mutate';
  * own grants, attributed to the admin.
  */
 
-export interface SupportDeps extends AccountDeps {
+export interface SupportDeps extends StaffDeps {
   readonly platform: PlatformSupportRepository;
   /** M7: anonymous lifecycle (cleanup queue, restore). */
   readonly lifecycle: LifecycleRepository;
@@ -51,23 +52,15 @@ export interface SupportDeps extends AccountDeps {
 
 const LIST_LIMIT = 50;
 
-/**
- * The Platform Admin behind a request: the browser's OWN session (never an impersonation
- * session) whose e-mail is configured as Platform Admin. Null otherwise.
- */
-export function platformAdminOf(
-  own: AuthenticatedAccount | null,
-  deps: Pick<AccountDeps, 'platformAdmins'>,
-): Account | null {
-  if (!own || own.impersonator !== null) return null;
-  return isPlatformAdmin(own.account, deps.platformAdmins ?? []) ? own.account : null;
+/** Capability check as a CommandResult error, or null when allowed. */
+function guard(
+  ctx: StaffContext,
+  capability: PlatformCapability,
+  deps: SupportDeps,
+): ReturnType<typeof appError> | null {
+  const refused = requirePlatform(ctx, capability, deps);
+  return refused ? appError(refused.code, refused.message) : null;
 }
-
-function guard(admin: Account, deps: SupportDeps): boolean {
-  return isPlatformAdmin(admin, deps.platformAdmins ?? []);
-}
-
-const FORBIDDEN = 'Platform support only';
 
 function platformAudit(
   deps: SupportDeps,
@@ -75,56 +68,53 @@ function platformAudit(
   action: string,
   target: { readonly kind: string; readonly id: string },
   details: Record<string, unknown>,
-): PlatformAuditRecord {
-  return {
-    id: deps.ids.uuid(),
-    at: deps.clock.now(),
-    adminAccountId: admin.id,
-    adminEmail: admin.email,
-    action,
-    target,
-    details,
-  };
+) {
+  return platformAuditRecord(deps, { id: admin.id, email: admin.email }, action, target, details);
 }
 
 export async function getSupportOverview(
-  admin: Account,
+  ctx: StaffContext,
   deps: SupportDeps,
 ): Promise<CommandResult<PlatformOverviewDto>> {
-  if (!guard(admin, deps)) return appError('forbidden', FORBIDDEN);
+  const refused = guard(ctx, 'platform.read', deps);
+  if (refused) return refused;
   const o = await deps.platform.platformOverview(deps.clock.now());
   return ok({ ...o, activeGrants: { ...o.activeGrants } });
 }
 
 export async function searchSupportAccounts(
-  admin: Account,
+  ctx: StaffContext,
   query: string,
   deps: SupportDeps,
 ): Promise<CommandResult<SupportAccountsResponse>> {
-  if (!guard(admin, deps)) return appError('forbidden', FORBIDDEN);
+  const refused = guard(ctx, 'platform.read', deps);
+  if (refused) return refused;
   const rows = await deps.platform.searchAccounts(query.trim().toLowerCase(), LIST_LIMIT);
-  const admins = deps.platformAdmins ?? [];
+  const staff = new Set((await deps.staff.listStaff()).map((s) => s.accountId as string));
   return ok({
-    accounts: rows.map((r) => ({ ...r, platformAdmin: isPlatformAdmin(r, admins) })),
+    accounts: rows.map((r) => ({ ...r, platformAdmin: staff.has(r.id) })),
   });
 }
 
 export async function searchSupportShows(
-  admin: Account,
+  ctx: StaffContext,
   query: string,
   deps: SupportDeps,
 ): Promise<CommandResult<SupportShowsResponse>> {
-  if (!guard(admin, deps)) return appError('forbidden', FORBIDDEN);
+  const refused = guard(ctx, 'platform.read', deps);
+  if (refused) return refused;
   return ok({ shows: [...(await deps.platform.searchShows(query.trim(), LIST_LIMIT))] });
 }
 
 /** Show metadata, its grants (never secrets) and its audit tail. The view itself is audited. */
 export async function getSupportShow(
-  admin: Account,
+  ctx: StaffContext,
   showId: string,
   deps: SupportDeps,
 ): Promise<CommandResult<SupportShowDetail>> {
-  if (!guard(admin, deps)) return appError('forbidden', FORBIDDEN);
+  const refused = guard(ctx, 'platform.read', deps);
+  if (refused) return refused;
+  const admin = ctx.account;
   const show = await deps.platform.findSupportShow(showId);
   if (!show) return appError('not_found', 'Show not found');
   const now = deps.clock.now();
@@ -169,12 +159,14 @@ async function appendView(deps: SupportDeps, admin: Account, show: SupportShowRo
  * connections of the grant are closed.
  */
 export async function revokeGrantAsSupport(
-  admin: Account,
+  ctx: StaffContext,
   grantId: string,
   reason: string,
   deps: SupportDeps,
 ): Promise<CommandResult<null>> {
-  if (!guard(admin, deps)) return appError('forbidden', FORBIDDEN);
+  const refused = guard(ctx, 'platform.access.revoke', deps);
+  if (refused) return refused;
+  const admin = ctx.account;
   const grant = await deps.grants.findById(GrantId(grantId));
   if (!grant) return appError('not_found', 'Grant not found');
   if (grant.revokedAt !== null) return ok(null);
@@ -206,9 +198,8 @@ export async function revokeGrantAsSupport(
 }
 
 const IMPERSONATION_ERRORS = {
-  not_platform_admin: ['forbidden', FORBIDDEN],
   self: ['validation_failed', 'You cannot impersonate yourself'],
-  target_is_platform_admin: ['forbidden', 'Platform Admins cannot be impersonated'],
+  target_is_staff: ['forbidden', 'Platform staff cannot be impersonated'],
   reason_required: ['validation_failed', 'State a reason (5–200 characters)'],
 } as const;
 
@@ -219,21 +210,23 @@ export interface StartedImpersonation extends StartImpersonationResponse {
 
 /** Explicitly start acting as a user for one hour (the admin's own session stays intact). */
 export async function startImpersonation(
-  admin: Account,
+  ctx: StaffContext,
   input: { readonly accountId: string; readonly reason: string },
   deps: SupportDeps,
 ): Promise<CommandResult<StartedImpersonation>> {
-  if (!guard(admin, deps)) return appError('forbidden', FORBIDDEN);
+  const refused = guard(ctx, 'platform.impersonate', deps);
+  if (refused) return refused;
+  const admin = ctx.account;
   const target = await deps.accounts.findAccountById(AccountId(input.accountId));
   if (!target) return appError('not_found', 'Account not found');
-  const refused = checkImpersonation({
-    admin,
+  const blocked = checkImpersonation({
+    adminId: admin.id,
     target,
+    targetIsStaff: (await deps.staff.findStaff(target.id)) !== null,
     reason: input.reason,
-    admins: deps.platformAdmins ?? [],
   });
-  if (refused) {
-    const [code, message] = IMPERSONATION_ERRORS[refused];
+  if (blocked) {
+    const [code, message] = IMPERSONATION_ERRORS[blocked];
     return appError(code, message);
   }
   const now = deps.clock.now();
@@ -264,21 +257,23 @@ export async function startImpersonation(
   });
 }
 
-/** End an impersonation explicitly (exit back to the admin's own context). Idempotent. */
+/**
+ * End an impersonation explicitly (exit back to the admin's own context). Idempotent. Always
+ * allowed for the staff member who started it (also after their access ended).
+ */
 export async function endImpersonation(
   admin: Account,
   impersonation: AuthenticatedAccount | null,
-  deps: SupportDeps,
+  deps: Pick<SupportDeps, 'accounts' | 'ids' | 'clock' | 'events' | 'onPublishError'>,
 ): Promise<CommandResult<null>> {
-  if (!guard(admin, deps)) return appError('forbidden', FORBIDDEN);
   if (impersonation?.impersonator?.id !== admin.id) return ok(null);
   const now = deps.clock.now();
   await deps.accounts.endImpersonationSession(
     impersonation.session.id,
     now,
-    platformAudit(
+    platformAuditRecord(
       deps,
-      admin,
+      { id: admin.id, email: admin.email },
       'support.impersonation.end',
       { kind: 'account', id: impersonation.account.id },
       { targetEmail: impersonation.account.email, startedAt: impersonation.session.createdAt },
@@ -297,10 +292,11 @@ export async function endImpersonation(
 }
 
 export async function listPlatformAudit(
-  admin: Account,
+  ctx: StaffContext,
   deps: SupportDeps,
 ): Promise<CommandResult<PlatformAuditResponse>> {
-  if (!guard(admin, deps)) return appError('forbidden', FORBIDDEN);
+  const refused = guard(ctx, 'platform.read', deps);
+  if (refused) return refused;
   const events = await deps.platform.listPlatformAudit(100);
   return ok({
     events: events.map((e) => ({ ...e, target: { ...e.target }, details: { ...e.details } })),
@@ -312,10 +308,11 @@ export async function listPlatformAudit(
  * ones (with their purge date). Read-only.
  */
 export async function getLifecycleQueue(
-  admin: Account,
+  ctx: StaffContext,
   deps: SupportDeps,
 ): Promise<CommandResult<LifecycleQueueResponse>> {
-  if (!guard(admin, deps)) return appError('forbidden', FORBIDDEN);
+  const refused = guard(ctx, 'platform.read', deps);
+  if (refused) return refused;
   const now = deps.clock.now();
   const rows = await deps.lifecycle.listLifecycleQueue(now, 200);
   return ok({
@@ -341,11 +338,13 @@ export async function getLifecycleQueue(
  * reasoned and audited; the scope gets fresh activity (a restored Show also a fresh lifetime).
  */
 export async function restoreScopeAsSupport(
-  admin: Account,
+  ctx: StaffContext,
   input: { readonly kind: LifecycleScopeKind; readonly id: string; readonly reason: string },
   deps: SupportDeps,
 ): Promise<CommandResult<null>> {
-  if (!guard(admin, deps)) return appError('forbidden', FORBIDDEN);
+  const refused = guard(ctx, 'platform.lifecycle', deps);
+  if (refused) return refused;
+  const admin = ctx.account;
   const reason = input.reason.trim();
   if (reason.length < 5 || reason.length > 200) {
     return appError('validation_failed', 'State a reason (5–200 characters)');
@@ -378,16 +377,23 @@ export const WORKER_STALE_MS = 3 * 60 * 1000;
  * the server, which owns them) plus the worker heartbeat from the database.
  */
 export async function getSystemHealth(
-  admin: Account,
+  ctx: StaffContext,
   server: Pick<SystemHealthDto, 'server' | 'realtime' | 'commands'>,
   deps: SupportDeps,
 ): Promise<CommandResult<SystemHealthDto>> {
-  if (!guard(admin, deps)) return appError('forbidden', FORBIDDEN);
+  const refused = guard(ctx, 'platform.read', deps);
+  if (refused) return refused;
   const now = deps.clock.now();
   const beat = await deps.platform.latestWorkerHeartbeat();
+  const warnings: SystemHealthDto['warnings'] = [];
+  if (deps.bootstrapAdmins.length > 0 && (await deps.staff.countActiveOwners()) > 0) {
+    warnings.push('bootstrap_list_set');
+  }
+  if (!deps.secretBox) warnings.push('secret_key_missing');
   return ok({
     now,
     ...server,
+    warnings,
     worker: beat
       ? {
           version: beat.version,

@@ -71,6 +71,8 @@ Even if the polished Admin Portal is staged later, services/data must allow auth
 - M7 slice 7b: **System** panel — server version/uptime, database readiness, worker heartbeat (`ok`/`stale`), realtime connections per role, rejected handshakes, command results per HTTP status and p50/p95 latency.
 - Not yet: Device revocation in the portal, abuse/rate-limit investigation, licensing/feature flags.
 
-## V1.1 (designed, not implemented)
+## V1.1 (designed; slice 11a implemented)
 
 The V1.1 design — staff login with mandatory second factor, staff roles, full account/Show/Event/Device/access management, abuse signals, audit search, system/backup/outbox view and operational switches — is in `docs/V1_1_PLATFORM_ADMIN.md` and ADR-0014 (decisions accepted 2026-12-09: OPEN_QUESTIONS #51–#60).
+
+Slice 11a (2026-12-10): staff Accounts with roles Support / Admin / Owner, mandatory TOTP with recovery codes, platform session bound to the Account session, step-up for staff management, bootstrap via `KLOCKR_PLATFORM_ADMINS` only while no Owner exists, Platform staff panel, break-glass CLI. The existing panels now follow the staff role (e.g. Restore needs Admin).

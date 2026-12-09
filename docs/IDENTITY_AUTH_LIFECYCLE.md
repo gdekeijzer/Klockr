@@ -159,3 +159,8 @@ Rules:
 
 - `/platform` (linked from `/account` for Platform Admins): overview, account search with Impersonate… (reason required), Show search with Inspect (grants incl. revoked/expired, audit tail, Revoke… with reason), support audit trail.
 - Starting impersonation opens `/account` as the user, with the banner; Exit support returns to `/platform`. Expiry after one hour; sign-out during impersonation only ends the impersonation.
+
+## Implemented in V1.1 — slice 11a
+
+- `/platform` walks: sign in (magic link) → set up two-factor sign-in (invited staff, or the bootstrap Owner) → recovery codes (shown once) → portal; later visits ask for an authenticator or recovery code. "Leave platform" ends the platform session only; signing out of the Account ends both.
+- Owners add staff by e-mail on the Platform staff panel (the Account is created when needed; an e-mail points to `/platform`), change roles, suspend/reactivate, reset a lost second factor and remove staff.

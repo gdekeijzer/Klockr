@@ -76,6 +76,17 @@ export interface ManagementPrincipal {
 export const SUPPORT_COOKIE = 'klockr_support';
 export const SUPPORT_MARKER_COOKIE = 'klockr_support_active';
 
+/**
+ * V1.1 (ADR-0014): the platform session (second-factor sign-in to /platform) lives in its own
+ * HttpOnly SameSite=Strict cookie, valid only together with the own Account session it was
+ * opened in.
+ */
+export const PLATFORM_COOKIE = 'klockr_platform';
+
+export function clearPlatformCookie(reply: FastifyReply): void {
+  reply.clearCookie(PLATFORM_COOKIE, { path: '/' });
+}
+
 export function clearSupportCookies(reply: FastifyReply): void {
   reply.clearCookie(SUPPORT_COOKIE, { path: '/' });
   reply.clearCookie(SUPPORT_MARKER_COOKIE, { path: '/' });

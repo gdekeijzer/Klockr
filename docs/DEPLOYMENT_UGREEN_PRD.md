@@ -34,7 +34,8 @@ Both stacks run the same `backup` service (nightly 03:30, 14 days, Sunday restor
    - `CHANGE_ME_TO_A_LONG_RANDOM_PRD_PASSWORD` in **both** places (`openssl rand -hex 32`; never the ACC password);
    - `ACCEPTED_GIT_SHA` in **all four** image lines (migrate, server, worker, web);
    - the SMTP settings of `worker` (`MAIL_FROM`, `SMTP_*`);
-   - `KLOCKR_PLATFORM_ADMINS` of `server`.
+   - `KLOCKR_PLATFORM_ADMINS` of `server` (your address, for setting up the first Owner; remove afterwards);
+   - `KLOCKR_SECRET_KEY` of `server`: a new `openssl rand -base64 32`, never the ACC key (store it in your password manager).
 5. Deploy. Expected: `db`, `server`, `web`, `worker` and `backup` healthy, `migrate` exited (0).
 6. Cloudflare Tunnel: the same three rules as ACC, on hostname **`klockr.live`**, in this order: `^/api/v1/` → `http://<NAS-IP>:4200`, `^/realtime/` → `http://<NAS-IP>:4200`, everything else → `http://<NAS-IP>:3200`.
 7. Smoke test (release runbook, "After the deploy").

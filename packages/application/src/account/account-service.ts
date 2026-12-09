@@ -4,7 +4,7 @@ import {
   claim,
   consumeChallenge,
   GrantId,
-  isPlatformAdmin,
+  hasPlatformCapability,
   isSessionActive,
   MAGIC_LINK_EMAIL_WINDOW_MS,
   MAGIC_LINK_MAX_PER_EMAIL,
@@ -27,6 +27,7 @@ import type {
   AuditRecord,
   ClaimRepository,
   InvitationRepository,
+  PlatformStaffRepository,
 } from '../ports';
 import { actorRef } from '../queue/mutate';
 
@@ -41,8 +42,11 @@ export interface AccountDeps extends PlatformDeps {
    * Host header: a spoofed Host would send a valid login token to another domain.
    */
   readonly publicUrl: string | null;
-  /** M6 support: Platform Admin e-mail addresses (`KLOCKR_PLATFORM_ADMINS`, normalized). */
-  readonly platformAdmins?: readonly string[] | undefined;
+  /**
+   * V1.1 platform staff (ADR-0014). Without it no impersonation session is valid (and the
+   * platform portal is unavailable).
+   */
+  readonly staff?: PlatformStaffRepository | undefined;
 }
 
 export interface MagicLinkInput {
@@ -161,12 +165,13 @@ export interface AuthenticatedAccount {
 
 /**
  * Resolve a session cookie. Null for unknown, malformed, revoked or expired sessions. An
- * impersonation session is only valid while its Platform Admin is still configured as one;
- * its actor carries `impersonatedBy` so every action stays attributable.
+ * impersonation session is only valid while its staff member still holds
+ * `platform.impersonate` (V1.1: active, enrolled staff); its actor carries `impersonatedBy` so
+ * every action stays attributable.
  */
 export async function authenticateSession(
   token: string,
-  deps: Pick<AccountDeps, 'accounts' | 'tokens' | 'clock' | 'platformAdmins'>,
+  deps: Pick<AccountDeps, 'accounts' | 'tokens' | 'clock' | 'staff'>,
 ): Promise<AuthenticatedAccount | null> {
   if (deps.tokens.kindOf(token) !== 'session') return null;
   const session = await deps.accounts.findSessionByTokenHash(deps.tokens.hash(token));
@@ -175,7 +180,8 @@ export async function authenticateSession(
   if (!account) return null;
   if (session.impersonatedBy) {
     const admin = await deps.accounts.findAccountById(session.impersonatedBy);
-    if (!admin || !isPlatformAdmin(admin, deps.platformAdmins ?? [])) return null;
+    const staff = admin ? await deps.staff?.findStaff(admin.id) : null;
+    if (!admin || !hasPlatformCapability(staff ?? null, 'platform.impersonate')) return null;
     return {
       account,
       session,

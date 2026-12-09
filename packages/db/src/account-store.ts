@@ -52,7 +52,7 @@ const retryDelayMs = (attempts: number): number => 60_000 * 5 ** Math.max(0, att
 
 class Conflict extends Error {}
 
-function outboxRow(email: OutgoingEmail) {
+export function outboxRow(email: OutgoingEmail) {
   return {
     id: email.id,
     recipient: email.to,
@@ -78,7 +78,7 @@ function invitationFromRow(row: typeof memberInvitations.$inferSelect): MemberIn
   };
 }
 
-function accountFromRow(row: typeof accounts.$inferSelect): Account {
+export function accountFromRow(row: typeof accounts.$inferSelect): Account {
   return {
     id: AccountId(row.id),
     email: row.email,

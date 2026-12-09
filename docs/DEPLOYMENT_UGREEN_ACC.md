@@ -76,7 +76,8 @@ Notes:
 | `SERVER_HOST`         | server                   | `0.0.0.0`                                       | image default; listen on all container interfaces                    |
 | `SERVER_PORT`         | server                   | `4000`                                          | container port (host 4100)                                            |
 | `KLOCKR_PUBLIC_URL`   | server, web              | `https://acc.klockr.live`                       | validated by the server (must be a URL); PRD: `https://klockr.live`   |
-| `KLOCKR_PLATFORM_ADMINS` | server                | your own e-mail address                         | M6 support portal `/platform`; comma-separated; empty = nobody        |
+| `KLOCKR_PLATFORM_ADMINS` | server                | your own e-mail address                         | V1.1: bootstrap of the first platform Owner only; remove once one exists |
+| `KLOCKR_SECRET_KEY`   | server                   | `openssl rand -base64 32`                       | V1.1: seals staff authenticator secrets; own value per environment, never in Git |
 | `COOKIE_SECURE`       | server                   | `true`                                          | HTTPS via Cloudflare → Secure credential cookies                      |
 | `MIGRATE_ON_START`    | server                   | `false`                                         | migrations only via `migrate`                                         |
 | `LOG_LEVEL`           | server, worker           | `info`                                          |                                                                       |
@@ -205,4 +206,16 @@ Slice 7c (backups) — the Compose file gains a service:
 1. Copy the new `backup` service from `deploy/acc/compose.yml` into the Composer project (between `db` and `migrate`). Adjust the backups path to your ACC directory (e.g. `/volume1/docker/klockr-acc/db/backups`, the same as the `db` service's `/backups` mount). It reuses the `x-database-url` anchor, so no extra password is needed.
 2. Redeploy. `backup` logs `klockr-backup: daily at 03:30, keeping 14 days` and becomes healthy.
 3. Test it once: `docker compose exec backup klockr-backup --restore-test` → `restore test ok` and `backup ok`.
+
+## Upgrading ACC to V1.1 slice 11a (platform staff login)
+
+`/platform` now needs a second factor (authenticator app) on top of the account sign-in (ADR-0014).
+
+1. Generate a key once for ACC: `openssl rand -base64 32`. In the Composer, set it as `KLOCKR_SECRET_KEY` of service `server` (copy the new lines from `deploy/acc/compose.yml`). Keep it in your password manager; never commit it, never reuse it for PRD.
+2. Keep `KLOCKR_PLATFORM_ADMINS` set to your own address for now (bootstrap).
+3. Pull and redeploy. `migrate` applies `0014_platform_staff` (additive: `platform_staff`, `platform_sessions`). The server log line `configuration` shows `platformLogin: "configured"`.
+4. Open `/platform`, sign in with your address → **Set up two-factor sign-in** → add the setup key to your authenticator app → enter the code → store the 10 recovery codes → the portal opens with role `owner`.
+5. Afterwards remove `KLOCKR_PLATFORM_ADMINS` (set it to `''`) and redeploy; the System panel warns while it is still set.
+6. Add colleagues on the **Platform staff** panel (role Support, Admin or Owner); they set up their authenticator on their first visit.
+7. Break-glass (every Owner lost their authenticator and recovery codes): `docker compose exec server node dist/platform-cli.js reset-2fa <email>`; that person sets up two-factor sign-in again at `/platform`. Recorded in the audit trail as `system:cli`.
 

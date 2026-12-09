@@ -10,7 +10,8 @@
 # Before the first start:
 #   1. replace CHANGE_ME_TO_A_LONG_RANDOM_PRD_PASSWORD in BOTH places below (letters/digits only;
 #      never the ACC password);
-#   2. fill in the SMTP settings of service `worker` and KLOCKR_PLATFORM_ADMINS of `server`;
+#   2. fill in the SMTP settings of service `worker` and KLOCKR_PLATFORM_ADMINS and
+#      KLOCKR_SECRET_KEY (its own, never the ACC key) of `server`;
 #   3. create the host directories (docs/DEPLOYMENT_UGREEN_PRD.md).
 #
 # Images: ALWAYS the exact Git SHA accepted on ACC, the same for all four image lines
@@ -146,9 +147,13 @@ services:
       SERVER_PORT: '4000'
       DATABASE_URL: *database-url
       KLOCKR_PUBLIC_URL: https://klockr.live
-      # M6 support portal (/platform): comma-separated Platform Admin e-mail addresses.
-      # Empty = no support access. V1.1 replaces this with a real Platform Admin login.
+      # V1.1 platform portal (/platform, ADR-0014): e-mail address(es) that may set themselves
+      # up as the FIRST platform Owner while no Owner exists. Remove once an Owner exists.
       KLOCKR_PLATFORM_ADMINS: ''
+      # V1.1: 32 random bytes, base64 (`openssl rand -base64 32`), that seal staff authenticator
+      # secrets. Set it in the Composer, never in Git; keep it (changing it means every staff
+      # member sets up two-factor sign-in again). Empty = platform sign-in unavailable.
+      KLOCKR_SECRET_KEY: ''
       # Served over HTTPS (Cloudflare): credential cookies get the Secure attribute.
       COOKIE_SECURE: 'true'
       # Migrations run in `migrate`, never concurrently from the server.

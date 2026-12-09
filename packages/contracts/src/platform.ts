@@ -26,6 +26,7 @@ export const supportAccountSchema = z.object({
   createdAt: epochMsSchema,
   lastLoginAt: epochMsSchema.nullable(),
   scopes: z.number().int(),
+  /** V1.1: the Account is platform staff (cannot be impersonated). */
   platformAdmin: z.boolean(),
 });
 export type SupportAccountDto = z.infer<typeof supportAccountSchema>;
@@ -170,6 +171,11 @@ export const systemHealthSchema = z.object({
     p50Ms: z.number().nullable(),
     p95Ms: z.number().nullable(),
   }),
+  /**
+   * V1.1 configuration warnings: `bootstrap_list_set` (KLOCKR_PLATFORM_ADMINS still set while an
+   * Owner exists), `secret_key_missing` (no KLOCKR_SECRET_KEY: staff cannot enrol).
+   */
+  warnings: z.array(z.enum(['bootstrap_list_set', 'secret_key_missing'])),
   worker: z
     .object({
       version: z.string(),
@@ -182,3 +188,88 @@ export const systemHealthSchema = z.object({
     .nullable(),
 });
 export type SystemHealthDto = z.infer<typeof systemHealthSchema>;
+
+// --- V1.1 platform staff (ADR-0014) -------------------------------------------------------------
+
+export const staffRoleSchema = z.enum(['support', 'admin', 'owner']);
+export const staffStatusSchema = z.enum(['invited', 'active', 'suspended']);
+export const platformCapabilitySchema = z.enum([
+  'platform.read',
+  'platform.impersonate',
+  'platform.access.revoke',
+  'platform.lifecycle',
+  'platform.account.manage',
+  'platform.ownership.transfer',
+  'platform.settings',
+  'platform.staff.manage',
+]);
+export type PlatformCapabilityDto = z.infer<typeof platformCapabilitySchema>;
+
+/**
+ * GET /api/v1/platform/me — where the browser's own Account stands with the platform portal.
+ * `next`: `sign_in` (no Account session), `none` (not staff), `enrol` (set up the second factor),
+ * `verify` (enter a code to open a platform session), `ready` (platform session open).
+ */
+export const platformMeResponseSchema = z.object({
+  next: z.enum(['sign_in', 'none', 'enrol', 'verify', 'ready']),
+  account: accountSummarySchema.nullable(),
+  staff: z
+    .object({
+      role: staffRoleSchema,
+      status: staffStatusSchema,
+      totpEnrolled: z.boolean(),
+      capabilities: z.array(platformCapabilitySchema),
+      recoveryCodesLeft: z.number().int(),
+    })
+    .nullable(),
+  /** Enrolling would make this Account the first Owner (bootstrap list). */
+  bootstrap: z.boolean(),
+  session: z.object({ expiresAt: epochMsSchema, stepUpFresh: z.boolean() }).nullable(),
+  /** False when the environment lacks KLOCKR_SECRET_KEY (enrolment impossible). */
+  configured: z.boolean(),
+});
+export type PlatformMeResponse = z.infer<typeof platformMeResponseSchema>;
+
+/** POST /api/v1/platform/enrol/start — a new authenticator secret (shown once). */
+export const startEnrolmentResponseSchema = z.object({
+  secret: z.string(),
+  otpauthUri: z.string(),
+});
+export type StartEnrolmentResponse = z.infer<typeof startEnrolmentResponseSchema>;
+
+/** A 6-digit authenticator code or (sign-in/step-up only) a recovery code. */
+export const platformCodeRequestSchema = z.object({ code: z.string().trim().min(6).max(20) });
+
+/** POST /api/v1/platform/enrol/confirm — opens the first platform session. */
+export const confirmEnrolmentResponseSchema = z.object({
+  recoveryCodes: z.array(z.string()),
+});
+export type ConfirmEnrolmentResponse = z.infer<typeof confirmEnrolmentResponseSchema>;
+
+/** POST /api/v1/platform/recovery-codes — replaces all recovery codes (shown once). */
+export const recoveryCodesResponseSchema = confirmEnrolmentResponseSchema;
+
+export const staffMemberSchema = z.object({
+  accountId: idSchema,
+  email: z.string(),
+  role: staffRoleSchema,
+  status: staffStatusSchema,
+  totpEnrolled: z.boolean(),
+  addedByEmail: z.string().nullable(),
+  createdAt: epochMsSchema,
+  lastSignInAt: epochMsSchema.nullable(),
+});
+export type StaffMemberDto = z.infer<typeof staffMemberSchema>;
+
+/** GET /api/v1/platform/staff (platform.staff.manage) */
+export const staffListResponseSchema = z.object({ staff: z.array(staffMemberSchema) });
+export type StaffListResponse = z.infer<typeof staffListResponseSchema>;
+
+/** POST /api/v1/platform/staff — add a staff member by e-mail (they enrol on first visit). */
+export const inviteStaffRequestSchema = z.object({
+  email: z.string().trim().min(3).max(254),
+  role: staffRoleSchema,
+});
+
+/** POST /api/v1/platform/staff/:accountId/role */
+export const changeStaffRoleRequestSchema = z.object({ role: staffRoleSchema });

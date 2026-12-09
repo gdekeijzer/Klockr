@@ -141,3 +141,55 @@ export const platformAuditEvents = pgTable(
   },
   (t) => [index('platform_audit_events_at_idx').on(t.at)],
 );
+
+/**
+ * V1.1 (ADR-0014): platform staff. One row per staff member (an Account). TOTP secrets are
+ * sealed with KLOCKR_SECRET_KEY by the server; recovery codes are stored as hashes only.
+ */
+export const platformStaff = pgTable(
+  'platform_staff',
+  {
+    accountId: uuid('account_id')
+      .primaryKey()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    role: text('role').notNull(),
+    status: text('status').notNull(),
+    totpSecret: text('totp_secret'),
+    totpPendingSecret: text('totp_pending_secret'),
+    totpEnrolledAt: tstz('totp_enrolled_at'),
+    totpLastStep: bigint('totp_last_step', { mode: 'number' }),
+    recoveryCodeHashes: jsonb('recovery_code_hashes').$type<string[]>().notNull().default([]),
+    addedBy: uuid('added_by').references(() => accounts.id, { onDelete: 'set null' }),
+    createdAt: tstz('created_at').notNull(),
+    updatedAt: tstz('updated_at').notNull(),
+    lastSignInAt: tstz('last_sign_in_at'),
+  },
+  (t) => [
+    check('platform_staff_role_check', sql`${t.role} in ('support', 'admin', 'owner')`),
+    check('platform_staff_status_check', sql`${t.status} in ('invited', 'active', 'suspended')`),
+  ],
+);
+
+/**
+ * V1.1: platform sessions (second-factor sign-in to /platform), bound to the Account session of
+ * the same browser. Only the SHA-256 hash of the secret is stored.
+ */
+export const platformSessions = pgTable(
+  'platform_sessions',
+  {
+    id: uuid('id').primaryKey(),
+    tokenHash: text('token_hash').notNull().unique(),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    accountSessionId: uuid('account_session_id')
+      .notNull()
+      .references(() => accountSessions.id, { onDelete: 'cascade' }),
+    createdAt: tstz('created_at').notNull(),
+    lastUsedAt: tstz('last_used_at').notNull(),
+    expiresAt: tstz('expires_at').notNull(),
+    stepUpAt: tstz('step_up_at').notNull(),
+    revokedAt: tstz('revoked_at'),
+  },
+  (t) => [index('platform_sessions_account_idx').on(t.accountId)],
+);

@@ -1,5 +1,17 @@
 # Changelog
 
+## V1.1 slice 11a — 2026-12-10 — platform staff login, roles, second factor
+
+- domain: `platform-staff` (roles Support/Admin/Owner as capability bundles, `hasPlatformCapability`, platform session idle/TTL/step-up rules, `canBootstrap`, `checkStaffChange`, recovery/TOTP code formats); `checkImpersonation` now refuses staff targets; `parsePlatformAdmins`/`isPlatformAdmin` replaced by `parseBootstrapAdmins`;
+- application: staff service (`getPlatformMe`, enrolment, `signInPlatform`, `authenticatePlatform`, `stepUpPlatform`, recovery codes, staff management, `resetSecondFactorFromCli`); support use cases take a `StaffContext` and check capabilities; impersonation valid only while the staff member holds `platform.impersonate`; ports `PlatformStaffRepository`, `TotpService`, `SecretBox`; token kind `platform`;
+- contracts: platform staff DTOs, `SystemHealthDto.warnings`, error code `step_up_required`;
+- db: migration `0014_platform_staff`; `PgPlatformStaffStore`; housekeeping purges old platform sessions;
+- server: RFC 6238 TOTP and AES-256-GCM adapters, `KLOCKR_SECRET_KEY`, platform cookie, new `/api/v1/platform/*` endpoints, per-Account code limit, `dist/platform-cli.js reset-2fa`;
+- web: `/platform` gate (sign in → set up authenticator → recovery codes → code), step-up dialog, Platform staff panel, role-aware panels, configuration warnings;
+- deploy: `KLOCKR_SECRET_KEY` in ACC/PRD Compose (empty by default), upgrade runbook;
+- tests: 556 unit/component, 41 PostgreSQL integration, 20 Playwright E2E;
+- docs: ADR-0014 implementation, API_CONTRACT, SECURITY_MODEL, AUTH_RBAC, DATA_MODEL, IDENTITY_AUTH_LIFECYCLE, ADMIN_PORTAL, V1_1_PLATFORM_ADMIN, DEPLOYMENT_UGREEN_ACC/PRD.
+
 ## M6 slice 6d — 2026-12-08 — platform support, impersonation
 
 - domain: `parsePlatformAdmins`, `isPlatformAdmin`, `checkImpersonation`, `IMPERSONATION_TTL_MS`, `PlatformAuditRecord`; `AccountSession.impersonatedBy`, `ActorRef.impersonatedBy`;

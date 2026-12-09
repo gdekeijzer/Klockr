@@ -20,8 +20,9 @@ export class ApiServer {
         MIGRATE_ON_START: 'true',
         // M6: magic links point at the web app under test.
         KLOCKR_PUBLIC_URL: 'http://localhost:3000',
-        // M6 support: the Platform Admin of the support E2E test.
+        // V1.1: bootstrap list and a fixed, test-only key that seals staff TOTP secrets.
         KLOCKR_PLATFORM_ADMINS: 'e2e-support@example.com',
+        KLOCKR_SECRET_KEY: Buffer.alloc(32, 9).toString('base64'),
         DATABASE_URL:
           process.env.DATABASE_URL ?? 'postgres://klockr:klockr@localhost:54329/klockr_dev',
       },

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import pg from 'pg';
 import { ApiServer } from './server';
+import { totpCode } from './totp';
 
 const server = new ApiServer();
 const db = new pg.Pool({
@@ -182,7 +183,7 @@ test('M6: an API credential lets an integration start a timer, until it is revok
   await integration.dispose();
 });
 
-test('M6: support inspects read-only, impersonates with a reason under a banner, and exits', async ({
+test('M6/V1.1: staff sets up two-factor sign-in, inspects, impersonates under a banner, and exits', async ({
   page,
   browser,
 }) => {
@@ -191,6 +192,23 @@ test('M6: support inspects read-only, impersonates with a reason under a banner,
   const customerPage = await customer.newPage();
   const showId = await claimedShow(customerPage, owner);
   await customer.close();
+
+  // The E2E database is shared between runs (and with other test suites): make the support
+  // account an invited Owner without a second factor, as an Owner invite or the break-glass
+  // reset would. It then sets up its authenticator below.
+  await db.query(
+    `insert into accounts (id, email, created_at) values ($1, $2, now())
+       on conflict (email) do nothing`,
+    [crypto.randomUUID(), 'e2e-support@example.com'],
+  );
+  await db.query(
+    `insert into platform_staff (account_id, role, status, created_at, updated_at)
+       select id, 'owner', 'invited', now(), now() from accounts where email = $1
+     on conflict (account_id) do update set status = 'invited', totp_secret = null,
+       totp_pending_secret = null, totp_enrolled_at = null, totp_last_step = null,
+       recovery_code_hashes = '[]'::jsonb`,
+    ['e2e-support@example.com'],
+  );
 
   await page.goto('/login?returnTo=/platform');
   await page.getByLabel('E-mail address').fill('e2e-support@example.com');
@@ -202,7 +220,19 @@ test('M6: support inspects read-only, impersonates with a reason under a banner,
   await page.goto(await mailedLink('e2e-support@example.com', since));
   await page.getByTestId('confirm-sign-in').click();
   await expect(page).toHaveURL(/\/platform$/);
+
+  // V1.1: the account alone does not open the portal; set up the authenticator first.
+  await expect(page.getByRole('heading', { name: 'Set up two-factor sign-in' })).toBeVisible();
+  await page.getByRole('button', { name: 'Set up authenticator' }).click();
+  const secret = (await page.getByTestId('totp-secret').textContent()) ?? '';
+  await page.getByLabel('Authenticator code').fill(totpCode(secret));
+  await page.getByRole('button', { name: 'Confirm and open the portal' }).click();
+  await expect(page.getByTestId('recovery-codes').getByRole('listitem')).toHaveCount(10);
+  await page.getByLabel('I have stored these codes').check();
+  await page.getByRole('button', { name: 'Continue to the portal' }).click();
   await expect(page.getByTestId('overview')).toBeVisible();
+  await expect(page.getByTestId('staff-role')).toHaveText('owner');
+  await expect(page.getByTestId('staff-panel')).toBeVisible();
   await expect(page.getByTestId('support-banner')).toHaveCount(0);
   // M7 System panel: live server facts (the E2E run has no worker, so no heartbeat check).
   await expect(page.getByTestId('support-system')).toBeVisible();

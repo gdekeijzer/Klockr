@@ -3,8 +3,8 @@ import {
   claimShow,
   getAccountOverview,
   endImpersonation,
+  getPlatformMe,
   logout,
-  platformAdminOf,
   requestMagicLink,
   verifyMagicLink,
   type AppError,
@@ -22,6 +22,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import {
   anonymousManagementFromCookies,
+  clearPlatformCookie,
   clearSupportCookies,
   eventOwnerFromCookies,
   impersonationFromCookies,
@@ -87,15 +88,16 @@ export function registerAccountRoutes(app: FastifyInstance, options: ApiOptions)
     // context); the admin's own session stays.
     const acting = await impersonationFromCookies(request.cookies, services);
     const own = await ownSessionFromCookies(request.cookies, services);
-    const admin = platformAdminOf(own, services);
-    if (acting && admin) {
-      await endImpersonation(admin, acting, services);
+    if (acting && own) {
+      await endImpersonation(own.account, acting, services);
       clearSupportCookies(reply);
       return reply.code(204).send();
     }
     const token = request.cookies[SESSION_COOKIE];
     if (token) await logout(token, services);
+    // The platform session is bound to the Account session: it ends with it.
     reply.clearCookie(SESSION_COOKIE, { path: '/' });
+    clearPlatformCookie(reply);
     clearSupportCookies(reply);
     return reply.code(204).send();
   });
@@ -125,7 +127,9 @@ export function registerAccountRoutes(app: FastifyInstance, options: ApiOptions)
           : [],
       ),
       support: {
-        platformAdmin: platformAdminOf(own, services) !== null,
+        platformAdmin: own
+          ? (await getPlatformMe(own, undefined, services)).next !== 'none'
+          : false,
         impersonation: session.impersonator
           ? {
               adminEmail: session.impersonator.email,

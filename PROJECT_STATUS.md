@@ -8,7 +8,8 @@
 
 - V1.0 is on ACC but not yet considered MVP-ready by the product owner; PRD goes live with V1.1 or V1.2.
 - Design: `docs/V1_1_PLATFORM_ADMIN.md`, ADR-0014; decisions D1–D10 accepted (OPEN_QUESTIONS #51–#60, #28).
-- Planned slices 11a–11f (staff login/roles, portal shell and accounts, Shows/Events/access, abuse and audit, system and settings, V1.0 MVP details + security review). Not started.
+- Planned slices 11a–11f (staff login/roles, portal shell and accounts, Shows/Events/access, abuse and audit, system and settings, V1.0 MVP details + security review).
+- **11a delivered (2026-12-10):** platform staff (Support/Admin/Owner), mandatory TOTP + recovery codes, platform session with step-up, bootstrap only while no Owner exists, Platform staff panel, break-glass CLI; migration `0014_platform_staff`. ACC needs `KLOCKR_SECRET_KEY` (runbook in DEPLOYMENT_UGREEN_ACC). Next: 11b.
 
 ## GUI / brand pass V2 (2026-12-09) — not a milestone
 

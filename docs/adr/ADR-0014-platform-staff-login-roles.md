@@ -24,6 +24,10 @@ V1 (ADR-0012 §10) designates Platform Admins by e-mail in `KLOCKR_PLATFORM_ADMI
 - Additive migrations (`platform_staff`, `platform_sessions`); the V1 env-based check is removed after migration to the staff table.
 - Recovery when all Owners lose their second factor: an operator with server access re-enables bootstrap (documented runbook), which is audited.
 
+## Implementation (slice 11a, 2026-12-10)
+
+Domain `account/platform-staff.ts`; application `platform/staff-service.ts`; migration `0014_platform_staff`; server adapters `infra/totp.ts` (RFC 6238) and `infra/secret-box.ts` (AES-256-GCM); routes in `http/platform-routes.ts`; break-glass `src/platform-cli.ts`; web `/platform` gate, step-up dialog and Platform staff panel. QR codes for setup and passkeys are not part of 11a.
+
 ## Alternatives considered
 
 - **Keep the env list, add TOTP only:** no staff management without redeploy; rejected by ADR-0012.

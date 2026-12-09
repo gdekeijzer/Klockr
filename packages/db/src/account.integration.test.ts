@@ -30,9 +30,18 @@ import {
   GrantAuthorizer,
   requestMagicLink,
   verifyMagicLink,
+  authenticatePlatform,
+  signInPlatform,
+  setStaffSuspended,
   type AccountDeps,
+  type StaffRecord,
 } from '@klockr/application';
-import { FakeTokenService, RecordingEventPublisher } from '@klockr/application/testing';
+import {
+  FakeSecretBox,
+  FakeTokenService,
+  FakeTotp,
+  RecordingEventPublisher,
+} from '@klockr/application/testing';
 import { AccountId, EventId, ManualClock, MINUTE_MS, ShowId } from '@klockr/domain';
 import { randomUUID } from 'node:crypto';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -43,6 +52,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PgAccountStore } from './account-store';
 import { PgLifecycleStore } from './lifecycle-store';
 import { PgPlatformStore } from './platform-store';
+import { PgPlatformStaffStore } from './staff-store';
 import { createDatabase, type DatabaseHandle } from './client';
 import { migrationsFolder, runMigrations } from './migrate';
 import { PgIdempotencyStore, PgShowStore } from './repositories';
@@ -63,6 +73,30 @@ beforeAll(async () => {
 afterAll(async () => {
   await handle.close();
 });
+
+/** An active, enrolled staff record whose TOTP secret is `S1` (FakeSecretBox / FakeTotp). */
+function staffRecord(
+  accountId: AccountId,
+  email: string,
+  role: StaffRecord['role'],
+  now: number,
+): StaffRecord {
+  return {
+    accountId,
+    email,
+    role,
+    status: 'active',
+    totpEnrolledAt: now,
+    addedBy: null,
+    createdAt: now,
+    updatedAt: now,
+    lastSignInAt: null,
+    totpSecret: 'sealed:S1',
+    totpPendingSecret: null,
+    totpLastStep: null,
+    recoveryCodeHashes: ['h1', 'h2'],
+  };
+}
 
 /** Fresh adapters per call = a server restart (nothing kept in memory). */
 function services(clock: ManualClock, db: DatabaseHandle = handle): AccountDeps {
@@ -307,9 +341,13 @@ describe('M6 collaboration on PostgreSQL', () => {
   it('platform support: inspect, revoke and impersonate with a persisted, attributed audit trail', async () => {
     const { showId, scope, owner } = await claimedShow();
     const adminEmail = uniqueEmail();
+    const staff = new PgPlatformStaffStore(handle.db);
     const deps = {
       ...services(clock),
-      platformAdmins: [adminEmail],
+      staff,
+      totp: new FakeTotp(),
+      secretBox: new FakeSecretBox(),
+      bootstrapAdmins: [],
       platform: new PgPlatformStore(handle.db),
       lifecycle: new PgLifecycleStore(handle.db),
     };
@@ -317,7 +355,12 @@ describe('M6 collaboration on PostgreSQL', () => {
     await requestMagicLink({ email: adminEmail }, deps);
     const signedIn = await verifyMagicLink(await linkTokenFor(adminEmail), deps);
     if (!signedIn.ok) throw new Error('admin login');
-    const admin = signedIn.value.account;
+    const own = must(await authenticateSession(signedIn.value.sessionToken, deps));
+    await staff.saveStaff(staffRecord(own.account.id, adminEmail, 'support', clock.now()), null);
+    clock.advance(30_000);
+    const opened = await signInPlatform(own, FakeTotp.code('S1', clock.now()), deps);
+    if (!opened.ok) throw new Error(opened.error.message);
+    const admin = must(await authenticatePlatform(own, opened.value.token, deps));
     const jan = must(await deps.accounts.findAccountById(AccountId(owner.actor.id)));
 
     const overview = await getSupportOverview(admin, deps);
@@ -342,15 +385,15 @@ describe('M6 collaboration on PostgreSQL', () => {
     );
     if (!started.ok) throw new Error(started.error.message);
     const acting = must(await authenticateSession(started.value.token, deps));
-    expect(acting.actor).toEqual({ kind: 'user', id: jan.id, impersonatedBy: admin.id });
+    expect(acting.actor).toEqual({ kind: 'user', id: jan.id, impersonatedBy: admin.account.id });
     await createRoleLink(scope, { role: 'viewer' }, { actor: acting.actor }, deps);
     const { rows } = await handle.pool.query<{ actor_impersonated_by: string | null }>(
       `select actor_impersonated_by from audit_events
         where show_id = $1 and action = 'role_link.create' order by seq desc limit 1`,
       [showId],
     );
-    expect(rows[0]?.actor_impersonated_by).toBe(admin.id);
-    expect((await endImpersonation(admin, acting, deps)).ok).toBe(true);
+    expect(rows[0]?.actor_impersonated_by).toBe(admin.account.id);
+    expect((await endImpersonation(admin.account, acting, deps)).ok).toBe(true);
     expect(await authenticateSession(started.value.token, deps)).toBeNull();
 
     const trail = await listPlatformAudit(admin, deps);
@@ -362,7 +405,85 @@ describe('M6 collaboration on PostgreSQL', () => {
       'support.impersonation.start',
       'support.grant.revoke',
       'support.show.view',
+      'staff.signin',
     ]);
+  });
+
+  it('platform staff: record, bound sessions, suspension ends platform and impersonation access', async () => {
+    const staff = new PgPlatformStaffStore(handle.db);
+    const deps = {
+      ...services(clock),
+      staff,
+      totp: new FakeTotp(),
+      secretBox: new FakeSecretBox(),
+      bootstrapAdmins: [],
+      platform: new PgPlatformStore(handle.db),
+      lifecycle: new PgLifecycleStore(handle.db),
+    };
+    async function signedIn(email: string) {
+      clock.advance(1_000);
+      await requestMagicLink({ email }, deps);
+      const verified = await verifyMagicLink(await linkTokenFor(email), deps);
+      if (!verified.ok) throw new Error('login');
+      return must(await authenticateSession(verified.value.sessionToken, deps));
+    }
+    const ownerEmail = uniqueEmail();
+    const memberEmail = uniqueEmail();
+    const ownerOwn = await signedIn(ownerEmail);
+    const memberOwn = await signedIn(memberEmail);
+    await staff.saveStaff(staffRecord(ownerOwn.account.id, ownerEmail, 'owner', clock.now()), null);
+    await staff.saveStaff(
+      {
+        ...staffRecord(memberOwn.account.id, memberEmail, 'support', clock.now()),
+        addedBy: ownerOwn.account.id,
+      },
+      null,
+    );
+    expect(await staff.findStaff(memberOwn.account.id)).toMatchObject({
+      email: memberEmail,
+      role: 'support',
+      status: 'active',
+      totpSecret: 'sealed:S1',
+      recoveryCodeHashes: ['h1', 'h2'],
+      addedBy: ownerOwn.account.id,
+    });
+    expect(await staff.countActiveOwners()).toBeGreaterThanOrEqual(1);
+    const existing = await staff.ensureAccount({
+      id: AccountId(randomUUID()),
+      email: memberEmail,
+      displayName: null,
+      createdAt: clock.now(),
+      lastLoginAt: null,
+    });
+    expect(existing.id).toBe(memberOwn.account.id);
+
+    clock.advance(30_000);
+    const ownerSession = await signInPlatform(ownerOwn, FakeTotp.code('S1', clock.now()), deps);
+    const memberSession = await signInPlatform(memberOwn, FakeTotp.code('S1', clock.now()), deps);
+    if (!ownerSession.ok || !memberSession.ok) throw new Error('platform sign-in');
+    const owner = must(await authenticatePlatform(ownerOwn, ownerSession.value.token, deps));
+    // Bound to the Account session it was opened in.
+    expect(await authenticatePlatform(ownerOwn, memberSession.value.token, deps)).toBeNull();
+    expect(await authenticatePlatform(memberOwn, memberSession.value.token, deps)).not.toBeNull();
+    const jan = await signedIn(uniqueEmail());
+    const member = must(await authenticatePlatform(memberOwn, memberSession.value.token, deps));
+    const started = await startImpersonation(
+      member,
+      { accountId: jan.account.id, reason: 'Ticket 99' },
+      deps,
+    );
+    if (!started.ok) throw new Error(started.error.message);
+    expect(await authenticateSession(started.value.token, deps)).not.toBeNull();
+
+    expect((await setStaffSuspended(owner, memberOwn.account.id, true, deps)).ok).toBe(true);
+    expect(await authenticatePlatform(memberOwn, memberSession.value.token, deps)).toBeNull();
+    expect(await authenticateSession(started.value.token, deps)).toBeNull();
+    expect((await staff.findStaff(memberOwn.account.id))?.status).toBe('suspended');
+    const { rows } = await handle.pool.query<{ action: string }>(
+      `select action from platform_audit_events where target_id = $1 order by seq`,
+      [memberOwn.account.id],
+    );
+    expect(rows.map((r) => r.action)).toEqual(['staff.signin', 'staff.suspend']);
   });
 
   it('an invitation is accepted once (concurrently), creates the Account and the member grant', async () => {

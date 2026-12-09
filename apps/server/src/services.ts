@@ -1,6 +1,8 @@
 import {
   GrantAuthorizer,
+  type PlatformStaffRepository,
   type PlatformSupportRepository,
+  type SecretBox,
   type SupportDeps,
   type AccountRepository,
   type ClaimRepository,
@@ -20,6 +22,7 @@ import {
 import type { Clock } from '@klockr/domain';
 import { randomUUID } from 'node:crypto';
 import { NodeTokenService } from './infra/tokens';
+import { NodeTotpService } from './infra/totp';
 
 export interface Persistence {
   readonly store: ShowRepository &
@@ -36,6 +39,8 @@ export interface Persistence {
   readonly platform: PlatformSupportRepository;
   /** M7: anonymous lifecycle (activity, cleanup queue, restore). */
   readonly lifecycle: LifecycleRepository;
+  /** V1.1: platform staff and platform sessions (ADR-0014). */
+  readonly staff: PlatformStaffRepository;
 }
 
 /** Composition root for the application layer. Adapters in, use-case dependencies out. */
@@ -48,10 +53,12 @@ export function createServices(options: {
   readonly onPublishError?: (error: unknown) => void;
   /** Public origin for links in e-mails (`KLOCKR_PUBLIC_URL`); never the request Host. */
   readonly publicUrl?: string | null;
-  /** M6: normalized Platform Admin e-mail addresses (`KLOCKR_PLATFORM_ADMINS`). */
-  readonly platformAdmins?: readonly string[];
+  /** V1.1 bootstrap list (`KLOCKR_PLATFORM_ADMINS`, normalized). */
+  readonly bootstrapAdmins?: readonly string[];
+  /** V1.1: seals staff TOTP secrets (`KLOCKR_SECRET_KEY`); null = platform login unavailable. */
+  readonly secretBox?: SecretBox | null;
 }): SupportDeps {
-  const { store, idempotency, accounts, platform, lifecycle } = options.persistence;
+  const { store, idempotency, accounts, platform, lifecycle, staff } = options.persistence;
   return {
     clock: options.clock,
     shows: store,
@@ -74,7 +81,10 @@ export function createServices(options: {
     publicUrl: options.publicUrl ?? null,
     platform,
     lifecycle,
-    platformAdmins: options.platformAdmins ?? [],
+    staff,
+    totp: new NodeTotpService(),
+    secretBox: options.secretBox ?? null,
+    bootstrapAdmins: options.bootstrapAdmins ?? [],
     ...(options.onPublishError ? { onPublishError: options.onPublishError } : {}),
   };
 }

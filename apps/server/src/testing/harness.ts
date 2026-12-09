@@ -1,3 +1,4 @@
+import type { SecretBox } from '@klockr/application';
 import {
   InMemoryIdempotencyStore,
   InMemoryLifecycle,
@@ -14,6 +15,7 @@ import type { AddressInfo } from 'node:net';
 import { io as ioClient, type Socket } from 'socket.io-client';
 import { buildApp } from '../app';
 import { ServerMetrics } from '../infra/metrics';
+import { AesGcmSecretBox } from '../infra/secret-box';
 import { RealtimeHub } from '../realtime/hub';
 import { attachRealtime } from '../realtime/socket';
 import { createServices, type Persistence } from '../services';
@@ -26,7 +28,10 @@ export async function startTestServer(
     clock?: Clock;
     persistence?: Persistence;
     publicUrl?: string | null;
+    /** V1.1 bootstrap list (`KLOCKR_PLATFORM_ADMINS`). */
     platformAdmins?: readonly string[];
+    /** V1.1: seal staff secrets (default: a test key). Pass null to test "not configured". */
+    secretBox?: SecretBox | null;
   } = {},
 ) {
   const clock = options.clock ?? systemClock;
@@ -37,6 +42,7 @@ export async function startTestServer(
     accounts: store,
     platform: store,
     lifecycle: new InMemoryLifecycle(),
+    staff: store,
   };
   const hub = new RealtimeHub(clock);
   const services = createServices({
@@ -45,7 +51,11 @@ export async function startTestServer(
     presence: hub,
     persistence,
     publicUrl: options.publicUrl === undefined ? 'http://localhost:3000' : options.publicUrl,
-    platformAdmins: options.platformAdmins ?? [],
+    bootstrapAdmins: options.platformAdmins ?? [],
+    secretBox:
+      options.secretBox === undefined
+        ? new AesGcmSecretBox(Buffer.alloc(32, 1))
+        : options.secretBox,
   });
   const metrics = new ServerMetrics(clock.now());
   const app = await buildApp({ version: 'test', logLevel: 'silent', clock, services, metrics });

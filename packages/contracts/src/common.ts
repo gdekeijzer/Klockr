@@ -54,6 +54,8 @@ export const errorCodeSchema = z.enum([
   'rate_limited',
   /** M6: the feature needs configuration this environment lacks (e.g. KLOCKR_PUBLIC_URL). */
   'not_configured',
+  /** V1.1: the action needs a fresh second-factor confirmation (platform step-up). */
+  'step_up_required',
   'revision_conflict',
   'invalid_transition',
   'idempotency_conflict',

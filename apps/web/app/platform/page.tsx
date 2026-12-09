@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
-import { SupportPortal } from './support-portal';
+import { PlatformGate } from './platform-gate';
 
-export const metadata: Metadata = { title: 'Support — KLOCKR' };
+export const metadata: Metadata = { title: 'Platform — KLOCKR' };
 
 export default function PlatformPage() {
-  return <SupportPortal />;
+  return <PlatformGate />;
 }

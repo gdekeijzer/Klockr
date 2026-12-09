@@ -1,5 +1,9 @@
 import type { InMemoryLifecycle } from '@klockr/application/testing';
 import {
+  confirmEnrolmentResponseSchema,
+  platformMeResponseSchema,
+  staffListResponseSchema,
+  startEnrolmentResponseSchema,
   lifecycleQueueResponseSchema,
   systemHealthSchema,
   meResponseSchema,
@@ -7,6 +11,7 @@ import {
   supportShowDetailSchema,
 } from '@klockr/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
+import { base32Decode, hotp } from '../infra/totp';
 import { cookieFrom, nextEvent, startTestServer } from '../testing/harness';
 
 function must<T>(value: T | null | undefined): T {
@@ -70,20 +75,61 @@ async function claimedShow(s: Server) {
 
 const ADMIN = 'support@klockr.example';
 
+/** The current authenticator code for a base32 secret (RFC 6238, 30-second steps). */
+function totpNow(secret: string, offsetSteps = 0): string {
+  return hotp(base32Decode(secret), Math.floor(Date.now() / 30_000) + offsetSteps);
+}
+
+/**
+ * Sign in and set up two-factor sign-in (bootstrap Owner or invited staff): returns the cookies
+ * of the Account session plus the platform session, and the authenticator secret.
+ */
+async function staffLoginWithSecret(s: Server, email: string) {
+  const session = await login(s, email);
+  const started = await s.app.inject({
+    method: 'POST',
+    url: '/api/v1/platform/enrol/start',
+    headers: { cookie: session },
+  });
+  expect(started.statusCode).toBe(200);
+  const { secret } = startEnrolmentResponseSchema.parse(started.json());
+  const confirmed = await s.app.inject({
+    method: 'POST',
+    url: '/api/v1/platform/enrol/confirm',
+    headers: { cookie: session },
+    payload: { code: totpNow(secret) },
+  });
+  expect(confirmed.statusCode).toBe(200);
+  const platform = cookiesFrom(confirmed.headers['set-cookie']);
+  return {
+    cookie: `${session}; ${platform}`,
+    session,
+    secret,
+    setCookie: confirmed.headers['set-cookie'],
+    recoveryCodes: confirmEnrolmentResponseSchema.parse(confirmed.json()).recoveryCodes,
+  };
+}
+
+async function staffLogin(s: Server, email: string): Promise<string> {
+  return (await staffLoginWithSecret(s, email)).cookie;
+}
+
 async function me(s: Server, cookie: string) {
   const res = await s.app.inject({ method: 'GET', url: '/api/v1/me', headers: { cookie } });
   return res.statusCode === 200 ? meResponseSchema.parse(res.json()) : res.statusCode;
 }
 
 describe('M6 platform support HTTP API', () => {
-  it('only a configured Platform Admin reaches the support API, never via Show RBAC', async () => {
+  it('only staff in a platform session reach the support API, never via Show RBAC', async () => {
     server = await startTestServer({ platformAdmins: [ADMIN] });
     const { showId, session } = await claimedShow(server);
-    const admin = await login(server, ADMIN);
+    const { cookie: admin, session: adminSession } = await staffLoginWithSecret(server, ADMIN);
     const get = (url: string, cookie?: string) =>
       must(server).app.inject({ method: 'GET', url, headers: cookie ? { cookie } : {} });
     expect((await get('/api/v1/platform/overview')).statusCode).toBe(401);
     expect((await get('/api/v1/platform/overview', session)).statusCode).toBe(403);
+    // The Account session alone (no second factor) is not enough.
+    expect((await get('/api/v1/platform/overview', adminSession)).statusCode).toBe(403);
     expect((await get('/api/v1/platform/overview', admin)).statusCode).toBe(200);
     // Platform Admin is not a Show capability.
     expect((await get(`/api/v1/shows/${showId}/state`, admin)).statusCode).toBe(401);
@@ -101,7 +147,7 @@ describe('M6 platform support HTTP API', () => {
   it('support revokes a compromised share: the Board is cut off, both trails record it', async () => {
     server = await startTestServer({ platformAdmins: [ADMIN] });
     const { showId, boardShareToken } = await claimedShow(server);
-    const admin = await login(server, ADMIN);
+    const admin = await staffLogin(server, ADMIN);
     const detail = supportShowDetailSchema.parse(
       (
         await server.app.inject({
@@ -134,7 +180,7 @@ describe('M6 platform support HTTP API', () => {
   it('impersonation: explicit, bound to the admin session, attributable, and exit cuts it off', async () => {
     server = await startTestServer({ platformAdmins: [ADMIN] });
     const { showId, session } = await claimedShow(server);
-    const admin = await login(server, ADMIN);
+    const admin = await staffLogin(server, ADMIN);
     const janId = must(
       [...server.store.accounts.values()].find((a) => a.email === 'jan@example.com'),
     ).id;
@@ -215,7 +261,7 @@ describe('M6 platform support HTTP API', () => {
         })
       ).json(),
     );
-    expect(trail.events.map((e) => e.action)).toEqual([
+    expect(trail.events.map((e) => e.action).filter((a) => a.startsWith('support.'))).toEqual([
       'support.impersonation.end',
       'support.impersonation.start',
     ]);
@@ -238,7 +284,7 @@ describe('M7 platform lifecycle HTTP API', () => {
       deletedAt: now - 86_400_000,
       shows: 1,
     });
-    const admin = await login(server, ADMIN);
+    const admin = await staffLogin(server, ADMIN);
     const user = await login(server, 'jan@example.com');
 
     const denied = await server.app.inject({
@@ -313,7 +359,7 @@ describe('M7 platform System panel API', () => {
     });
     expect(denied.statusCode).toBe(403);
 
-    const admin = await login(server, ADMIN);
+    const admin = await staffLogin(server, ADMIN);
     const res = await server.app.inject({
       method: 'GET',
       url: '/api/v1/platform/system',
@@ -327,5 +373,154 @@ describe('M7 platform System panel API', () => {
     expect(system.commands.total).toBe(1);
     expect(system.commands.byStatus[String(command.statusCode)]).toBe(1);
     expect(system.worker).toMatchObject({ version: 'abc', status: 'ok' });
+  });
+});
+
+describe('V1.1 platform staff login HTTP API (ADR-0014)', () => {
+  const meOf = async (s: Server, cookie: string) =>
+    platformMeResponseSchema.parse(
+      (
+        await s.app.inject({ method: 'GET', url: '/api/v1/platform/me', headers: { cookie } })
+      ).json(),
+    );
+
+  it('walks sign in → enrol → ready, with a strict HttpOnly cookie bound to the session', async () => {
+    server = await startTestServer({ platformAdmins: [ADMIN] });
+    expect((await meOf(server, '')).next).toBe('sign_in');
+    const jan = await login(server, 'jan@example.com');
+    expect((await meOf(server, jan)).next).toBe('none');
+    const enrol = await server.app.inject({
+      method: 'POST',
+      url: '/api/v1/platform/enrol/start',
+      headers: { cookie: jan },
+    });
+    expect(enrol.statusCode).toBe(403);
+
+    const first = await login(server, ADMIN);
+    expect(await meOf(server, first)).toMatchObject({ next: 'enrol', bootstrap: true });
+    const { cookie, session, setCookie, recoveryCodes } = await staffLoginWithSecret(server, ADMIN);
+    const header = (Array.isArray(setCookie) ? setCookie : [setCookie ?? '']).join('\n');
+    expect(header).toMatch(/klockr_platform=klx_[^;]+;.*HttpOnly/i);
+    expect(header).toMatch(/SameSite=Strict/i);
+    expect(recoveryCodes).toHaveLength(10);
+    expect(await meOf(server, cookie)).toMatchObject({
+      next: 'ready',
+      staff: { role: 'owner', status: 'active', totpEnrolled: true },
+    });
+    // The platform cookie in another browser (another Account session) is worthless.
+    const otherBrowser = await login(server, ADMIN);
+    const platformOnly = cookie.replace(session, '').replace(/^; /, '');
+    expect((await meOf(server, `${otherBrowser}; ${platformOnly}`)).next).toBe('verify');
+
+    // Signing out of the platform keeps the Account session.
+    const out = await server.app.inject({
+      method: 'POST',
+      url: '/api/v1/platform/session/end',
+      headers: { cookie },
+    });
+    expect(out.statusCode).toBe(204);
+    expect((await meOf(server, cookie)).next).toBe('verify');
+    // A recovery code opens a new platform session.
+    const again = await server.app.inject({
+      method: 'POST',
+      url: '/api/v1/platform/session',
+      headers: { cookie: session },
+      payload: { code: recoveryCodes[0] },
+    });
+    expect(again.statusCode).toBe(204);
+  });
+
+  it('pauses after five wrong codes per account', async () => {
+    server = await startTestServer({ platformAdmins: [ADMIN] });
+    const { session } = await staffLoginWithSecret(server, ADMIN);
+    const attempt = (code: string) =>
+      must(server).app.inject({
+        method: 'POST',
+        url: '/api/v1/platform/session',
+        headers: { cookie: session },
+        payload: { code },
+      });
+    for (let i = 0; i < 5; i++) expect((await attempt('000000')).statusCode).toBe(400);
+    const paused = await attempt('000000');
+    expect(paused.statusCode).toBe(429);
+  });
+
+  it('staff management needs the Owner role and a fresh step-up; the list never leaks secrets', async () => {
+    server = await startTestServer({ platformAdmins: [ADMIN] });
+    const { cookie: owner, secret } = await staffLoginWithSecret(server, ADMIN);
+    const invite = (cookie: string, email: string, role = 'support') =>
+      must(server).app.inject({
+        method: 'POST',
+        url: '/api/v1/platform/staff',
+        headers: { cookie },
+        payload: { email, role },
+      });
+    expect((await invite(owner, 'ana@klockr.example')).statusCode).toBe(201);
+    expect(server.store.outbox.at(-1)?.email.to).toBe('ana@klockr.example');
+    const ana = await staffLogin(server, 'ana@klockr.example');
+    // Support staff cannot manage staff.
+    expect((await invite(ana, 'bob@klockr.example')).statusCode).toBe(403);
+    const list = await server.app.inject({
+      method: 'GET',
+      url: '/api/v1/platform/staff',
+      headers: { cookie: owner },
+    });
+    const staff = staffListResponseSchema.parse(list.json()).staff;
+    expect(staff.map((m) => [m.email, m.role, m.status])).toEqual([
+      [ADMIN, 'owner', 'active'],
+      ['ana@klockr.example', 'support', 'active'],
+    ]);
+    expect(JSON.stringify(list.json())).not.toMatch(
+      /totpSecret|PendingSecret|LastStep|recoveryCode|Hash|v1\./,
+    );
+
+    // Outside the step-up window an Owner must confirm with a code first.
+    const ownerId = must([...server.store.accounts.values()].find((a) => a.email === ADMIN)).id;
+    for (const entry of server.store.platformSessions.values()) {
+      if (entry.session.accountId === ownerId) {
+        server.store.platformSessions.set(entry.session.id, {
+          ...entry,
+          session: { ...entry.session, stepUpAt: entry.session.stepUpAt - 11 * 60_000 },
+        });
+      }
+    }
+    const stale = await invite(owner, 'bob@klockr.example');
+    expect(stale.statusCode).toBe(403);
+    expect(stale.json()).toMatchObject({ error: { code: 'step_up_required' } });
+    const stepUp = await server.app.inject({
+      method: 'POST',
+      url: '/api/v1/platform/step-up',
+      headers: { cookie: owner },
+      payload: { code: totpNow(secret, 1) },
+    });
+    expect(stepUp.statusCode).toBe(204);
+    expect((await invite(owner, 'bob@klockr.example')).statusCode).toBe(201);
+
+    const anaId = must(staff.find((m) => m.email === 'ana@klockr.example')).accountId;
+    const suspend = await server.app.inject({
+      method: 'POST',
+      url: `/api/v1/platform/staff/${anaId}/suspend`,
+      headers: { cookie: owner },
+    });
+    expect(suspend.statusCode).toBe(200);
+    expect((await meOf(server, ana)).next).toBe('none');
+    const self = await server.app.inject({
+      method: 'POST',
+      url: `/api/v1/platform/staff/${ownerId}/remove`,
+      headers: { cookie: owner },
+    });
+    expect(self.statusCode).toBe(400);
+  });
+
+  it('reports a missing KLOCKR_SECRET_KEY instead of enrolling', async () => {
+    server = await startTestServer({ platformAdmins: [ADMIN], secretBox: null });
+    const session = await login(server, ADMIN);
+    expect((await meOf(server, session)).configured).toBe(false);
+    const started = await server.app.inject({
+      method: 'POST',
+      url: '/api/v1/platform/enrol/start',
+      headers: { cookie: session },
+    });
+    expect(started.statusCode).toBe(503);
   });
 });

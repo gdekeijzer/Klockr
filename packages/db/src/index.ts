@@ -5,3 +5,4 @@ export * from './repositories';
 export * from './account-store';
 export * from './platform-store';
 export * from './lifecycle-store';
+export * from './staff-store';

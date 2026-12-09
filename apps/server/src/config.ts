@@ -17,10 +17,15 @@ const envSchema = z.object({
    */
   KLOCKR_PUBLIC_URL: z.url().optional(),
   /**
-   * M6 support (V1): comma-separated e-mail addresses of Platform Admins. Empty = no support
-   * portal. V1.1 replaces this with a real Platform Admin login (OPEN_QUESTIONS #51).
+   * V1.1 bootstrap list (ADR-0014): comma-separated e-mail addresses that may enrol themselves
+   * as the first platform Owner while no active Owner exists. No effect afterwards.
    */
   KLOCKR_PLATFORM_ADMINS: z.string().optional(),
+  /**
+   * V1.1: 32-byte key (base64 or hex) that seals platform staff TOTP secrets at rest. One per
+   * environment, never in the repository. Without it nobody can enrol or sign in to /platform.
+   */
+  KLOCKR_SECRET_KEY: z.string().optional(),
 });
 
 export type ServerConfig = z.infer<typeof envSchema>;

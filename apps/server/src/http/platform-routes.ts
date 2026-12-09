@@ -1,12 +1,27 @@
 import {
+  authenticatePlatform,
+  changeStaffRole,
+  confirmEnrolment,
   endImpersonation,
+  endPlatformSession,
   getLifecycleQueue,
+  getPlatformMe,
   getSystemHealth,
   getSupportOverview,
   getSupportShow,
+  inviteStaff,
   listPlatformAudit,
-  platformAdminOf,
+  listStaff,
+  regenerateRecoveryCodes,
+  removeStaff,
+  resetStaffSecondFactor,
   restoreScopeAsSupport,
+  setStaffSuspended,
+  signInPlatform,
+  startEnrolment,
+  stepUpPlatform,
+  type OpenedPlatformSession,
+  type StaffContext,
   revokeGrantAsSupport,
   searchSupportAccounts,
   searchSupportShows,
@@ -14,19 +29,23 @@ import {
   type AppError,
 } from '@klockr/application';
 import {
+  changeStaffRoleRequestSchema,
   idSchema,
+  inviteStaffRequestSchema,
+  platformCodeRequestSchema,
   restoreScopeRequestSchema,
   startImpersonationRequestSchema,
   supportRevokeGrantRequestSchema,
   type StartImpersonationResponse,
 } from '@klockr/contracts';
-import type { Account } from '@klockr/domain';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
+  clearPlatformCookie,
   clearSupportCookies,
   impersonationFromCookies,
   ownSessionFromCookies,
+  PLATFORM_COOKIE,
   SUPPORT_COOKIE,
   SUPPORT_MARKER_COOKIE,
 } from './auth';
@@ -38,33 +57,201 @@ const fail = (reply: FastifyReply, error: AppError) =>
 
 const queryParams = z.object({ query: z.string().max(200).default('') });
 
+/** Wrong second-factor codes per Account before a pause (on top of the per-client limit). */
+const CODE_FAILURES_MAX = 5;
+const CODE_FAILURES_WINDOW_MS = 5 * 60_000;
+
 /**
- * M6 platform support API (docs/ADMIN_PORTAL.md). Only the browser's OWN session of a configured
- * Platform Admin may call it (an impersonation session never can). Read-only inspection, support
- * revocation and explicit impersonation; every action except listing is audited.
+ * Platform API (docs/ADMIN_PORTAL.md, V1.1 ADR-0014). Everything except `me`, enrolment and
+ * sign-in needs a platform session: the browser's OWN Account session (never an impersonation)
+ * plus the platform cookie opened with a second factor. Each use case checks the staff member's
+ * capability; dangerous ones also a fresh second-factor confirmation (`step_up_required`).
  */
 export function registerPlatformRoutes(app: FastifyInstance, options: ApiOptions): void {
   const { services } = options;
+  const failures = new Map<string, number[]>();
 
-  /** The calling Platform Admin, or a 401/403 already sent. */
-  async function adminOf(request: FastifyRequest, reply: FastifyReply): Promise<Account | null> {
+  /** Per-Account brute-force pause for wrong codes. */
+  function codeAttemptsLeft(accountId: string): boolean {
+    const now = services.clock.now();
+    const recent = (failures.get(accountId) ?? []).filter((t) => now - t < CODE_FAILURES_WINDOW_MS);
+    failures.set(accountId, recent);
+    return recent.length < CODE_FAILURES_MAX;
+  }
+
+  function recordCodeResult(accountId: string, error: AppError | null): void {
+    if (error?.code === 'validation_failed') {
+      failures.set(accountId, [...(failures.get(accountId) ?? []), services.clock.now()]);
+    } else if (!error) {
+      failures.delete(accountId);
+    }
+  }
+
+  const tooManyCodes = {
+    code: 'rate_limited' as const,
+    message: 'Too many wrong codes. Wait a few minutes and try again.',
+  };
+
+  function setPlatformCookie(reply: FastifyReply, opened: OpenedPlatformSession): void {
+    reply.setCookie(PLATFORM_COOKIE, opened.token, {
+      httpOnly: true,
+      sameSite: 'strict',
+      secure: options.secureCookies,
+      path: '/',
+      maxAge: Math.max(1, Math.floor((opened.session.expiresAt - services.clock.now()) / 1000)),
+    });
+  }
+
+  /** The calling staff member in an open platform session, or a 401/403 already sent. */
+  async function staffOf(
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ): Promise<StaffContext | null> {
     const own = await ownSessionFromCookies(request.cookies, services);
     if (!own) {
       await reply.code(401).send(unauthenticated);
       return null;
     }
-    const admin = platformAdminOf(own, services);
-    if (!admin) {
-      await reply
-        .code(403)
-        .send(errorBody({ code: 'forbidden', message: 'Platform support only' }));
+    const ctx = await authenticatePlatform(own, request.cookies[PLATFORM_COOKIE], services);
+    if (!ctx) {
+      await reply.code(403).send(
+        errorBody({
+          code: 'forbidden',
+          message: 'Platform sign-in required',
+          details: { platformSignIn: true },
+        }),
+      );
       return null;
     }
-    return admin;
+    return ctx;
   }
 
+  const codeLimit = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
+
+  /** Where this browser stands: sign in, not staff, set up 2FA, enter a code, or ready. */
+  app.get('/api/v1/platform/me', async (request) => {
+    const own = await ownSessionFromCookies(request.cookies, services);
+    return getPlatformMe(own, request.cookies[PLATFORM_COOKIE], services);
+  });
+
+  /** Start setting up the authenticator (invited staff, or the bootstrap Owner). */
+  app.post('/api/v1/platform/enrol/start', codeLimit, async (request, reply) => {
+    const own = await ownSessionFromCookies(request.cookies, services);
+    const result = await startEnrolment(own, services);
+    return result.ok ? result.value : fail(reply, result.error);
+  });
+
+  /** Confirm the authenticator with its first code: recovery codes and a platform session. */
+  app.post('/api/v1/platform/enrol/confirm', codeLimit, async (request, reply) => {
+    const body = platformCodeRequestSchema.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    const own = await ownSessionFromCookies(request.cookies, services);
+    if (!own) return reply.code(401).send(unauthenticated);
+    if (!codeAttemptsLeft(own.account.id)) return fail(reply, tooManyCodes);
+    const result = await confirmEnrolment(own, body.data.code, services);
+    recordCodeResult(own.account.id, result.ok ? null : result.error);
+    if (!result.ok) return fail(reply, result.error);
+    setPlatformCookie(reply, result.value);
+    return { recoveryCodes: result.value.recoveryCodes };
+  });
+
+  /** Open a platform session with an authenticator or recovery code. */
+  app.post('/api/v1/platform/session', codeLimit, async (request, reply) => {
+    const body = platformCodeRequestSchema.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    const own = await ownSessionFromCookies(request.cookies, services);
+    if (!own) return reply.code(401).send(unauthenticated);
+    if (!codeAttemptsLeft(own.account.id)) return fail(reply, tooManyCodes);
+    const result = await signInPlatform(own, body.data.code, services);
+    recordCodeResult(own.account.id, result.ok ? null : result.error);
+    if (!result.ok) return fail(reply, result.error);
+    setPlatformCookie(reply, result.value);
+    return reply.code(204).send();
+  });
+
+  /** Leave the platform (also ends an active impersonation of this browser). */
+  app.post('/api/v1/platform/session/end', async (request, reply) => {
+    const own = await ownSessionFromCookies(request.cookies, services);
+    const ctx = await authenticatePlatform(own, request.cookies[PLATFORM_COOKIE], services);
+    const acting = await impersonationFromCookies(request.cookies, services);
+    if (own && acting) await endImpersonation(own.account, acting, services);
+    if (ctx) await endPlatformSession(ctx, services);
+    clearPlatformCookie(reply);
+    clearSupportCookies(reply);
+    return reply.code(204).send();
+  });
+
+  /** Re-confirm the second factor for dangerous actions (10 minutes). */
+  app.post('/api/v1/platform/step-up', codeLimit, async (request, reply) => {
+    const body = platformCodeRequestSchema.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    const ctx = await staffOf(request, reply);
+    if (!ctx) return reply;
+    if (!codeAttemptsLeft(ctx.account.id)) return fail(reply, tooManyCodes);
+    const result = await stepUpPlatform(ctx, body.data.code, services);
+    recordCodeResult(ctx.account.id, result.ok ? null : result.error);
+    return result.ok ? reply.code(204).send() : fail(reply, result.error);
+  });
+
+  /** Replace the own recovery codes (step-up); shown once. */
+  app.post('/api/v1/platform/recovery-codes', async (request, reply) => {
+    const ctx = await staffOf(request, reply);
+    if (!ctx) return reply;
+    const result = await regenerateRecoveryCodes(ctx, services);
+    return result.ok ? { recoveryCodes: result.value } : fail(reply, result.error);
+  });
+
+  // --- Staff management (Owner) ------------------------------------------------------------
+
+  app.get('/api/v1/platform/staff', async (request, reply) => {
+    const ctx = await staffOf(request, reply);
+    if (!ctx) return reply;
+    const result = await listStaff(ctx, services);
+    return result.ok ? result.value : fail(reply, result.error);
+  });
+
+  app.post('/api/v1/platform/staff', async (request, reply) => {
+    const body = inviteStaffRequestSchema.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    const ctx = await staffOf(request, reply);
+    if (!ctx) return reply;
+    const result = await inviteStaff(ctx, body.data, services);
+    return result.ok ? reply.code(201).send({ ok: true }) : fail(reply, result.error);
+  });
+
+  const staffParams = z.object({ accountId: idSchema });
+
+  app.post('/api/v1/platform/staff/:accountId/role', async (request, reply) => {
+    const params = staffParams.safeParse(request.params);
+    if (!params.success) return badRequest(reply, params.error);
+    const body = changeStaffRoleRequestSchema.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    const ctx = await staffOf(request, reply);
+    if (!ctx) return reply;
+    const result = await changeStaffRole(ctx, params.data.accountId, body.data.role, services);
+    return result.ok ? { ok: true } : fail(reply, result.error);
+  });
+
+  for (const [action, run] of [
+    ['suspend', (ctx: StaffContext, id: string) => setStaffSuspended(ctx, id, true, services)],
+    ['reactivate', (ctx: StaffContext, id: string) => setStaffSuspended(ctx, id, false, services)],
+    ['reset-2fa', (ctx: StaffContext, id: string) => resetStaffSecondFactor(ctx, id, services)],
+    ['remove', (ctx: StaffContext, id: string) => removeStaff(ctx, id, services)],
+  ] as const) {
+    app.post(`/api/v1/platform/staff/:accountId/${action}`, async (request, reply) => {
+      const params = staffParams.safeParse(request.params);
+      if (!params.success) return badRequest(reply, params.error);
+      const ctx = await staffOf(request, reply);
+      if (!ctx) return reply;
+      const result = await run(ctx, params.data.accountId);
+      return result.ok ? { ok: true } : fail(reply, result.error);
+    });
+  }
+
+  // --- Support (M6/M7, now behind the platform session) ------------------------------------
+
   app.get('/api/v1/platform/overview', async (request, reply) => {
-    const admin = await adminOf(request, reply);
+    const admin = await staffOf(request, reply);
     if (!admin) return reply;
     const result = await getSupportOverview(admin, services);
     return result.ok ? result.value : fail(reply, result.error);
@@ -73,7 +260,7 @@ export function registerPlatformRoutes(app: FastifyInstance, options: ApiOptions
   app.get('/api/v1/platform/accounts', async (request, reply) => {
     const query = queryParams.safeParse(request.query);
     if (!query.success) return badRequest(reply, query.error);
-    const admin = await adminOf(request, reply);
+    const admin = await staffOf(request, reply);
     if (!admin) return reply;
     const result = await searchSupportAccounts(admin, query.data.query, services);
     return result.ok ? result.value : fail(reply, result.error);
@@ -82,7 +269,7 @@ export function registerPlatformRoutes(app: FastifyInstance, options: ApiOptions
   app.get('/api/v1/platform/shows', async (request, reply) => {
     const query = queryParams.safeParse(request.query);
     if (!query.success) return badRequest(reply, query.error);
-    const admin = await adminOf(request, reply);
+    const admin = await staffOf(request, reply);
     if (!admin) return reply;
     const result = await searchSupportShows(admin, query.data.query, services);
     return result.ok ? result.value : fail(reply, result.error);
@@ -91,7 +278,7 @@ export function registerPlatformRoutes(app: FastifyInstance, options: ApiOptions
   app.get('/api/v1/platform/shows/:showId', async (request, reply) => {
     const params = z.object({ showId: idSchema }).safeParse(request.params);
     if (!params.success) return badRequest(reply, params.error);
-    const admin = await adminOf(request, reply);
+    const admin = await staffOf(request, reply);
     if (!admin) return reply;
     const result = await getSupportShow(admin, params.data.showId, services);
     return result.ok ? result.value : fail(reply, result.error);
@@ -102,7 +289,7 @@ export function registerPlatformRoutes(app: FastifyInstance, options: ApiOptions
     if (!params.success) return badRequest(reply, params.error);
     const body = supportRevokeGrantRequestSchema.safeParse(request.body);
     if (!body.success) return badRequest(reply, body.error);
-    const admin = await adminOf(request, reply);
+    const admin = await staffOf(request, reply);
     if (!admin) return reply;
     const result = await revokeGrantAsSupport(
       admin,
@@ -115,7 +302,7 @@ export function registerPlatformRoutes(app: FastifyInstance, options: ApiOptions
 
   /** M7 observability: server counters, database readiness and the worker heartbeat. */
   app.get('/api/v1/platform/system', async (request, reply) => {
-    const admin = await adminOf(request, reply);
+    const admin = await staffOf(request, reply);
     if (!admin) return reply;
     const system = options.system;
     const database = system?.checkDatabase
@@ -147,7 +334,7 @@ export function registerPlatformRoutes(app: FastifyInstance, options: ApiOptions
 
   /** M7: anonymous cleanup queue (near/past expiry, soft-deleted with purge date). */
   app.get('/api/v1/platform/lifecycle', async (request, reply) => {
-    const admin = await adminOf(request, reply);
+    const admin = await staffOf(request, reply);
     if (!admin) return reply;
     const result = await getLifecycleQueue(admin, services);
     return result.ok ? result.value : fail(reply, result.error);
@@ -161,7 +348,7 @@ export function registerPlatformRoutes(app: FastifyInstance, options: ApiOptions
     if (!params.success) return badRequest(reply, params.error);
     const body = restoreScopeRequestSchema.safeParse(request.body);
     if (!body.success) return badRequest(reply, body.error);
-    const admin = await adminOf(request, reply);
+    const admin = await staffOf(request, reply);
     if (!admin) return reply;
     const result = await restoreScopeAsSupport(
       admin,
@@ -172,7 +359,7 @@ export function registerPlatformRoutes(app: FastifyInstance, options: ApiOptions
   });
 
   app.get('/api/v1/platform/audit', async (request, reply) => {
-    const admin = await adminOf(request, reply);
+    const admin = await staffOf(request, reply);
     if (!admin) return reply;
     const result = await listPlatformAudit(admin, services);
     return result.ok ? result.value : fail(reply, result.error);
@@ -185,11 +372,11 @@ export function registerPlatformRoutes(app: FastifyInstance, options: ApiOptions
     async (request, reply) => {
       const body = startImpersonationRequestSchema.safeParse(request.body);
       if (!body.success) return badRequest(reply, body.error);
-      const admin = await adminOf(request, reply);
+      const admin = await staffOf(request, reply);
       if (!admin) return reply;
       // One impersonation at a time: end the current one first.
       const current = await impersonationFromCookies(request.cookies, services);
-      if (current) await endImpersonation(admin, current, services);
+      if (current) await endImpersonation(admin.account, current, services);
       const result = await startImpersonation(admin, body.data, services);
       if (!result.ok) return fail(reply, result.error);
       const maxAge = Math.max(
@@ -212,12 +399,15 @@ export function registerPlatformRoutes(app: FastifyInstance, options: ApiOptions
     },
   );
 
-  /** Exit back to the Platform Admin context. Idempotent. */
+  /**
+   * Exit back to the staff member's own context. Idempotent; works without a platform session
+   * (the impersonation is bound to the own Account session).
+   */
   app.post('/api/v1/platform/impersonation/end', async (request, reply) => {
-    const admin = await adminOf(request, reply);
-    if (!admin) return reply;
+    const own = await ownSessionFromCookies(request.cookies, services);
+    if (!own) return reply.code(401).send(unauthenticated);
     const current = await impersonationFromCookies(request.cookies, services);
-    const result = await endImpersonation(admin, current, services);
+    const result = await endImpersonation(own.account, current, services);
     clearSupportCookies(reply);
     return result.ok ? { ok: true } : fail(reply, result.error);
   });

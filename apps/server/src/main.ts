@@ -3,15 +3,17 @@ import {
   PgAccountStore,
   PgIdempotencyStore,
   PgLifecycleStore,
+  PgPlatformStaffStore,
   PgPlatformStore,
   PgShowStore,
   pingDatabase,
   runMigrations,
 } from '@klockr/db';
-import { parsePlatformAdmins, systemClock } from '@klockr/domain';
+import { parseBootstrapAdmins, systemClock } from '@klockr/domain';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from './app';
 import { ServerMetrics } from './infra/metrics';
+import { AesGcmSecretBox, parseSecretKey } from './infra/secret-box';
 import { loadConfig } from './config';
 import { startActivityHeartbeat } from './realtime/activity';
 import { RealtimeHub } from './realtime/hub';
@@ -31,7 +33,11 @@ if (config.MIGRATE_ON_START) {
 }
 
 const hub = new RealtimeHub(systemClock);
-const platformAdmins = parsePlatformAdmins(config.KLOCKR_PLATFORM_ADMINS);
+const bootstrapAdmins = parseBootstrapAdmins(config.KLOCKR_PLATFORM_ADMINS);
+// A malformed key fails here (startup), not at the first platform sign-in.
+const secretBox = config.KLOCKR_SECRET_KEY
+  ? new AesGcmSecretBox(parseSecretKey(config.KLOCKR_SECRET_KEY))
+  : null;
 const services = createServices({
   clock: systemClock,
   events: hub,
@@ -42,9 +48,11 @@ const services = createServices({
     accounts: new PgAccountStore(database.db),
     platform: new PgPlatformStore(database.db),
     lifecycle: new PgLifecycleStore(database.db),
+    staff: new PgPlatformStaffStore(database.db),
   },
   publicUrl: config.KLOCKR_PUBLIC_URL ?? null,
-  platformAdmins,
+  bootstrapAdmins,
+  secretBox,
 });
 
 const metrics = new ServerMetrics(systemClock.now());
@@ -92,7 +100,8 @@ app.log.info(
   {
     publicUrl: config.KLOCKR_PUBLIC_URL ?? null,
     secureCookies: config.COOKIE_SECURE,
-    platformAdmins: platformAdmins.length,
+    platformBootstrapList: bootstrapAdmins.length,
+    platformLogin: secretBox ? 'configured' : 'missing KLOCKR_SECRET_KEY',
   },
   'configuration',
 );

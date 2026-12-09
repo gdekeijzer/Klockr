@@ -18,6 +18,7 @@ import {
   type GrantId,
   type PairingSession,
   type PlatformAuditRecord,
+  type PlatformSession,
   queueView,
   type QueueAggregate,
   type QueueId,
@@ -57,6 +58,8 @@ import type {
   TokenKind,
   TokenService,
   WorkerHeartbeat,
+  PlatformStaffRepository,
+  StaffRecord,
 } from '../ports';
 import { changedTimers } from '../queue';
 
@@ -78,7 +81,8 @@ export class InMemoryStore
     ClaimRepository,
     EmailOutbox,
     InvitationRepository,
-    PlatformSupportRepository
+    PlatformSupportRepository,
+    PlatformStaffRepository
 {
   readonly shows = new Map<string, Show>();
   readonly events = new Map<string, EventAggregate>();
@@ -89,6 +93,9 @@ export class InMemoryStore
   readonly accounts = new Map<string, Account>();
   readonly sessions = new Map<string, { session: AccountSession; tokenHash: string }>();
   readonly platformAudit: PlatformAuditRecord[] = [];
+  /** V1.1 platform staff and platform sessions. */
+  readonly staff = new Map<string, StaffRecord>();
+  readonly platformSessions = new Map<string, { session: PlatformSession; tokenHash: string }>();
   readonly magicLinks = new Map<string, { challenge: MagicLinkChallenge; tokenHash: string }>();
   readonly outbox: { email: OutgoingEmail; sentAt: EpochMs | null; attempts: number }[] = [];
   readonly audit: AuditRecord[] = [];
@@ -546,6 +553,86 @@ export class InMemoryStore
     this.platformAudit.push(audit);
   }
 
+  // --- V1.1 platform staff ---
+
+  findStaff(accountId: AccountId): Promise<StaffRecord | null> {
+    return Promise.resolve(this.staff.get(accountId) ?? null);
+  }
+
+  listStaff(): Promise<readonly StaffRecord[]> {
+    return Promise.resolve([...this.staff.values()].sort((a, b) => a.createdAt - b.createdAt));
+  }
+
+  countActiveOwners(): Promise<number> {
+    return Promise.resolve(
+      [...this.staff.values()].filter(
+        (s) => s.role === 'owner' && s.status === 'active' && s.totpEnrolledAt !== null,
+      ).length,
+    );
+  }
+
+  saveStaff(record: StaffRecord, audit: PlatformAuditRecord | null): Promise<void> {
+    this.staff.set(record.accountId, record);
+    if (audit) this.platformAudit.push(audit);
+    return Promise.resolve();
+  }
+
+  async removeStaff(accountId: AccountId, at: EpochMs, audit: PlatformAuditRecord): Promise<void> {
+    this.staff.delete(accountId);
+    await this.revokeStaffAccess(accountId, at);
+    this.platformAudit.push(audit);
+  }
+
+  ensureAccount(candidate: Account): Promise<Account> {
+    const existing = [...this.accounts.values()].find((a) => a.email === candidate.email);
+    if (existing) return Promise.resolve(existing);
+    this.accounts.set(candidate.id, candidate);
+    return Promise.resolve(candidate);
+  }
+
+  enqueueEmail(email: OutgoingEmail): Promise<void> {
+    this.outbox.push({ email, sentAt: null, attempts: 0 });
+    return Promise.resolve();
+  }
+
+  createPlatformSession(session: PlatformSession, tokenHash: string): Promise<void> {
+    this.platformSessions.set(session.id, { session, tokenHash });
+    return Promise.resolve();
+  }
+
+  findPlatformSessionByTokenHash(tokenHash: string): Promise<PlatformSession | null> {
+    const found = [...this.platformSessions.values()].find((s) => s.tokenHash === tokenHash);
+    return Promise.resolve(found?.session ?? null);
+  }
+
+  touchPlatformSession(
+    id: string,
+    patch: { readonly lastUsedAt?: EpochMs; readonly stepUpAt?: EpochMs },
+  ): Promise<void> {
+    const found = this.platformSessions.get(id);
+    if (found) this.platformSessions.set(id, { ...found, session: { ...found.session, ...patch } });
+    return Promise.resolve();
+  }
+
+  revokePlatformSession(id: string, at: EpochMs): Promise<void> {
+    const found = this.platformSessions.get(id);
+    if (found && found.session.revokedAt === null) {
+      this.platformSessions.set(id, { ...found, session: { ...found.session, revokedAt: at } });
+    }
+    return Promise.resolve();
+  }
+
+  async revokeStaffAccess(accountId: AccountId, at: EpochMs): Promise<void> {
+    for (const { session } of this.platformSessions.values()) {
+      if (session.accountId === accountId) await this.revokePlatformSession(session.id, at);
+    }
+    for (const { session } of this.sessions.values()) {
+      if (session.impersonatedBy === accountId && session.revokedAt === null) {
+        await this.revokeSession(session.id, at);
+      }
+    }
+  }
+
   // --- Platform support read models ---
 
   platformOverview(now: EpochMs): Promise<PlatformOverview> {
@@ -914,6 +1001,7 @@ const TOKEN_PREFIX: Readonly<Record<TokenKind, string>> = {
   role: 'klr',
   invite: 'kli',
   api: 'kla',
+  platform: 'klx',
 };
 
 /** Deterministic token service for tests. Production uses a CSPRNG + SHA-256 (apps/server). */

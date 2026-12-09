@@ -20,6 +20,7 @@ import { platformAuditRow } from './account-store';
 import type { Database } from './client';
 import {
   accountSessions,
+  platformSessions,
   devicePairings,
   devices,
   emailOutbox,
@@ -281,6 +282,16 @@ export class PgLifecycleStore implements LifecycleRepository {
         ),
       )
       .returning({ id: accountSessions.id });
+    // V1.1 platform sessions (a deleted Account session takes its platform sessions with it).
+    const platform = await this.db
+      .delete(platformSessions)
+      .where(
+        or(
+          lt(platformSessions.expiresAt, before(policy.sessionsMs)),
+          lt(platformSessions.revokedAt, before(policy.sessionsMs)),
+        ),
+      )
+      .returning({ id: platformSessions.id });
     // Delivered, or given up (body erased, never sent).
     const outbox = await this.db
       .delete(emailOutbox)
@@ -311,7 +322,7 @@ export class PgLifecycleStore implements LifecycleRepository {
       .returning({ key: idempotencyRecords.key });
     return {
       magicLinks: magicLinks.length,
-      sessions: sessions.length,
+      sessions: sessions.length + platform.length,
       pairings: pairings.length,
       outbox: outbox.length,
       invitations: invitations.length,

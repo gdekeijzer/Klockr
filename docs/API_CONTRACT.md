@@ -247,3 +247,17 @@ Only the browser's own session of an Account listed in `KLOCKR_PLATFORM_ADMINS` 
 - `GET /api/v1/platform/audit` → newest 100 platform audit records.
 - `GET /api/v1/me` adds `support: { platformAdmin, impersonation: { adminEmail, startedAt, expiresAt } | null }`; while impersonating, `account` and `scopes` are the impersonated user's.
 - Audit actors (`AuditEventDto.actor`, lock holders) may carry `impersonatedBy` (the Platform Admin's Account id).
+
+## Implemented in V1.1 — slice 11a (platform staff login, ADR-0014)
+
+All `/api/v1/platform/*` support endpoints of 6d/7a/7b now require a **platform session**: the browser's own Account session plus the `klockr_platform` cookie (HttpOnly, SameSite=Strict, bound to that Account session, idle 30 min, at most 12 h). Without it: 401 (no Account session) or 403 `forbidden` with `details.platformSignIn: true`. Each endpoint checks a platform capability (`platform.read`, `platform.access.revoke`, `platform.impersonate`, `platform.lifecycle`, `platform.staff.manage`); dangerous ones also a second-factor confirmation younger than 10 minutes: 403 `step_up_required`.
+
+- `GET /api/v1/platform/me` → `{ next: sign_in | none | enrol | verify | ready, account, staff: { role, status, totpEnrolled, capabilities, recoveryCodesLeft } | null, bootstrap, session: { expiresAt, stepUpFresh } | null, configured }`.
+- `POST /api/v1/platform/enrol/start` → `{ secret, otpauthUri }` (invited staff, or a bootstrap-listed Account while no Owner exists; 503 `not_configured` without `KLOCKR_SECRET_KEY`).
+- `POST /api/v1/platform/enrol/confirm` `{ code }` → `{ recoveryCodes }` (10, shown once) and the platform cookie.
+- `POST /api/v1/platform/session` `{ code }` (authenticator or recovery code) → 204 and the platform cookie. Wrong codes: 400; after 5 wrong codes per Account in 5 minutes: 429.
+- `POST /api/v1/platform/session/end` → 204 (also ends an impersonation of this browser).
+- `POST /api/v1/platform/step-up` `{ code }` → 204.
+- `POST /api/v1/platform/recovery-codes` (step-up) → `{ recoveryCodes }` (replaces all).
+- Staff (`platform.staff.manage`, mutations with step-up): `GET /api/v1/platform/staff` → `{ staff: [{ accountId, email, role, status, totpEnrolled, addedByEmail, createdAt, lastSignInAt }] }`; `POST /api/v1/platform/staff` `{ email, role }` (201, e-mail to the new member); `POST /api/v1/platform/staff/:accountId/role` `{ role }`; `POST …/suspend`, `…/reactivate`, `…/reset-2fa`, `…/remove`. Nobody changes their own staff access (400); the last active Owner cannot be demoted, suspended, reset or removed (400).
+- `POST /api/v1/platform/impersonation/end` works with the own Account session alone. `GET /api/v1/platform/system` adds `warnings` (`bootstrap_list_set`, `secret_key_missing`). New error code `step_up_required` (403).

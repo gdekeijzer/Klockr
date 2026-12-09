@@ -99,6 +99,13 @@
       "when": 1796834316649,
       "tag": "0013_worker_heartbeat",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796858061779,
+      "tag": "0014_platform_staff",
+      "breakpoints": true
     }
   ]
 }

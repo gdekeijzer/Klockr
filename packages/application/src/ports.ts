@@ -16,6 +16,8 @@ import type {
   PairingSession,
   Permission,
   PlatformAuditRecord,
+  PlatformSession,
+  PlatformStaff,
   ShowAggregate,
   QueueItemId,
   QuickTimerShow,
@@ -223,7 +225,9 @@ export type TokenKind =
   | 'magic'
   | 'role'
   | 'invite'
-  | 'api';
+  | 'api'
+  // V1.1: platform staff session (ADR-0014).
+  | 'platform';
 
 /**
  * Issues and hashes opaque high-entropy credentials. Implementations must use a CSPRNG and a
@@ -535,4 +539,63 @@ export interface PlatformSupportRepository {
   ): Promise<void>;
   appendPlatformAudit(record: PlatformAuditRecord): Promise<void>;
   listPlatformAudit(limit: number): Promise<readonly PlatformAuditRecord[]>;
+}
+
+// --- V1.1 platform staff (ADR-0014) -------------------------------------------------------------
+
+/**
+ * A staff record with its (sealed) second-factor material. Only the staff service sees this;
+ * everything else works with `PlatformStaff`.
+ */
+export interface StaffRecord extends PlatformStaff {
+  /** Authenticator secret, sealed with `SecretBox` (never plain text at rest). */
+  readonly totpSecret: string | null;
+  /** Secret of an enrolment that was started but not yet confirmed (sealed). */
+  readonly totpPendingSecret: string | null;
+  /** Last accepted TOTP time step: a code is accepted at most once (replay protection). */
+  readonly totpLastStep: number | null;
+  /** Hashes of the unused recovery codes. */
+  readonly recoveryCodeHashes: readonly string[];
+}
+
+export interface PlatformStaffRepository {
+  findStaff(accountId: AccountId): Promise<StaffRecord | null>;
+  listStaff(): Promise<readonly StaffRecord[]>;
+  countActiveOwners(): Promise<number>;
+  /** Insert or update the staff record, with its platform audit record in the same transaction. */
+  saveStaff(record: StaffRecord, audit: PlatformAuditRecord | null): Promise<void>;
+  /**
+   * Remove the staff record; revoke the member's platform sessions and the impersonation
+   * sessions they started (one transaction with the audit record).
+   */
+  removeStaff(accountId: AccountId, at: EpochMs, audit: PlatformAuditRecord): Promise<void>;
+  /** The Account for this (normalized) address, created from `candidate` when none exists. */
+  ensureAccount(candidate: Account): Promise<Account>;
+  /** Invitation e-mail to a new staff member (outbox). */
+  enqueueEmail(email: OutgoingEmail): Promise<void>;
+  createPlatformSession(session: PlatformSession, tokenHash: string): Promise<void>;
+  findPlatformSessionByTokenHash(tokenHash: string): Promise<PlatformSession | null>;
+  touchPlatformSession(
+    id: string,
+    patch: { readonly lastUsedAt?: EpochMs; readonly stepUpAt?: EpochMs },
+  ): Promise<void>;
+  revokePlatformSession(id: string, at: EpochMs): Promise<void>;
+  /** End every platform session and every impersonation the member started. */
+  revokeStaffAccess(accountId: AccountId, at: EpochMs): Promise<void>;
+}
+
+/** RFC 6238 TOTP (SHA-1, 6 digits, 30 s): authenticator apps. */
+export interface TotpService {
+  /** A new random secret, base32. */
+  generateSecret(): string;
+  /** The matched time step for `code` (window ±1 step) or null. */
+  verify(secret: string, code: string, now: EpochMs): number | null;
+  otpauthUri(secret: string, accountLabel: string): string;
+}
+
+/** Authenticated encryption of small secrets at rest (`KLOCKR_SECRET_KEY`). */
+export interface SecretBox {
+  seal(plain: string): string;
+  /** Null when the sealed value cannot be opened (wrong key or tampered). */
+  open(sealed: string): string | null;
 }

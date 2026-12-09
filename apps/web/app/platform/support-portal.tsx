@@ -1,6 +1,8 @@
 'use client';
 
 import type {
+  PlatformCapabilityDto,
+  PlatformMeResponse,
   LifecycleScopeDto,
   SystemHealthDto,
   PlatformAuditResponse,
@@ -10,10 +12,11 @@ import type {
   SupportShowDto,
 } from '@klockr/contracts';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ApiError,
+  platformSignOut,
+  regenerateRecoveryCodes,
   fetchLifecycleQueue,
   fetchPlatformAudit,
   fetchPlatformOverview,
@@ -28,30 +31,42 @@ import {
 import home from '../home.module.css';
 import styles from './platform.module.css';
 import { Logo } from '../../components/brand/Logo';
+import { StaffPanel } from './staff-panel';
+import { useStepUp } from './step-up';
 
 const time = (ms: number | null) => (ms === null ? '—' : new Date(ms).toLocaleString());
 const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
+/** Capabilities of the signed-in staff member (the server checks every call regardless). */
+type Can = (capability: PlatformCapabilityDto) => boolean;
+
 /**
- * Platform support portal (docs/ADMIN_PORTAL.md). Read-only by default; revoking access and
- * impersonating are explicit, need a reason and are recorded in the platform audit trail.
+ * Platform portal (docs/ADMIN_PORTAL.md, V1.1 ADR-0014). Opens only inside a platform session.
+ * Read-only by default; revoking access, restoring and impersonating are explicit, need a reason
+ * and are recorded in the platform audit trail. Sections follow the staff member's role.
  */
-export function SupportPortal() {
-  const router = useRouter();
+export function SupportPortal(props: {
+  readonly me: PlatformMeResponse;
+  /** The platform session ended (signed out, idle or revoked): back to the gate. */
+  readonly onSessionEnded: () => void;
+}) {
+  const { onSessionEnded } = props;
+  const capabilities = props.me.staff?.capabilities ?? [];
+  const can: Can = (c) => capabilities.includes(c);
   const [overview, setOverview] = useState<PlatformOverviewDto | null>(null);
-  const [denied, setDenied] = useState(false);
   const [audit, setAudit] = useState<PlatformAuditResponse['events']>([]);
   const [version, setVersion] = useState(0);
+  const [codes, setCodes] = useState<readonly string[] | null>(null);
+  const { withStepUp, dialog } = useStepUp();
   const refresh = useCallback(() => {
     setVersion((v) => v + 1);
   }, []);
 
   useEffect(() => {
     fetchPlatformOverview().then(setOverview, (e: unknown) => {
-      if (e instanceof ApiError && e.status === 401) router.replace('/login?returnTo=/platform');
-      else setDenied(true);
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) onSessionEnded();
     });
-  }, [router, version]);
+  }, [onSessionEnded, version]);
 
   useEffect(() => {
     if (!overview) return;
@@ -61,18 +76,8 @@ export function SupportPortal() {
       },
       () => undefined,
     );
-  }, [overview]);
+  }, [overview, version]);
 
-  if (denied) {
-    return (
-      <main className={home.page}>
-        <p className={home.lead} data-testid="support-denied">
-          The support portal is only available to KLOCKR platform staff.
-        </p>
-        <Link href="/">Back to KLOCKR</Link>
-      </main>
-    );
-  }
   if (!overview) return <main className={home.page} aria-busy="true" />;
 
   const grants = Object.entries(overview.activeGrants).sort(([a], [b]) => a.localeCompare(b));
@@ -82,11 +87,65 @@ export function SupportPortal() {
         <Link href="/" className={`${home.brand} ${styles.brand}`}>
           <Logo height={22} />
         </Link>
-        <h1 className={styles.title}>Support</h1>
+        <h1 className={styles.title}>Platform</h1>
+        <span className={styles.roleChip} data-testid="staff-role">
+          {props.me.staff?.role}
+        </span>
         <span className={styles.muted}>
-          Read-only. Revoking access and impersonating are explicit and audited.
+          {props.me.account?.email} · read-only by default; every change is audited
+        </span>
+        <span className={styles.headerActions}>
+          <button
+            type="button"
+            className={home.secondary}
+            onClick={() => {
+              withStepUp(regenerateRecoveryCodes).then(
+                (r) => {
+                  setCodes(r.recoveryCodes);
+                },
+                () => undefined,
+              );
+            }}
+          >
+            New recovery codes
+          </button>
+          <button
+            type="button"
+            className={home.secondary}
+            data-testid="platform-sign-out"
+            onClick={() => {
+              void platformSignOut().finally(onSessionEnded);
+            }}
+          >
+            Leave platform
+          </button>
         </span>
       </header>
+      {dialog}
+      {codes && (
+        <section className={styles.confirm} aria-label="New recovery codes">
+          <p>
+            <strong>Your new recovery codes</strong> (the old ones no longer work). They are shown
+            only now: store them in your password manager.
+          </p>
+          <ul className={styles.codes} data-testid="recovery-codes">
+            {codes.map((c) => (
+              <li key={c}>
+                <code>{c}</code>
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            className={home.secondary}
+            onClick={() => {
+              setCodes(null);
+            }}
+          >
+            I have stored them
+          </button>
+        </section>
+      )}
 
       <section className={styles.panel} aria-label="Platform overview" data-testid="overview">
         <span className="label">Overview</span>
@@ -127,9 +186,12 @@ export function SupportPortal() {
       </section>
 
       <SystemPanel version={version} />
-      <Accounts />
-      <Shows onChange={refresh} />
-      <Lifecycle onChange={refresh} version={version} />
+      <Accounts can={can} />
+      <Shows can={can} onChange={refresh} />
+      <Lifecycle can={can} onChange={refresh} version={version} />
+      {can('platform.staff.manage') && props.me.account && (
+        <StaffPanel selfId={props.me.account.id} onChange={refresh} />
+      )}
 
       <section className={styles.panel} aria-label="Support audit trail">
         <span className="label">Support audit trail</span>
@@ -165,7 +227,7 @@ function useSearch<T>(search: (q: string) => Promise<T[]>) {
   return { query, setQuery, rows, error, run };
 }
 
-function Accounts() {
+function Accounts(props: { readonly can: Can }) {
   const s = useSearch<SupportAccountDto>((q) => searchSupportAccounts(q).then((r) => r.accounts));
   const [target, setTarget] = useState<SupportAccountDto | null>(null);
   const [reason, setReason] = useState('');
@@ -203,8 +265,8 @@ function Accounts() {
               {time(a.lastLoginAt)}
             </span>
             {a.platformAdmin ? (
-              <span className={styles.muted}>Platform Admin</span>
-            ) : (
+              <span className={styles.muted}>Platform staff</span>
+            ) : !props.can('platform.impersonate') ? null : (
               <button
                 type="button"
                 className={home.secondary}
@@ -275,7 +337,7 @@ function Accounts() {
   );
 }
 
-function Shows(props: { onChange: () => void }) {
+function Shows(props: { readonly can: Can; readonly onChange: () => void }) {
   const s = useSearch<SupportShowDto>((q) => searchSupportShows(q).then((r) => r.shows));
   const [detail, setDetail] = useState<SupportShowDetail | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
@@ -356,7 +418,7 @@ function Shows(props: { onChange: () => void }) {
                   {' · '}
                   {g.active ? 'active' : g.revokedAt !== null ? 'revoked' : 'expired'}
                 </span>
-                {g.active && (
+                {g.active && props.can('platform.access.revoke') && (
                   <button
                     type="button"
                     className={home.secondary}
@@ -438,7 +500,11 @@ const STATE_LABEL: Record<LifecycleScopeDto['state'], string> = {
  * M7: anonymous cleanup queue. Anonymous Shows/Events near or past expiry and soft-deleted ones
  * with their purge date. Restoring a soft delete is explicit, needs a reason and is audited.
  */
-function Lifecycle(props: { onChange: () => void; version: number }) {
+function Lifecycle(props: {
+  readonly can: Can;
+  readonly onChange: () => void;
+  readonly version: number;
+}) {
   const [scopes, setScopes] = useState<LifecycleScopeDto[] | null>(null);
   const [restoring, setRestoring] = useState<string | null>(null);
   const [reason, setReason] = useState('');
@@ -484,7 +550,7 @@ function Lifecycle(props: { onChange: () => void; version: number }) {
                 ? ` · expires ${time(scope.expiresAt)}`
                 : ` · deleted ${time(scope.deletedAt)} · purged ${time(scope.purgeAt)}`}
             </span>
-            {scope.state === 'deleted' && (
+            {scope.state === 'deleted' && props.can('platform.lifecycle') && (
               <button
                 type="button"
                 className={home.secondary}
@@ -537,6 +603,12 @@ function Lifecycle(props: { onChange: () => void; version: number }) {
     </section>
   );
 }
+
+const WARNINGS: Record<SystemHealthDto['warnings'][number], string> = {
+  bootstrap_list_set:
+    'KLOCKR_PLATFORM_ADMINS is still set although an Owner exists; remove it from the environment.',
+  secret_key_missing: 'KLOCKR_SECRET_KEY is missing: staff cannot set up two-factor sign-in.',
+};
 
 const counts = (record: Record<string, number>) => {
   const entries = Object.entries(record);
@@ -614,6 +686,18 @@ function SystemPanel(props: { version: number }) {
           <dt>Command results (HTTP status)</dt>
           <dd>{counts(system.commands.byStatus)}</dd>
         </div>
+        {system.warnings.length > 0 && (
+          <div className={styles.wideStat}>
+            <dt>Configuration</dt>
+            <dd data-testid="system-warnings">
+              {system.warnings.map((w) => (
+                <span key={w} className={styles.warning}>
+                  {WARNINGS[w]}
+                </span>
+              ))}
+            </dd>
+          </div>
+        )}
       </dl>
     </section>
   );

@@ -1,6 +1,6 @@
 # V1.1 — Platform Admin & Support Portal (design)
 
-Status: **Accepted design** (decisions D1–D10 taken 2026-12-09). Nothing here is implemented yet. Decisions are tracked in §10 and OPEN_QUESTIONS #51–#60 (D1–D9 = #52–#60, D10 = #54/#51); the login/roles decision is recorded in `docs/adr/ADR-0014-platform-staff-login-roles.md`.
+Status: **Accepted design** (decisions D1–D10 taken 2026-12-09). Slice **11a implemented** (2026-12-10); 11b–11f open. Decisions are tracked in §10 and OPEN_QUESTIONS #51–#60 (D1–D9 = #52–#60, D10 = #54/#51); the login/roles decision is recorded in `docs/adr/ADR-0014-platform-staff-login-roles.md`.
 
 Builds on: `docs/ADMIN_PORTAL.md` (principles, what V1 delivered), `docs/SECURITY_MODEL.md` (platform support), ADR-0007 (grant families), ADR-0012 (accounts, V1 admin bootstrap), ADR-0013 (lifecycle). Product source: `FUNCTIONAL_DESIGN.md` §45 ("De precieze invulling wordt later ontworpen" — this document is that design).
 
@@ -139,7 +139,7 @@ All migrations additive; the worker gets purge jobs for deleted accounts and abu
 
 | Slice    | Content                                                                                      |
 | -------- | -------------------------------------------------------------------------------------------- |
-| **11a**  | Staff model, roles/capabilities, TOTP + recovery codes, platform session, step-up, bootstrap, Staff page |
+| **11a** ✓ | Staff model, roles/capabilities, TOTP + recovery codes, platform session, step-up, bootstrap, Staff page |
 | **11b**  | Portal shell (rail, V2 chrome), Dashboard, Accounts list/detail and account actions            |
 | **11c**  | Shows/Events search + detail, ownership transfer, manual soft-delete/restore, Devices & access view, bulk revoke |
 | **11d**  | Abuse signals, audit search/export, retention job                                             |

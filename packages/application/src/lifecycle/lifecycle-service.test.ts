@@ -7,7 +7,7 @@ import {
   WORKER_STALE_MS,
   type SupportDeps,
 } from '../platform';
-import { InMemoryLifecycle, InMemoryStore, SequentialIds } from '../testing';
+import { InMemoryLifecycle, InMemoryStore, SequentialIds, testStaffContext } from '../testing';
 import { runAnonymousCleanup, SYSTEM_ACTOR_EMAIL } from './lifecycle-service';
 
 const DAY = 86_400_000;
@@ -95,13 +95,7 @@ describe('M7 anonymous cleanup (application)', () => {
 });
 
 describe('M7 support: cleanup queue and restore', () => {
-  const admin = {
-    id: 'admin-1',
-    email: 'support@klockr.example',
-    displayName: null,
-    createdAt: T0,
-    lastLoginAt: null,
-  } as unknown as Parameters<typeof getLifecycleQueue>[0];
+  const admin = testStaffContext('admin', { id: 'admin-1', email: 'support@klockr.example' });
   let lifecycle: InMemoryLifecycle;
   let support: SupportDeps;
   let clock: ManualClock;
@@ -113,7 +107,6 @@ describe('M7 support: cleanup queue and restore', () => {
       clock,
       ids: new SequentialIds(),
       lifecycle,
-      platformAdmins: ['support@klockr.example'],
     } as unknown as SupportDeps;
   });
 
@@ -127,8 +120,15 @@ describe('M7 support: cleanup queue and restore', () => {
     ]);
   });
 
-  it('refuses non-admins', async () => {
-    const other = { ...admin, email: 'someone@example.com' } as typeof admin;
+  it('refuses Support staff (restore is an Admin capability) and suspended staff', async () => {
+    const supportOnly = testStaffContext('support', { id: 's-1', email: 's@klockr.example' });
+    const denied = await restoreScopeAsSupport(
+      supportOnly,
+      { kind: 'show', id: 'gone', reason: 'Customer asked for it back' },
+      support,
+    );
+    expect(!denied.ok && denied.error.code).toBe('forbidden');
+    const other = testStaffContext('owner', { id: 'o', email: 'o@klockr.example' }, 0, 'suspended');
     const result = await getLifecycleQueue(other, support);
     expect(!result.ok && result.error.code).toBe('forbidden');
   });
@@ -176,11 +176,11 @@ describe('M7 support: system health', () => {
     const deps = {
       clock,
       platform: store,
-      platformAdmins: ['support@klockr.example'],
+      staff: store,
+      bootstrapAdmins: [],
+      secretBox: null,
     } as unknown as SupportDeps;
-    const admin = { id: 'a', email: 'support@klockr.example' } as unknown as Parameters<
-      typeof getSystemHealth
-    >[0];
+    const admin = testStaffContext('support', { id: 'a', email: 'support@klockr.example' });
     const server = {
       server: { version: 'v', startedAt: T0, database: 'ok' as const },
       realtime: { connections: {}, connectsTotal: 0, disconnectsTotal: 0, rejected: {} },
@@ -198,10 +198,11 @@ describe('M7 support: system health', () => {
     clock.set(T0 + WORKER_STALE_MS);
     const ok = await getSystemHealth(admin, server, deps);
     expect(ok.ok && ok.value.worker?.status).toBe('ok');
+    expect(ok.ok && ok.value.warnings).toEqual(['secret_key_missing']);
     clock.set(T0 + WORKER_STALE_MS + 1);
     const stale = await getSystemHealth(admin, server, deps);
     expect(stale.ok && stale.value.worker?.status).toBe('stale');
-    const other = { ...admin, email: 'x@example.com' } as typeof admin;
+    const other = testStaffContext('owner', { id: 'x', email: 'x@example.com' }, 0, 'invited');
     const denied = await getSystemHealth(other, server, deps);
     expect(!denied.ok && denied.error.code).toBe('forbidden');
   });

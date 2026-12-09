@@ -7,7 +7,9 @@ import { GrantAuthorizer } from '../auth/grant-authorizer';
 import type { CommandContext } from '../command';
 import { createQuickTimer } from '../show';
 import {
+  FakeSecretBox,
   FakeTokenService,
+  FakeTotp,
   InMemoryIdempotencyStore,
   InMemoryLifecycle,
   InMemoryStore,
@@ -25,13 +27,18 @@ import {
   endImpersonation,
   getSupportShow,
   listPlatformAudit,
-  platformAdminOf,
   revokeGrantAsSupport,
   searchSupportAccounts,
   searchSupportShows,
   startImpersonation,
   type SupportDeps,
 } from './support-service';
+import {
+  authenticatePlatform,
+  confirmEnrolment,
+  startEnrolment,
+  type StaffContext,
+} from './staff-service';
 
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) throw new Error('expected a value');
@@ -78,7 +85,10 @@ describe('M6 platform support (application)', () => {
       claims: store,
       invitations: store,
       publicUrl: 'https://acc.klockr.live',
-      platformAdmins: ['support@klockr.example'],
+      staff: store,
+      totp: new FakeTotp(),
+      secretBox: new FakeSecretBox(),
+      bootstrapAdmins: ['support@klockr.example'],
       platform: store,
       lifecycle: new InMemoryLifecycle(),
     };
@@ -111,20 +121,24 @@ describe('M6 platform support (application)', () => {
     return must(await authenticateSession(verified.sessionToken, deps));
   }
 
-  async function support() {
-    return must(platformAdminOf(await signIn('support@klockr.example'), deps));
+  /** The bootstrap Owner, enrolled, in an open platform session. */
+  async function support(): Promise<StaffContext> {
+    const own = await signIn('support@klockr.example');
+    const { secret } = value(await startEnrolment(own, deps));
+    const opened = value(await confirmEnrolment(own, FakeTotp.code(secret, clock.now()), deps));
+    return must(await authenticatePlatform(own, opened.token, deps));
   }
 
-  it('only the own session of a configured Platform Admin is a support principal', async () => {
-    const admin = await signIn('support@klockr.example');
-    const jan = await signIn('jan@example.com');
-    expect(platformAdminOf(admin, deps)?.email).toBe('support@klockr.example');
-    expect(platformAdminOf(jan, deps)).toBeNull();
-    expect(platformAdminOf(admin, { platformAdmins: [] })).toBeNull();
-    // Platform Admin is not a Show capability.
+  const supportActions = () =>
+    store.platformAudit.map((a) => a.action).filter((a) => a.startsWith('support.'));
+
+  it('platform staff is not a Show capability; Support staff cannot restore or manage', async () => {
+    const admin = await support();
     const { showId } = await claimedShow();
     const show = { kind: 'show', id: showId } as const;
-    expect(await deps.authorizer.can(admin.actor, 'show.read', show)).toBe(false);
+    expect(
+      await deps.authorizer.can({ kind: 'user', id: admin.account.id }, 'show.read', show),
+    ).toBe(false);
     expect(
       await deps.authorizer.can(
         { kind: 'platform_admin', id: admin.account.id },
@@ -132,8 +146,9 @@ describe('M6 platform support (application)', () => {
         show,
       ),
     ).toBe(false);
-    // Non-admins get nothing from the support use cases.
-    const refused = await searchSupportAccounts(jan.account, '', deps);
+    // A suspended member gets nothing from the support use cases.
+    const suspended = { ...admin, staff: { ...admin.staff, status: 'suspended' as const } };
+    const refused = await searchSupportAccounts(suspended, '', deps);
     expect(refused.ok ? null : refused.error.code).toBe('forbidden');
   });
 
@@ -152,7 +167,7 @@ describe('M6 platform support (application)', () => {
     );
     expect(detail.grants.find((g) => g.kind === 'member')?.accountEmail).toBe('jan@example.com');
     expect(JSON.stringify(detail)).not.toMatch(/tokenHash|klr_|klo_|klb_/);
-    expect(store.platformAudit.map((a) => a.action)).toEqual(['support.show.view']);
+    expect(supportActions()).toEqual(['support.show.view']);
   });
 
   it('revokes a compromised grant with a reason, audited in the Show and the platform trail', async () => {
@@ -163,7 +178,7 @@ describe('M6 platform support (application)', () => {
     value(await revokeGrantAsSupport(admin, principal.grant.id, 'Link leaked in chat', deps));
     expect(await authenticateToken(link.roleLinkToken, 'role', deps)).toBeNull();
     const scoped = store.audit.find((a) => a.action === 'support.grant.revoke');
-    expect(scoped?.actor).toEqual({ kind: 'platform_admin', id: admin.id });
+    expect(scoped?.actor).toEqual({ kind: 'platform_admin', id: admin.account.id });
     expect(scoped?.details).toMatchObject({ reason: 'Link leaked in chat' });
     expect(store.platformAudit.at(-1)?.action).toBe('support.grant.revoke');
     expect(events.events.some((e) => e.type === 'access.revoked')).toBe(true);
@@ -177,7 +192,13 @@ describe('M6 platform support (application)', () => {
       false,
     );
     expect(
-      (await startImpersonation(admin, { accountId: admin.id, reason: 'Testing myself' }, deps)).ok,
+      (
+        await startImpersonation(
+          admin,
+          { accountId: admin.account.id, reason: 'Testing myself' },
+          deps,
+        )
+      ).ok,
     ).toBe(false);
     const started = value(
       await startImpersonation(admin, { accountId: jan.id, reason: 'Ticket 4711' }, deps),
@@ -185,31 +206,45 @@ describe('M6 platform support (application)', () => {
     expect(started.expiresAt).toBe(clock.now() + HOUR_MS);
     const acting = must(await authenticateSession(started.token, deps));
     expect(acting.account.id).toBe(jan.id);
-    expect(acting.impersonator?.id).toBe(admin.id);
-    expect(acting.actor).toEqual({ kind: 'user', id: jan.id, impersonatedBy: admin.id });
-    // An impersonation session is never a support principal itself.
-    expect(platformAdminOf(acting, deps)).toBeNull();
+    expect(acting.impersonator?.id).toBe(admin.account.id);
+    expect(acting.actor).toEqual({ kind: 'user', id: jan.id, impersonatedBy: admin.account.id });
+    // An impersonation session never opens a platform session itself.
+    expect(await authenticatePlatform(acting, 'klx_anything', deps)).toBeNull();
 
     // Actions act with the user's grants and stay attributable to the admin.
     value(await createRoleLink(scope, { role: 'viewer' }, { actor: acting.actor }, deps));
     expect(store.audit.at(-1)?.actor).toEqual({
       kind: 'user',
       id: jan.id,
-      impersonatedBy: admin.id,
+      impersonatedBy: admin.account.id,
     });
 
-    // Removing the admin from the configuration ends the impersonation at once.
-    expect(await authenticateSession(started.token, { ...deps, platformAdmins: [] })).toBeNull();
+    // Suspending the staff member ends the impersonation at once.
+    const record = must(store.staff.get(admin.account.id));
+    store.staff.set(admin.account.id, { ...record, status: 'suspended' });
+    expect(await authenticateSession(started.token, deps)).toBeNull();
+    store.staff.set(admin.account.id, record);
     // It also ends on its own after an hour.
     clock.advance(HOUR_MS);
     expect(await authenticateSession(started.token, deps)).toBeNull();
     clock.advance(-HOUR_MS);
 
-    value(await endImpersonation(admin, acting, deps));
+    // Staff cannot be impersonated.
+    const other = await signIn('ops@klockr.example');
+    store.staff.set(other.account.id, { ...record, accountId: other.account.id });
+    const staffTarget = await startImpersonation(
+      admin,
+      { accountId: other.account.id, reason: 'Ticket 4712' },
+      deps,
+    );
+    expect(staffTarget.ok ? null : staffTarget.error.code).toBe('forbidden');
+
+    value(await endImpersonation(admin.account, acting, deps));
     expect(await authenticateSession(started.token, deps)).toBeNull();
-    expect(value(await listPlatformAudit(admin, deps)).events.map((e) => e.action)).toEqual([
-      'support.impersonation.end',
-      'support.impersonation.start',
-    ]);
+    expect(
+      value(await listPlatformAudit(admin, deps))
+        .events.map((e) => e.action)
+        .filter((a) => a.startsWith('support.')),
+    ).toEqual(['support.impersonation.end', 'support.impersonation.start']);
   });
 });

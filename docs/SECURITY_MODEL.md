@@ -170,6 +170,17 @@ Anonymous cleanup verifies expiry, active-use protection and grace/safety policy
 - A persistent `SUPPORT · IMPERSONATING` banner names the target, the admin and the end time on every page.
 - Support inspection never returns secrets or token hashes; viewing a Show is itself audited.
 
+## Implemented in V1.1 — slice 11a (platform staff login, ADR-0014)
+
+- Platform staff need a second factor: TOTP (RFC 6238, SHA-1, 6 digits, ±1 step) or a one-time recovery code, on top of the magic-link Account session. Each TOTP time step is accepted once (replay protection).
+- TOTP secrets are sealed with AES-256-GCM under `KLOCKR_SECRET_KEY` (per environment, never in the repository; a malformed key stops the server at startup). Recovery codes are stored as SHA-256 hashes; codes and secrets are shown once and never logged or returned by any list.
+- Platform session: own HttpOnly SameSite=Strict cookie (`klx_` secret, hash only), valid only together with the Account session it was opened in, idle timeout 30 minutes, absolute 12 hours; signing out of the Account ends it.
+- Step-up: staff management (and regenerating recovery codes) needs a second-factor confirmation younger than 10 minutes, enforced server-side.
+- Brute force: per-client rate limit on code endpoints plus a pause after 5 wrong codes per Account in 5 minutes.
+- Least privilege: Support / Admin / Owner capability bundles; staff cannot change their own access; the last active Owner is protected; suspension or removal ends platform sessions and impersonations at once; staff cannot be impersonated.
+- `KLOCKR_PLATFORM_ADMINS` only bootstraps the first Owner; the System panel warns while it stays set. Break-glass: `node dist/platform-cli.js reset-2fa <email>` with server access, audited as `system:cli`.
+- Not yet: passkeys (OPEN_QUESTIONS #14), QR code for setup (the key is shown as text and as an `otpauth://` link).
+
 ## Implemented in M7 — slice 7b (security review 2026-12-09)
 
 Review: `docs/reviews/2026-12-09-m7-security-review.md`.

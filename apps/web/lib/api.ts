@@ -3,6 +3,10 @@ import type {
   AccessSnapshot,
   ApiCredentialsResponse,
   LifecycleQueueResponse,
+  ConfirmEnrolmentResponse,
+  PlatformMeResponse,
+  StaffListResponse,
+  StartEnrolmentResponse,
   SystemHealthDto,
   PlatformAuditResponse,
   PlatformOverviewDto,
@@ -77,6 +81,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       body?.error.details ?? {},
     );
   }
+  if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
 
@@ -490,4 +495,64 @@ export function restoreLifecycleScope(kind: 'show' | 'event', id: string, reason
 
 export function fetchSystemHealth(): Promise<SystemHealthDto> {
   return request('/platform/system');
+}
+
+// --- V1.1: platform staff login and staff management (ADR-0014) --------------------------------
+
+export function fetchPlatformMe(): Promise<PlatformMeResponse> {
+  return request('/platform/me');
+}
+
+export function startPlatformEnrolment(): Promise<StartEnrolmentResponse> {
+  return request('/platform/enrol/start', { method: 'POST', body: '{}' });
+}
+
+export function confirmPlatformEnrolment(code: string): Promise<ConfirmEnrolmentResponse> {
+  return request('/platform/enrol/confirm', { method: 'POST', body: JSON.stringify({ code }) });
+}
+
+export function platformSignIn(code: string): Promise<void> {
+  return request('/platform/session', { method: 'POST', body: JSON.stringify({ code }) });
+}
+
+export function platformSignOut(): Promise<void> {
+  return request('/platform/session/end', { method: 'POST', body: '{}' });
+}
+
+export function platformStepUp(code: string): Promise<void> {
+  return request('/platform/step-up', { method: 'POST', body: JSON.stringify({ code }) });
+}
+
+export function regenerateRecoveryCodes(): Promise<ConfirmEnrolmentResponse> {
+  return request('/platform/recovery-codes', { method: 'POST', body: '{}' });
+}
+
+export function fetchStaff(): Promise<StaffListResponse> {
+  return request('/platform/staff');
+}
+
+export type StaffRoleDto = StaffListResponse['staff'][number]['role'];
+
+export function inviteStaff(email: string, role: StaffRoleDto) {
+  return request<{ ok: true }>('/platform/staff', {
+    method: 'POST',
+    body: JSON.stringify({ email, role }),
+  });
+}
+
+export function changeStaffRole(accountId: string, role: StaffRoleDto) {
+  return request<{ ok: true }>(`/platform/staff/${accountId}/role`, {
+    method: 'POST',
+    body: JSON.stringify({ role }),
+  });
+}
+
+export function staffAction(
+  accountId: string,
+  action: 'suspend' | 'reactivate' | 'reset-2fa' | 'remove',
+) {
+  return request<{ ok: true }>(`/platform/staff/${accountId}/${action}`, {
+    method: 'POST',
+    body: '{}',
+  });
 }

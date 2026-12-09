@@ -128,3 +128,107 @@
   font-family: var(--k-typography-technical-family);
   font-size: 0.8rem;
 }
+
+/* V1.1 platform sign-in and staff */
+
+.headerActions {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--k-spacing-2);
+}
+
+.roleChip {
+  padding: 2px var(--k-spacing-2);
+  border: 1px solid color-mix(in srgb, var(--k-accent-blue) 45%, transparent);
+  background: color-mix(in srgb, var(--k-accent-blue) 7%, transparent);
+  border-radius: var(--k-radius-pill);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--k-spacing-2);
+  margin-left: auto;
+}
+
+.warning {
+  display: block;
+  color: var(--k-state-warning);
+}
+
+.codeForm {
+  display: grid;
+  gap: var(--k-spacing-3);
+}
+
+.codeLabel {
+  display: grid;
+  gap: var(--k-spacing-2);
+  color: var(--k-text-secondary);
+}
+
+.codeInput {
+  font-family: var(--k-typography-technical-family);
+  font-size: 1.25rem;
+  letter-spacing: 0.15em;
+}
+
+.steps {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: var(--k-spacing-3);
+  color: var(--k-text-secondary);
+}
+
+.steps li {
+  display: grid;
+  gap: var(--k-spacing-2);
+}
+
+.secret {
+  display: block;
+  padding: var(--k-spacing-3);
+  background: var(--k-background-control);
+  border: 1px solid var(--k-border-strong);
+  border-radius: var(--k-radius-control);
+  color: var(--k-text-primary);
+  font-family: var(--k-typography-technical-family);
+  font-size: 1rem;
+  letter-spacing: 0.08em;
+  word-break: break-all;
+  user-select: all;
+}
+
+.quietLink {
+  color: var(--k-accent-blue-strong);
+  font-size: 0.9rem;
+}
+
+.codes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--k-spacing-2);
+  font-family: var(--k-typography-technical-family);
+}
+
+.codes code {
+  display: block;
+  padding: var(--k-spacing-2);
+  background: var(--k-background-control);
+  border-radius: var(--k-radius-control);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--k-spacing-2);
+}

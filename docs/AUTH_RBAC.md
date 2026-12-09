@@ -106,3 +106,9 @@ Decisions: ADR-0012.
 - Platform Admin is a platform role outside Show/Event RBAC: configured by e-mail (`KLOCKR_PLATFORM_ADMINS`, V1; V1.1 brings a real login, OPEN_QUESTIONS #51), checked on every support request, never a capability. The support actor (`platform_admin`) holds no grants; a Platform Admin without membership cannot open a Show through the normal routes.
 - Least privilege: read-only inspection; explicit, reasoned revocation of a grant; explicit, reasoned impersonation for one hour.
 - Impersonation acts with the target user's own grants (no extra power) and every audit record carries `impersonatedBy`. Other Platform Admins cannot be impersonated.
+
+## Implemented in V1.1 — slice 11a (ADR-0014)
+
+- Platform staff = Accounts with a `platform_staff` record: role `support` | `admin` | `owner`, status `invited` | `active` | `suspended`. Roles are bundles of platform capabilities (`platform.read`, `platform.impersonate`, `platform.access.revoke`, `platform.lifecycle`, `platform.account.manage`, `platform.ownership.transfer`, `platform.settings`, `platform.staff.manage`); code checks capabilities. Platform capabilities never become Show/Event permissions.
+- `KLOCKR_PLATFORM_ADMINS` is no longer the source of truth: it only lets a listed Account set itself up as Owner while no active Owner exists.
+- An impersonation session is valid only while its staff member holds `platform.impersonate` (active, enrolled).

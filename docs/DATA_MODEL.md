@@ -228,6 +228,11 @@ Additive.
 - Loaders (`getShow`, `loadShowAggregate`, `loadEvent`) and credential lookups (`findByTokenHash`, `findDeviceByCredentialHash`) ignore soft-deleted scopes.
 - Platform audit records may have no admin (`admin_account_id` null, `admin_email = 'system:worker'`) for automatic cleanup.
 
+## Implemented in V1.1 — slice 11a (migration `0014_platform_staff`)
+
+- `platform_staff` (PK `account_id` → accounts, cascade): `role`, `status` (checks), `totp_secret` / `totp_pending_secret` (sealed), `totp_enrolled_at`, `totp_last_step`, `recovery_code_hashes` (jsonb), `added_by` (→ accounts, set null), timestamps, `last_sign_in_at`.
+- `platform_sessions`: `token_hash` (unique), `account_id`, `account_session_id` (→ account_sessions, cascade: a platform session dies with its Account session), `created_at`, `last_used_at`, `expires_at`, `step_up_at`, `revoked_at`. Purged by housekeeping 7 days after expiry/revocation.
+
 ## Implemented in M6 — slice 6d (migration `0011_platform_support`)
 
 - `account_sessions.impersonated_by` (nullable FK to `accounts`): set on impersonation sessions;
