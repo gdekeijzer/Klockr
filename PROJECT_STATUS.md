@@ -2,7 +2,17 @@
 
 ## Phase
 
-**M7 in progress — MVP hardening and environments.** Slice 7a (anonymous lifecycle cleanup and housekeeping) delivered 2026-12-09; next slices: 7b observability + security review, 7c PRD Compose, backups and release runbooks, 7d accessibility, regression/reconnect/load tests. M6 approved on ACC (2026-12-09; SMTP via the provider's host name, Platform Admin portal works — still basic). Decisions: ADR-0013 (OPEN_QUESTIONS #10, #11 resolved; #28 partly). Workflow: local checks → commit directly on `main` → push → verify CI + GHCR publish on `main` (PRs only on explicit request).
+**M7 in progress — MVP hardening and environments.** Slices 7a (anonymous lifecycle cleanup and housekeeping) and 7b (observability, security review) delivered 2026-12-09; next slices: 7c PRD Compose, backups and release runbooks, 7d accessibility, regression/reconnect/load tests. M6 approved on ACC (2026-12-09; SMTP via the provider's host name, Platform Admin portal works — still basic). Decisions: ADR-0013 (OPEN_QUESTIONS #10, #11 resolved; #28 partly). Workflow: local checks → commit directly on `main` → push → verify CI + GHCR publish on `main` (PRs only on explicit request).
+
+## M7 slice 7b delivered (2026-12-09) — observability, security review
+
+- structured `command` log line per Show/Event command (request id, command, scope ids, actor kind, status, duration; never payloads)
+- in-process server metrics: realtime connections per role, connects/disconnects, rejected handshakes, command results per HTTP status, p50/p95 latency
+- `/health/ready` reports database and realtime; worker heartbeat row (`worker_heartbeats`) and image `HEALTHCHECK` (unhealthy after 3 minutes without a job cycle)
+- `/platform` **System** panel (server, database, worker ok/stale, connections, commands)
+- security review `docs/reviews/2026-12-09-m7-security-review.md`: generic 500 answers (no internals), realtime DoS advisories fixed (`engine.io`, `ws` overrides), web hardening headers (CSP, framing, nosniff, referrer, permissions, HSTS), API `Cache-Control: no-store`, Socket.IO frames ≤ 16 KiB, tolerant `SMTP_SECURE`; accepted risks documented
+- migration `0013_worker_heartbeat` (additive)
+- tests: 519 unit/component (domain 254, contracts 19, application 128, ui 18, server 57, worker 7, web 36), 40 PostgreSQL integration (db 39, server 1), 18 Playwright E2E
 
 ## M7 slice 7a delivered (2026-12-09) — anonymous lifecycle cleanup, housekeeping
 

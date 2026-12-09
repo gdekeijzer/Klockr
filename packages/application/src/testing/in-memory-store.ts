@@ -56,6 +56,7 @@ import type {
   TimerRepository,
   TokenKind,
   TokenService,
+  WorkerHeartbeat,
 } from '../ports';
 import { changedTimers } from '../queue';
 
@@ -597,6 +598,12 @@ export class InMemoryStore
       expiresAt: s.expiresAt,
       deletedAt: null,
     };
+  }
+
+  workerHeartbeat: WorkerHeartbeat | null = null;
+
+  latestWorkerHeartbeat(): Promise<WorkerHeartbeat | null> {
+    return Promise.resolve(this.workerHeartbeat);
   }
 
   searchShows(query: string, limit: number): Promise<readonly SupportShowRow[]> {

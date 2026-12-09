@@ -42,6 +42,7 @@ import {
 } from './auth';
 import { errorBody, httpStatusOf, unauthenticated } from './errors';
 import { badRequest, setOwnerCookie, type ApiOptions } from './routes';
+import { noteCommand } from './command-log';
 
 const eventParams = z.object({ eventId: idSchema });
 const showParams = z.object({ showId: idSchema });
@@ -113,6 +114,11 @@ export function registerM5Routes(app: FastifyInstance, options: ApiOptions): voi
     if (!owner) return reply.code(401).send(unauthenticated);
     const command = eventCommandSchema.safeParse(request.body);
     if (!command.success) return badRequest(reply, command.error);
+    noteCommand(request, {
+      command: command.data.type,
+      eventId: params.data.eventId,
+      actorKind: owner.actor.kind,
+    });
     const result = await executeEventCommand(
       params.data.eventId,
       command.data,

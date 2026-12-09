@@ -503,8 +503,23 @@ export interface SupportGrantRow {
   readonly accountEmail: string | null;
 }
 
+/** M7: the worker's heartbeat after each job cycle (observability). */
+export interface WorkerHeartbeat {
+  readonly name: string;
+  readonly version: string;
+  readonly startedAt: EpochMs;
+  readonly beatAt: EpochMs;
+  readonly lastCycle: readonly {
+    readonly name: string;
+    readonly ok: boolean;
+    readonly durationMs: number;
+  }[];
+}
+
 /** Read models for the support portal. Metadata only: never secrets or token hashes. */
 export interface PlatformSupportRepository {
+  /** M7: the most recent worker heartbeat (null when no worker ever ran). */
+  latestWorkerHeartbeat(): Promise<WorkerHeartbeat | null>;
   platformOverview(now: EpochMs): Promise<PlatformOverview>;
   searchAccounts(query: string, limit: number): Promise<readonly SupportAccountRow[]>;
   searchShows(query: string, limit: number): Promise<readonly SupportShowRow[]>;

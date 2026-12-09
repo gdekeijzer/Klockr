@@ -3,6 +3,7 @@ import type {
   AccessSnapshot,
   ApiCredentialsResponse,
   LifecycleQueueResponse,
+  SystemHealthDto,
   PlatformAuditResponse,
   PlatformOverviewDto,
   StartImpersonationResponse,
@@ -485,4 +486,8 @@ export function restoreLifecycleScope(kind: 'show' | 'event', id: string, reason
     method: 'POST',
     body: JSON.stringify({ reason }),
   });
+}
+
+export function fetchSystemHealth(): Promise<SystemHealthDto> {
+  return request('/platform/system');
 }

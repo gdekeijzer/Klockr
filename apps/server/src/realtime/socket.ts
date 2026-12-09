@@ -21,6 +21,7 @@ import type { Server as HttpServer } from 'node:http';
 import { Server } from 'socket.io';
 import { eventManagementFromCookies, managementFromCookies } from '../http/auth';
 import { FixedWindowLimiter } from '../infra/rate-limiter';
+import type { ServerMetrics } from '../infra/metrics';
 import type { ActivityRecorder } from './activity';
 import {
   accessRooms,
@@ -60,9 +61,14 @@ export function attachRealtime(
   services: AccountDeps,
   hub: RealtimeHub,
   logger: RealtimeLogger = silentLogger,
-  /** M7: records open connections as activity (anonymous cleanup protection). */
-  activity?: Pick<ActivityRecorder, 'connected'>,
+  options: {
+    /** M7: records open connections as activity (anonymous cleanup protection). */
+    readonly activity?: Pick<ActivityRecorder, 'connected'>;
+    /** M7: connection/rejection counters for the platform System panel. */
+    readonly metrics?: ServerMetrics;
+  } = {},
 ): KlockrServer {
+  const { activity, metrics } = options;
   const io: KlockrServer = new Server(httpServer, {
     path: REALTIME_PATH,
     serveClient: false,
@@ -70,6 +76,8 @@ export function attachRealtime(
     cors: { origin: false },
     pingInterval: 5_000,
     pingTimeout: 4_000,
+    // M7 security review: clients only send tiny messages (clock sync); cap frames at 16 KiB.
+    maxHttpBufferSize: 16 * 1024,
   });
   const limiter = new FixedWindowLimiter(60, 60_000, () => services.clock.now());
 
@@ -129,6 +137,9 @@ export function attachRealtime(
       },
       (error: unknown) => {
         const reason = error instanceof Error ? error.message : 'unauthorized';
+        metrics?.rejected(
+          ['rate_limited', 'invalid_auth', 'unauthorized'].includes(reason) ? reason : 'error',
+        );
         // Never log credentials: only the claimed role and the rejection reason.
         logger.warn(
           { reason, role: (socket.handshake.auth as { role?: unknown }).role },
@@ -154,9 +165,11 @@ export function attachRealtime(
       'realtime client connected',
     );
     activity?.connected(sub);
+    metrics?.connected(sub.role);
     let presenceTimer: ReturnType<typeof setInterval> | null = null;
     socket.on('disconnect', (reason) => {
       logger.info({ role: sub.role, ...label, reason }, 'realtime client disconnected');
+      metrics?.disconnected(sub.role);
       if (sub.role === 'device') {
         if (presenceTimer) clearInterval(presenceTimer);
         hub.deviceDisconnected(sub.device.id);

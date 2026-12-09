@@ -169,3 +169,13 @@ Anonymous cleanup verifies expiry, active-use protection and grace/safety policy
 - Impersonation session: separate HttpOnly SameSite=Strict cookie, valid only together with the admin's own session in the same browser (a stolen support cookie alone is worthless), only while the admin is still configured, at most 1 hour, ended explicitly or by sign-out; open realtime connections of the impersonation are closed on exit.
 - A persistent `SUPPORT · IMPERSONATING` banner names the target, the admin and the end time on every page.
 - Support inspection never returns secrets or token hashes; viewing a Show is itself audited.
+
+## Implemented in M7 — slice 7b (security review 2026-12-09)
+
+Review: `docs/reviews/2026-12-09-m7-security-review.md`.
+
+- Central server error handler: unexpected errors are logged with the request id and answered generically (`internal`), never with internals; client errors keep their status in the API error envelope.
+- Realtime DoS advisories fixed (`engine.io` ≥ 6.6.13, `ws` ≥ 8.23.0 via pnpm overrides); Socket.IO frames capped at 16 KiB.
+- Web hardening headers: same-origin CSP, `frame-ancestors 'none'` / `X-Frame-Options: DENY` (read-only Board links `/b/*` may be embedded), `nosniff`, `Referrer-Policy`, `Permissions-Policy`, HSTS. API responses `Cache-Control: no-store`.
+- Form-encoded or malformed bodies on commands are refused (415/400), covered by tests (CSRF boundary).
+- Accepted risks: Board token in the URL path, `trustProxy` on LAN-reachable ports (restrict to the tunnel), inline scripts in the CSP (Next.js), dev-only lint advisories.

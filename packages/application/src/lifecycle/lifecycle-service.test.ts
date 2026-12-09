@@ -1,7 +1,13 @@
 import { ANONYMOUS_SHOW_TTL_MS, ManualClock } from '@klockr/domain';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { getLifecycleQueue, restoreScopeAsSupport, type SupportDeps } from '../platform';
-import { InMemoryLifecycle, SequentialIds } from '../testing';
+import {
+  getLifecycleQueue,
+  getSystemHealth,
+  restoreScopeAsSupport,
+  WORKER_STALE_MS,
+  type SupportDeps,
+} from '../platform';
+import { InMemoryLifecycle, InMemoryStore, SequentialIds } from '../testing';
 import { runAnonymousCleanup, SYSTEM_ACTOR_EMAIL } from './lifecycle-service';
 
 const DAY = 86_400_000;
@@ -160,5 +166,43 @@ describe('M7 support: cleanup queue and restore', () => {
       support,
     );
     expect(!result.ok && result.error.code).toBe('not_found');
+  });
+});
+
+describe('M7 support: system health', () => {
+  it('reports the worker as ok while its heartbeat is recent, stale afterwards', async () => {
+    const clock = new ManualClock(T0);
+    const store = new InMemoryStore();
+    const deps = {
+      clock,
+      platform: store,
+      platformAdmins: ['support@klockr.example'],
+    } as unknown as SupportDeps;
+    const admin = { id: 'a', email: 'support@klockr.example' } as unknown as Parameters<
+      typeof getSystemHealth
+    >[0];
+    const server = {
+      server: { version: 'v', startedAt: T0, database: 'ok' as const },
+      realtime: { connections: {}, connectsTotal: 0, disconnectsTotal: 0, rejected: {} },
+      commands: { total: 0, byStatus: {}, p50Ms: null, p95Ms: null },
+    };
+    const none = await getSystemHealth(admin, server, deps);
+    expect(none.ok && none.value.worker).toBeNull();
+    store.workerHeartbeat = {
+      name: 'worker',
+      version: 'w',
+      startedAt: T0,
+      beatAt: T0,
+      lastCycle: [],
+    };
+    clock.set(T0 + WORKER_STALE_MS);
+    const ok = await getSystemHealth(admin, server, deps);
+    expect(ok.ok && ok.value.worker?.status).toBe('ok');
+    clock.set(T0 + WORKER_STALE_MS + 1);
+    const stale = await getSystemHealth(admin, server, deps);
+    expect(stale.ok && stale.value.worker?.status).toBe('stale');
+    const other = { ...admin, email: 'x@example.com' } as typeof admin;
+    const denied = await getSystemHealth(other, server, deps);
+    expect(!denied.ok && denied.error.code).toBe('forbidden');
   });
 });

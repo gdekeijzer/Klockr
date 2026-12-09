@@ -92,6 +92,13 @@
       "when": 1796833571859,
       "tag": "0012_lifecycle_cleanup",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796834316649,
+      "tag": "0013_worker_heartbeat",
+      "breakpoints": true
     }
   ]
 }

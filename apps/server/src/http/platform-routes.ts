@@ -1,6 +1,7 @@
 import {
   endImpersonation,
   getLifecycleQueue,
+  getSystemHealth,
   getSupportOverview,
   getSupportShow,
   listPlatformAudit,
@@ -110,6 +111,38 @@ export function registerPlatformRoutes(app: FastifyInstance, options: ApiOptions
       services,
     );
     return result.ok ? { ok: true } : fail(reply, result.error);
+  });
+
+  /** M7 observability: server counters, database readiness and the worker heartbeat. */
+  app.get('/api/v1/platform/system', async (request, reply) => {
+    const admin = await adminOf(request, reply);
+    if (!admin) return reply;
+    const system = options.system;
+    const database = system?.checkDatabase
+      ? (await system.checkDatabase())
+        ? ('ok' as const)
+        : ('fail' as const)
+      : ('skipped' as const);
+    const counters = system?.metrics.snapshot();
+    const result = await getSystemHealth(
+      admin,
+      {
+        server: {
+          version: system?.version ?? 'unknown',
+          startedAt: system?.metrics.startedAt ?? services.clock.now(),
+          database,
+        },
+        realtime: counters?.realtime ?? {
+          connections: {},
+          connectsTotal: 0,
+          disconnectsTotal: 0,
+          rejected: {},
+        },
+        commands: counters?.commands ?? { total: 0, byStatus: {}, p50Ms: null, p95Ms: null },
+      },
+      services,
+    );
+    return result.ok ? result.value : fail(reply, result.error);
   });
 
   /** M7: anonymous cleanup queue (near/past expiry, soft-deleted with purge date). */

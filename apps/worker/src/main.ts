@@ -1,6 +1,13 @@
+import { writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { deliverPendingEmails, type MailTransport } from '@klockr/application';
-import { createDatabase, PgAccountStore, PgLifecycleStore, type DatabaseHandle } from '@klockr/db';
+import {
+  createDatabase,
+  PgAccountStore,
+  PgLifecycleStore,
+  PgWorkerHeartbeatStore,
+  type DatabaseHandle,
+} from '@klockr/db';
 import { randomUUID } from 'node:crypto';
 import { systemClock } from '@klockr/domain';
 import pino from 'pino';
@@ -32,10 +39,36 @@ async function sleep(ms: number): Promise<void> {
   }
 }
 
-async function jobLoop(jobs: ReturnType<typeof createJobs>): Promise<void> {
+const startedAt = systemClock.now();
+
+/** M7: after every cycle — heartbeat row (System panel) and file (container healthcheck). */
+async function heartbeat(
+  reports: Awaited<ReturnType<typeof runJobsOnce>>,
+  store: PgWorkerHeartbeatStore | null,
+): Promise<void> {
+  const beatAt = systemClock.now();
+  try {
+    await writeFile(config.HEARTBEAT_FILE, String(beatAt));
+    await store?.record({
+      name: 'worker',
+      version: config.KLOCKR_VERSION,
+      startedAt,
+      beatAt,
+      lastCycle: reports,
+    });
+  } catch (error) {
+    logger.error({ err: error }, 'heartbeat failed');
+  }
+}
+
+async function jobLoop(
+  jobs: ReturnType<typeof createJobs>,
+  beats: PgWorkerHeartbeatStore | null,
+): Promise<void> {
   while (!controller.signal.aborted) {
     const reports = await runJobsOnce(jobs, systemClock, logger, controller.signal);
     logger.debug({ reports }, 'job cycle complete');
+    await heartbeat(reports, beats);
     await sleep(config.WORKER_INTERVAL_MS);
   }
 }
@@ -91,7 +124,7 @@ if (config.MAIL_TRANSPORT === 'log') {
 }
 
 await Promise.all([
-  jobLoop(jobs),
+  jobLoop(jobs, database ? new PgWorkerHeartbeatStore(database.db) : null),
   database && transport ? mailLoop(database, transport) : Promise.resolve(),
 ]);
 await database?.close();

@@ -5,6 +5,7 @@ import type {
   SupportAccountRow,
   SupportGrantRow,
   SupportShowRow,
+  WorkerHeartbeat,
 } from '@klockr/application';
 import { AccountId, type EpochMs, type GrantId, type PlatformAuditRecord } from '@klockr/domain';
 import { and, count, desc, eq, gt, ilike, isNull, or, sql } from 'drizzle-orm';
@@ -19,7 +20,27 @@ import {
   events,
   platformAuditEvents,
   shows,
+  workerHeartbeats,
 } from './schema';
+
+/** M7: the worker records its heartbeat after every job cycle (upsert by worker name). */
+export class PgWorkerHeartbeatStore {
+  constructor(private readonly db: Database) {}
+
+  async record(beat: WorkerHeartbeat): Promise<void> {
+    const values = {
+      name: beat.name,
+      version: beat.version,
+      startedAt: new Date(beat.startedAt),
+      beatAt: new Date(beat.beatAt),
+      lastCycle: beat.lastCycle,
+    };
+    await this.db
+      .insert(workerHeartbeats)
+      .values(values)
+      .onConflictDoUpdate({ target: workerHeartbeats.name, set: values });
+  }
+}
 
 const toMs = (d: Date): EpochMs => d.getTime();
 const toMsOrNull = (d: Date | null): EpochMs | null => (d === null ? null : d.getTime());
@@ -80,6 +101,23 @@ export class PgPlatformStore implements PlatformSupportRepository {
       devices: deviceCount?.n ?? 0,
       activeGrants: Object.fromEntries(grantCounts.map((g) => [g.kind, g.n])),
     };
+  }
+
+  async latestWorkerHeartbeat(): Promise<WorkerHeartbeat | null> {
+    const [row] = await this.db
+      .select()
+      .from(workerHeartbeats)
+      .orderBy(desc(workerHeartbeats.beatAt))
+      .limit(1);
+    return row
+      ? {
+          name: row.name,
+          version: row.version,
+          startedAt: toMs(row.startedAt),
+          beatAt: toMs(row.beatAt),
+          lastCycle: row.lastCycle,
+        }
+      : null;
   }
 
   async searchAccounts(query: string, limit: number): Promise<readonly SupportAccountRow[]> {

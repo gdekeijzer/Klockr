@@ -34,5 +34,8 @@ ENV NODE_ENV=production \
 WORKDIR /app
 COPY --from=build /out ./
 USER node
-# No port and no health endpoint: the worker is a loop that logs each cycle to stdout.
+# No port: the worker is a loop that logs to stdout. Healthy while its job loop keeps touching
+# the heartbeat file (every WORKER_INTERVAL_MS, 60 s by default).
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+  CMD ["node", "-e", "const s=require('node:fs').statSync(process.env.HEARTBEAT_FILE||'/tmp/klockr-worker-heartbeat');process.exit(Date.now()-s.mtimeMs<180000?0:1)"]
 CMD ["node", "--enable-source-maps", "dist/main.js"]

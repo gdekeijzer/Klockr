@@ -1,6 +1,7 @@
 import type { InMemoryLifecycle } from '@klockr/application/testing';
 import {
   lifecycleQueueResponseSchema,
+  systemHealthSchema,
   meResponseSchema,
   platformAuditResponseSchema,
   supportShowDetailSchema,
@@ -272,5 +273,59 @@ describe('M7 platform lifecycle HTTP API', () => {
       action: 'support.lifecycle.restore',
       adminEmail: ADMIN,
     });
+  });
+});
+
+describe('M7 platform System panel API', () => {
+  it('reports realtime connections, command outcomes and the worker heartbeat to admins only', async () => {
+    server = await startTestServer({ platformAdmins: [ADMIN] });
+    const show = await createShow(server);
+    const operator = server.connect({ role: 'operator', showId: show.showId }, show.cookie);
+    await nextEvent(operator, 'show.snapshot');
+    const rejected = server.connect({ role: 'board', boardShareToken: 'klb_nope' });
+    await new Promise((resolve) => rejected.once('connect_error', resolve));
+    const command = await server.app.inject({
+      method: 'POST',
+      url: `/api/v1/shows/${show.showId}/commands`,
+      headers: { cookie: show.cookie },
+      payload: {
+        commandId: crypto.randomUUID(),
+        type: 'timer.start',
+        payload: { queueItemId: '00000000-0000-4000-8000-000000000000' },
+      },
+    });
+    expect(command.statusCode).toBe(404);
+    expect(command.headers['cache-control']).toBe('no-store');
+    expect(command.headers['x-content-type-options']).toBe('nosniff');
+    server.store.workerHeartbeat = {
+      name: 'worker',
+      version: 'abc',
+      startedAt: server.services.clock.now() - 60_000,
+      beatAt: server.services.clock.now() - 10_000,
+      lastCycle: [{ name: 'anonymous-cleanup', ok: true, durationMs: 3 }],
+    };
+
+    const user = await login(server, 'jan@example.com');
+    const denied = await server.app.inject({
+      method: 'GET',
+      url: '/api/v1/platform/system',
+      headers: { cookie: user },
+    });
+    expect(denied.statusCode).toBe(403);
+
+    const admin = await login(server, ADMIN);
+    const res = await server.app.inject({
+      method: 'GET',
+      url: '/api/v1/platform/system',
+      headers: { cookie: admin },
+    });
+    expect(res.statusCode).toBe(200);
+    const system = systemHealthSchema.parse(res.json());
+    expect(system.server).toMatchObject({ version: 'test', database: 'skipped' });
+    expect(system.realtime.connections).toEqual({ operator: 1 });
+    expect(system.realtime.rejected).toEqual({ unauthorized: 1 });
+    expect(system.commands.total).toBe(1);
+    expect(system.commands.byStatus[String(command.statusCode)]).toBe(1);
+    expect(system.worker).toMatchObject({ version: 'abc', status: 'ok' });
   });
 });

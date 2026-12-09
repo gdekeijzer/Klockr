@@ -37,4 +37,21 @@ describe('server health', () => {
     expect(res.json()).toMatchObject({ status: 'degraded', checks: { database: 'fail' } });
     await app.close();
   });
+
+  it('GET /health/ready reports 503 while the realtime service is not ready', async () => {
+    let ready = false;
+    const app = await buildApp({
+      version: 'test',
+      logLevel: 'silent',
+      checkDatabase: () => Promise.resolve(true),
+      checkRealtime: () => ready,
+    });
+    const down = await app.inject({ method: 'GET', url: '/health/ready' });
+    expect(down.statusCode).toBe(503);
+    expect(down.json()).toMatchObject({ checks: { database: 'ok', realtime: 'fail' } });
+    ready = true;
+    const up = await app.inject({ method: 'GET', url: '/health/ready' });
+    expect(up.json()).toMatchObject({ status: 'ok', checks: { database: 'ok', realtime: 'ok' } });
+    await app.close();
+  });
 });

@@ -41,11 +41,19 @@ import { registerCollaborationRoutes } from './collaboration-routes';
 import { registerM5Routes } from './m5-routes';
 import { registerPlatformRoutes } from './platform-routes';
 import { errorBody, httpStatusOf, unauthenticated } from './errors';
+import type { ServerMetrics } from '../infra/metrics';
+import { noteCommand } from './command-log';
 
 export interface ApiOptions {
   readonly services: SupportDeps;
   /** Set the Secure attribute on credential cookies (true behind HTTPS). */
   readonly secureCookies: boolean;
+  /** M7: server-side facts for the platform System panel. */
+  readonly system?: {
+    readonly version: string;
+    readonly metrics: ServerMetrics;
+    readonly checkDatabase?: () => Promise<boolean>;
+  };
 }
 
 const showParams = z.object({ showId: idSchema });
@@ -136,6 +144,14 @@ export function registerApiRoutes(app: FastifyInstance, options: ApiOptions): vo
     }
     const showId = ShowId(params.data.showId);
     const context = { actor: owner.actor };
+    noteCommand(request, {
+      command: command.data.type,
+      showId,
+      actorKind: owner.actor.kind,
+      ...(owner.actor.kind === 'user' && owner.actor.impersonatedBy !== undefined
+        ? { impersonated: true }
+        : {}),
+    });
 
     // Timer commands (timer.*) and Queue commands (item.*, group.*, queue.*, show.*) share one
     // endpoint and envelope; each goes to its own application use case.

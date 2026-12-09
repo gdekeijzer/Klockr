@@ -1,4 +1,5 @@
 import type {
+  SystemHealthDto,
   LifecycleQueueResponse,
   PlatformAuditResponse,
   PlatformOverviewDto,
@@ -367,4 +368,34 @@ export async function restoreScopeAsSupport(
   );
   if (!restored) return appError('not_found', 'Already purged');
   return ok(null);
+}
+
+/** A worker whose last job cycle is older than this is reported as stale. */
+export const WORKER_STALE_MS = 3 * 60 * 1000;
+
+/**
+ * M7 observability: system health for Platform Admins — the server's own counters (passed in by
+ * the server, which owns them) plus the worker heartbeat from the database.
+ */
+export async function getSystemHealth(
+  admin: Account,
+  server: Pick<SystemHealthDto, 'server' | 'realtime' | 'commands'>,
+  deps: SupportDeps,
+): Promise<CommandResult<SystemHealthDto>> {
+  if (!guard(admin, deps)) return appError('forbidden', FORBIDDEN);
+  const now = deps.clock.now();
+  const beat = await deps.platform.latestWorkerHeartbeat();
+  return ok({
+    now,
+    ...server,
+    worker: beat
+      ? {
+          version: beat.version,
+          startedAt: beat.startedAt,
+          beatAt: beat.beatAt,
+          status: now - beat.beatAt <= WORKER_STALE_MS ? 'ok' : 'stale',
+          lastCycle: beat.lastCycle.map((c) => ({ ...c })),
+        }
+      : null,
+  });
 }

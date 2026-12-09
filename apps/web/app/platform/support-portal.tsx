@@ -2,6 +2,7 @@
 
 import type {
   LifecycleScopeDto,
+  SystemHealthDto,
   PlatformAuditResponse,
   PlatformOverviewDto,
   SupportAccountDto,
@@ -17,6 +18,7 @@ import {
   fetchPlatformAudit,
   fetchPlatformOverview,
   fetchSupportShow,
+  fetchSystemHealth,
   searchSupportAccounts,
   restoreLifecycleScope,
   searchSupportShows,
@@ -123,6 +125,7 @@ export function SupportPortal() {
         </dl>
       </section>
 
+      <SystemPanel version={version} />
       <Accounts />
       <Shows onChange={refresh} />
       <Lifecycle onChange={refresh} version={version} />
@@ -530,6 +533,87 @@ function Lifecycle(props: { onChange: () => void; version: number }) {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+const counts = (record: Record<string, number>) => {
+  const entries = Object.entries(record);
+  return entries.length === 0 ? '0' : entries.map(([k, n]) => `${k} ${String(n)}`).join(' · ');
+};
+
+/**
+ * M7 observability: database readiness, realtime connections and command outcomes of the server
+ * since its start, and the worker heartbeat. Counts only, no user data.
+ */
+function SystemPanel(props: { version: number }) {
+  const [system, setSystem] = useState<SystemHealthDto | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    fetchSystemHealth().then(setSystem, (e: unknown) => {
+      setError(message(e, 'Could not load system health'));
+    });
+  }, [props.version]);
+  if (error) {
+    return (
+      <section className={styles.panel} aria-label="System">
+        <span className="label">System</span>
+        <p className={home.error}>{error}</p>
+      </section>
+    );
+  }
+  if (!system) return null;
+  const worker = system.worker;
+  return (
+    <section className={styles.panel} aria-label="System" data-testid="support-system">
+      <span className="label">System</span>
+      <dl className={styles.stats}>
+        <div>
+          <dt>Server</dt>
+          <dd>
+            {system.server.version.slice(0, 7)} · up since {time(system.server.startedAt)}
+          </dd>
+        </div>
+        <div>
+          <dt>Database</dt>
+          <dd data-testid="system-database" data-state={system.server.database}>
+            {system.server.database}
+          </dd>
+        </div>
+        <div>
+          <dt>Worker</dt>
+          <dd data-testid="system-worker" data-state={worker?.status ?? 'missing'}>
+            {worker
+              ? `${worker.status} · last cycle ${time(worker.beatAt)}${
+                  worker.lastCycle.some((c) => !c.ok) ? ' · a job failed' : ''
+                }`
+              : 'no heartbeat'}
+          </dd>
+        </div>
+        <div>
+          <dt>Realtime connections</dt>
+          <dd>{counts(system.realtime.connections)}</dd>
+        </div>
+        <div>
+          <dt>Connects / rejected</dt>
+          <dd>
+            {system.realtime.connectsTotal} · rejected {counts(system.realtime.rejected)}
+          </dd>
+        </div>
+        <div>
+          <dt>Commands</dt>
+          <dd>
+            {system.commands.total}
+            {system.commands.p95Ms !== null
+              ? ` · p50 ${String(system.commands.p50Ms)} ms · p95 ${String(system.commands.p95Ms)} ms`
+              : ''}
+          </dd>
+        </div>
+        <div className={styles.wideStat}>
+          <dt>Command results (HTTP status)</dt>
+          <dd>{counts(system.commands.byStatus)}</dd>
+        </div>
+      </dl>
     </section>
   );
 }

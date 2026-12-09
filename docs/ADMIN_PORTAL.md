@@ -68,4 +68,5 @@ Even if the polished Admin Portal is staged later, services/data must allow auth
 - `/platform`: platform overview, account and Show search, Show inspection (grants without secrets, audit tail), support revocation of any grant with a reason, platform audit trail.
 - Impersonation: explicit start with a reason, 1 hour, persistent `SUPPORT · IMPERSONATING` banner, Exit back to `/platform`, start/end and every action audited (`impersonatedBy`), never another Platform Admin.
 - M7 slice 7a: **Anonymous cleanup** panel in `/platform` — anonymous Shows/Events near or past expiry with their lifecycle state (active, expiring soon, expired · protected, due for cleanup, deleted) and, for soft-deleted ones, the purge date; **Restore…** with a reason (audited). Automatic soft deletes and purges appear in the support audit trail as "automatic cleanup"; Show search marks soft-deleted Shows.
-- Not yet: Device revocation and system/realtime health in the portal, abuse/rate-limit investigation, licensing/feature flags.
+- M7 slice 7b: **System** panel — server version/uptime, database readiness, worker heartbeat (`ok`/`stale`), realtime connections per role, rejected handshakes, command results per HTTP status and p50/p95 latency.
+- Not yet: Device revocation in the portal, abuse/rate-limit investigation, licensing/feature flags.

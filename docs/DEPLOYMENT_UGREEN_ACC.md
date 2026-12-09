@@ -205,3 +205,11 @@ No configuration change for slice 7a (anonymous cleanup).
 2. The worker now always connects to the database (it already has `DATABASE_URL`) and runs two jobs every minute: `anonymous-cleanup` and `housekeeping`. It logs only when something was deleted, e.g. `anonymous cleanup {"softDeleted":1,"skipped":0,"purged":0}`.
 3. Failed e-mail deliveries are logged as a warning with the transport error (`errors`), never the message body.
 4. Check: `/platform` shows the **Anonymous cleanup** panel. Anonymous Shows from before the upgrade are deleted only once they have been expired for 7 days and unused for 7 days; an open Speaker Board or paired Device keeps them alive.
+
+Slice 7b (observability, security review) — no configuration change:
+
+1. Pull and redeploy. `migrate` applies `0013_worker_heartbeat` (additive).
+2. The worker image now has a Docker `HEALTHCHECK` (heartbeat file, unhealthy after 3 minutes without a job cycle); the Composer shows it as healthy/unhealthy like server and web.
+3. `/platform` shows a **System** panel (database, worker heartbeat, realtime connections, command results).
+4. `/health/ready` on the server also reports `realtime`.
+5. Recommendation from the security review: allow only the Cloudflare Tunnel to reach host ports 3100/4100 (NAS firewall), because the server trusts `X-Forwarded-For` for rate limiting.

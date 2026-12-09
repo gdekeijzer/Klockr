@@ -8,6 +8,8 @@ const envSchema = z
     WORKER_INTERVAL_MS: z.coerce.number().int().min(1_000).default(60_000),
     DATABASE_URL: z.url().optional(),
     KLOCKR_VERSION: z.string().default('0.0.0-dev'),
+    /** M7: touched after every job cycle; the container healthcheck checks its age. */
+    HEARTBEAT_FILE: z.string().min(1).default('/tmp/klockr-worker-heartbeat'),
     /**
      * M6 e-mail delivery (ADR-0012): `smtp` (ACC/PRD, own SMTP server), `log` (local
      * development only: prints the message, including login links, to the log) or `disabled`.
@@ -18,7 +20,11 @@ const envSchema = z
     SMTP_HOST: z.string().min(1).optional(),
     SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
     /** true = implicit TLS (port 465); false = STARTTLS, which is then required. */
-    SMTP_SECURE: z.stringbool().default(false),
+    // Tolerant of copy/paste in Compose UIs: surrounding spaces are ignored, empty = default.
+    SMTP_SECURE: z.preprocess(
+      (v) => (typeof v === 'string' ? v.trim() || undefined : v),
+      z.stringbool().default(false),
+    ),
     SMTP_USER: z.string().optional(),
     SMTP_PASSWORD: z.string().optional(),
   })

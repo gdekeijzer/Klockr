@@ -11,6 +11,7 @@ import {
 import { parsePlatformAdmins, systemClock } from '@klockr/domain';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from './app';
+import { ServerMetrics } from './infra/metrics';
 import { loadConfig } from './config';
 import { startActivityHeartbeat } from './realtime/activity';
 import { RealtimeHub } from './realtime/hub';
@@ -46,7 +47,11 @@ const services = createServices({
   platformAdmins,
 });
 
+const metrics = new ServerMetrics(systemClock.now());
+let realtimeReady = false;
 const app = await buildApp({
+  metrics,
+  checkRealtime: () => realtimeReady,
   version: config.KLOCKR_VERSION,
   logLevel: config.LOG_LEVEL,
   services,
@@ -61,11 +66,13 @@ const activity = startActivityHeartbeat(
     app.log.error({ err: error }, 'activity heartbeat failed');
   },
 );
-const io = attachRealtime(app.server, services, hub, app.log, activity);
+const io = attachRealtime(app.server, services, hub, app.log, { activity, metrics });
+realtimeReady = true;
 
 async function shutdown(signal: string): Promise<void> {
   app.log.info({ signal }, 'shutting down');
   activity.stop();
+  realtimeReady = false;
   await io.close();
   await app.close();
   await database.close();

@@ -5,3 +5,11 @@ packages:
 # pnpm blocks dependency lifecycle scripts by default; only allow what is needed.
 allowBuilds:
   esbuild: true
+
+# M7 security review: transitive fixes without changing direct dependencies.
+# engine.io/ws: DoS advisories in the realtime server (socket.io 4.8.4 allows these patch levels).
+# cross-spawn: lint tooling only (never in images), patched in the same major.
+overrides:
+  engine.io: '>=6.6.13 <7'
+  ws: '>=8.23.0 <9'
+  cross-spawn: '>=7.1.1 <8'

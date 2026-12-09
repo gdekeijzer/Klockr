@@ -141,3 +141,44 @@ export type LifecycleQueueResponse = z.infer<typeof lifecycleQueueResponseSchema
 export const restoreScopeRequestSchema = z.object({
   reason: z.string().trim().min(5).max(200),
 });
+
+/**
+ * M7 observability: GET /api/v1/platform/system (Platform Admins). In-process counters of the
+ * single realtime server since its start (ADR-0009) plus the worker heartbeat. No secrets and no
+ * per-user data.
+ */
+export const systemHealthSchema = z.object({
+  now: epochMsSchema,
+  server: z.object({
+    version: z.string(),
+    startedAt: epochMsSchema,
+    database: z.enum(['ok', 'fail', 'skipped']),
+  }),
+  realtime: z.object({
+    /** Open connections per role (operator, board, event, device). */
+    connections: z.record(z.string(), z.number().int()),
+    connectsTotal: z.number().int(),
+    disconnectsTotal: z.number().int(),
+    /** Rejected handshakes per reason (unauthorized, rate_limited, invalid_auth). */
+    rejected: z.record(z.string(), z.number().int()),
+  }),
+  commands: z.object({
+    total: z.number().int(),
+    /** Responses per HTTP status (409 = revision conflict or lock, 403 = permission). */
+    byStatus: z.record(z.string(), z.number().int()),
+    /** Latency over the most recent commands. */
+    p50Ms: z.number().nullable(),
+    p95Ms: z.number().nullable(),
+  }),
+  worker: z
+    .object({
+      version: z.string(),
+      startedAt: epochMsSchema,
+      beatAt: epochMsSchema,
+      /** `ok` when the last job cycle is recent; `stale` when the worker seems stopped. */
+      status: z.enum(['ok', 'stale']),
+      lastCycle: z.array(z.object({ name: z.string(), ok: z.boolean(), durationMs: z.number() })),
+    })
+    .nullable(),
+});
+export type SystemHealthDto = z.infer<typeof systemHealthSchema>;

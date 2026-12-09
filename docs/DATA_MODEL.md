@@ -217,6 +217,10 @@ Additive.
 
 Additive.
 
+## Implemented in M7 — slice 7b (migration `0013_worker_heartbeat`)
+
+- `worker_heartbeats` (name PK, version, started_at, beat_at, last_cycle jsonb): upserted by the worker after every job cycle; read by the platform System panel. One row per worker name (V1: `worker`).
+
 ## Implemented in M7 — slice 7a (migration `0012_lifecycle_cleanup`)
 
 - `shows.deleted_at`, `events.deleted_at`: soft delete by the anonymous cleanup (only anonymous scopes, checks `*_deleted_anonymous_check`); index `shows_deleted_at_idx`.

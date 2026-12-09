@@ -31,6 +31,48 @@ const nextConfig: NextConfig = {
     : {}),
   // Socket.IO uses `/realtime/` with a trailing slash; do not redirect it.
   skipTrailingSlashRedirect: true,
+  // M7 security review: browser hardening headers. No external origins are used, so the policy
+  // is same-origin only; Next.js needs inline scripts/styles. Read-only Board links may be
+  // embedded by other tools (frame-ancestors *); every other page refuses framing.
+  headers() {
+    const csp = (frameAncestors: string) =>
+      [
+        "default-src 'self'",
+        `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === 'production' ? '' : " 'unsafe-eval'"}`,
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob:",
+        "font-src 'self' data:",
+        "connect-src 'self'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        `frame-ancestors ${frameAncestors}`,
+      ].join('; ');
+    const common = [
+      { key: 'X-Content-Type-Options', value: 'nosniff' },
+      { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=()' },
+      { key: 'Strict-Transport-Security', value: 'max-age=31536000' },
+    ];
+    return Promise.resolve([
+      {
+        source: '/((?!b/).*)',
+        headers: [
+          ...common,
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'Content-Security-Policy', value: csp("'none'") },
+          { key: 'X-Frame-Options', value: 'DENY' },
+        ],
+      },
+      {
+        source: '/b/:path*',
+        headers: [
+          ...common,
+          { key: 'Content-Security-Policy', value: csp('*') },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+        ],
+      },
+    ]);
+  },
   rewrites() {
     return Promise.resolve([
       { source: '/api/v1/:path*', destination: `${serverUrl}/api/v1/:path*` },

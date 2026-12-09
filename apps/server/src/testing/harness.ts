@@ -13,6 +13,7 @@ import { systemClock, type Clock } from '@klockr/domain';
 import type { AddressInfo } from 'node:net';
 import { io as ioClient, type Socket } from 'socket.io-client';
 import { buildApp } from '../app';
+import { ServerMetrics } from '../infra/metrics';
 import { RealtimeHub } from '../realtime/hub';
 import { attachRealtime } from '../realtime/socket';
 import { createServices, type Persistence } from '../services';
@@ -46,8 +47,9 @@ export async function startTestServer(
     publicUrl: options.publicUrl === undefined ? 'http://localhost:3000' : options.publicUrl,
     platformAdmins: options.platformAdmins ?? [],
   });
-  const app = await buildApp({ version: 'test', logLevel: 'silent', clock, services });
-  const io = attachRealtime(app.server, services, hub);
+  const metrics = new ServerMetrics(clock.now());
+  const app = await buildApp({ version: 'test', logLevel: 'silent', clock, services, metrics });
+  const io = attachRealtime(app.server, services, hub, undefined, { metrics });
   await app.listen({ host: '127.0.0.1', port: 0 });
   const { port } = app.server.address() as AddressInfo;
   const baseUrl = `http://127.0.0.1:${String(port)}`;
@@ -58,6 +60,7 @@ export async function startTestServer(
     io,
     store,
     services,
+    metrics,
     baseUrl,
     connect(auth: RealtimeAuth, cookie?: string): ClientSocket {
       const socket: ClientSocket = ioClient(baseUrl, {

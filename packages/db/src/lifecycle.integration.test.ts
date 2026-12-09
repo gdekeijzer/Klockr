@@ -22,6 +22,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDatabase } from './client';
 import { PgLifecycleStore } from './lifecycle-store';
+import { PgPlatformStore, PgWorkerHeartbeatStore } from './platform-store';
 import { runMigrations } from './migrate';
 import { PgIdempotencyStore, PgShowStore } from './repositories';
 
@@ -278,5 +279,27 @@ describe('M7 anonymous lifecycle on PostgreSQL', () => {
     const idem = await handle.pool.query('select 1 from idempotency_records where key = $1', [key]);
     expect(idem.rows).toHaveLength(0);
     await handle.pool.query('delete from magic_link_challenges where id = $1', [recentId]);
+  });
+
+  it('records the worker heartbeat (upsert) and reads the latest one', async () => {
+    const name = `test-worker-${randomUUID().slice(0, 8)}`;
+    const beats = new PgWorkerHeartbeatStore(handle.db);
+    const far = Date.UTC(2100, 0, 1);
+    await beats.record({ name, version: 'a', startedAt: far, beatAt: far, lastCycle: [] });
+    await beats.record({
+      name,
+      version: 'b',
+      startedAt: far,
+      beatAt: far + 60_000,
+      lastCycle: [{ name: 'housekeeping', ok: true, durationMs: 4 }],
+    });
+    expect(await new PgPlatformStore(handle.db).latestWorkerHeartbeat()).toEqual({
+      name,
+      version: 'b',
+      startedAt: far,
+      beatAt: far + 60_000,
+      lastCycle: [{ name: 'housekeeping', ok: true, durationMs: 4 }],
+    });
+    await handle.pool.query('delete from worker_heartbeats where name = $1', [name]);
   });
 });
