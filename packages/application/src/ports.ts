@@ -493,6 +493,8 @@ export interface SupportShowRow {
   readonly createdAt: EpochMs;
   readonly lastActiveAt: EpochMs;
   readonly expiresAt: EpochMs | null;
+  /** M7: soft-deleted by the anonymous cleanup. */
+  readonly deletedAt: EpochMs | null;
 }
 
 export interface SupportGrantRow {

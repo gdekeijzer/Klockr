@@ -6,6 +6,7 @@ export * from './clock';
 export * from './device';
 export * from './event';
 export * from './ids';
+export * from './lifecycle';
 export * from './lock';
 export * from './message';
 export * from './queue';

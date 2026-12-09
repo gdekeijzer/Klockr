@@ -36,6 +36,7 @@ function showRow(row: typeof shows.$inferSelect): SupportShowRow {
     createdAt: toMs(row.createdAt),
     lastActiveAt: toMs(row.lastActiveAt),
     expiresAt: toMsOrNull(row.expiresAt),
+    deletedAt: toMsOrNull(row.deletedAt),
   };
 }
 
@@ -49,10 +50,12 @@ export class PgPlatformStore implements PlatformSupportRepository {
     const showCounts = await this.db
       .select({ ownership: shows.ownership, n: count() })
       .from(shows)
+      .where(isNull(shows.deletedAt))
       .groupBy(shows.ownership);
     const eventCounts = await this.db
       .select({ ownership: events.ownership, n: count() })
       .from(events)
+      .where(isNull(events.deletedAt))
       .groupBy(events.ownership);
     const [deviceCount] = await this.db
       .select({ n: count() })
@@ -173,7 +176,7 @@ export class PgPlatformStore implements PlatformSupportRepository {
     return rows.map((r) => ({
       id: r.id,
       at: toMs(r.at),
-      adminAccountId: AccountId(r.adminAccountId ?? ''),
+      adminAccountId: r.adminAccountId === null ? null : AccountId(r.adminAccountId),
       adminEmail: r.adminEmail,
       action: r.action,
       target: { kind: r.targetKind, id: r.targetId },

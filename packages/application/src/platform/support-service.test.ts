@@ -9,6 +9,7 @@ import { createQuickTimer } from '../show';
 import {
   FakeTokenService,
   InMemoryIdempotencyStore,
+  InMemoryLifecycle,
   InMemoryStore,
   RecordingEventPublisher,
   SequentialIds,
@@ -79,6 +80,7 @@ describe('M6 platform support (application)', () => {
       publicUrl: 'https://acc.klockr.live',
       platformAdmins: ['support@klockr.example'],
       platform: store,
+      lifecycle: new InMemoryLifecycle(),
     };
   });
 

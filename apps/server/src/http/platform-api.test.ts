@@ -1,4 +1,6 @@
+import type { InMemoryLifecycle } from '@klockr/application/testing';
 import {
+  lifecycleQueueResponseSchema,
   meResponseSchema,
   platformAuditResponseSchema,
   supportShowDetailSchema,
@@ -216,5 +218,59 @@ describe('M6 platform support HTTP API', () => {
       'support.impersonation.end',
       'support.impersonation.start',
     ]);
+  });
+});
+
+describe('M7 platform lifecycle HTTP API', () => {
+  it('lists the cleanup queue and restores a soft-deleted Show with a reason (admins only)', async () => {
+    server = await startTestServer({ platformAdmins: [ADMIN] });
+    const lifecycle = server.services.lifecycle as InMemoryLifecycle;
+    const id = '00000000-0000-4000-8000-000000000001';
+    const now = server.services.clock.now();
+    lifecycle.add({
+      kind: 'show',
+      id,
+      title: 'Forgotten timer',
+      createdAt: now - 30 * 86_400_000,
+      lastActiveAt: now - 30 * 86_400_000,
+      expiresAt: now - 23 * 86_400_000,
+      deletedAt: now - 86_400_000,
+      shows: 1,
+    });
+    const admin = await login(server, ADMIN);
+    const user = await login(server, 'jan@example.com');
+
+    const denied = await server.app.inject({
+      method: 'GET',
+      url: '/api/v1/platform/lifecycle',
+      headers: { cookie: user },
+    });
+    expect(denied.statusCode).toBe(403);
+
+    const queue = await server.app.inject({
+      method: 'GET',
+      url: '/api/v1/platform/lifecycle',
+      headers: { cookie: admin },
+    });
+    expect(queue.statusCode).toBe(200);
+    expect(lifecycleQueueResponseSchema.parse(queue.json()).scopes).toEqual([
+      expect.objectContaining({ id, state: 'deleted', purgeAt: now + 29 * 86_400_000 }),
+    ]);
+
+    const restore = (cookie: string, reason: string) =>
+      server?.app.inject({
+        method: 'POST',
+        url: `/api/v1/platform/lifecycle/show/${id}/restore`,
+        headers: { cookie },
+        payload: { reason },
+      });
+    expect((await restore(user, 'Customer asked'))?.statusCode).toBe(403);
+    expect((await restore(admin, 'no'))?.statusCode).toBe(400);
+    expect((await restore(admin, 'Customer asked for it back'))?.statusCode).toBe(200);
+    expect(lifecycle.scopes.get(id)?.deletedAt).toBeNull();
+    expect(lifecycle.audit.at(-1)).toMatchObject({
+      action: 'support.lifecycle.restore',
+      adminEmail: ADMIN,
+    });
   });
 });

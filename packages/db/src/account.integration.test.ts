@@ -41,6 +41,7 @@ import { join } from 'node:path';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PgAccountStore } from './account-store';
+import { PgLifecycleStore } from './lifecycle-store';
 import { PgPlatformStore } from './platform-store';
 import { createDatabase, type DatabaseHandle } from './client';
 import { migrationsFolder, runMigrations } from './migrate';
@@ -310,6 +311,7 @@ describe('M6 collaboration on PostgreSQL', () => {
       ...services(clock),
       platformAdmins: [adminEmail],
       platform: new PgPlatformStore(handle.db),
+      lifecycle: new PgLifecycleStore(handle.db),
     };
     clock.advance(1_000);
     await requestMagicLink({ email: adminEmail }, deps);

@@ -30,6 +30,7 @@ describe('deliverPendingEmails', () => {
     expect(await deliverPendingEmails({ outbox: store, transport, clock })).toEqual({
       sent: 1,
       failed: 1,
+      errors: ['smtp down'],
     });
     expect(sent).toEqual(['a']);
     expect(store.outbox[0]).toMatchObject({ sentAt: 1_000, email: { text: '' } });

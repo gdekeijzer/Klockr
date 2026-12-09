@@ -217,6 +217,13 @@ Additive.
 
 Additive.
 
+## Implemented in M7 — slice 7a (migration `0012_lifecycle_cleanup`)
+
+- `shows.deleted_at`, `events.deleted_at`: soft delete by the anonymous cleanup (only anonymous scopes, checks `*_deleted_anonymous_check`); index `shows_deleted_at_idx`.
+- `events.last_active_at` (not null, default now(); existing Events start a fresh grace period): Event activity, written by Event mutations and the realtime activity heartbeat.
+- Loaders (`getShow`, `loadShowAggregate`, `loadEvent`) and credential lookups (`findByTokenHash`, `findDeviceByCredentialHash`) ignore soft-deleted scopes.
+- Platform audit records may have no admin (`admin_account_id` null, `admin_email = 'system:worker'`) for automatic cleanup.
+
 ## Implemented in M6 — slice 6d (migration `0011_platform_support`)
 
 - `account_sessions.impersonated_by` (nullable FK to `accounts`): set on impersonation sessions;

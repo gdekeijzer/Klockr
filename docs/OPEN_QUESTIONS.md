@@ -25,8 +25,8 @@ These questions are deliberately deferred. Claude must not silently invent produ
 
 ## Anonymous lifecycle operations
 
-10. Exact configured grace duration after nominal 7-day expiry once inactive.
-11. Whether anonymous users may manually extend once without claiming.
+10. ~~Exact configured grace duration after nominal 7-day expiry once inactive~~ — **Resolved (2026-12-09):** 7 days after expiry AND 7 days without activity (open connections count); then soft delete, restorable by platform support for 30 days, then purged. ADR-0013.
+11. ~~Whether anonymous users may manually extend once without claiming~~ — **Resolved (2026-12-09):** no; claiming is the way to keep a Show/Event. ADR-0013.
 
 ## Auth implementation details
 
@@ -64,7 +64,7 @@ Remaining:
 25. ~~Container registry/provider and image naming~~ — **Resolved:** GHCR, `ghcr.io/gdekeijzer/klockr-{web,server,worker}`, tags `latest` + full Git SHA (published by GitHub Actions on `main`).
 26. ~~Reverse proxy~~ — **Resolved:** no proxy container; an external Cloudflare Tunnel routes `/api/v1/*` and `/realtime/*` to the server port and everything else to the web port (`docs/DEPLOYMENT_UGREEN_ACC.md`).
 27. Backup destination, schedule, encryption and retention.
-28. Log/audit retention periods.
+28. Log/audit retention periods. — **Partly decided (M7):** short-lived records have operational defaults (ADR-0013: magic links/pairings 1 day after expiry, sessions 7 days, e-mail outbox 30 days, invitations 30 days, idempotency records 7 days). Audit trail retention and container log retention remain open.
 29. Production RPO/RTO targets for claimed Shows.
 30. Licensing/subscription/entitlement model.
 

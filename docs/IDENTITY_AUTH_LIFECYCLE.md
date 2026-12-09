@@ -147,6 +147,14 @@ Rules:
 - People tab, section API credentials (Owners of a saved Show/Event only): name the integration, tick scopes, create → the secret is shown once with the `Authorization: Bearer` hint; list with scopes; revoke.
 - Lifecycle: no expiry, explicit revocation; deleting the Show/Event deletes its credentials (cascade).
 
+## Implemented in M7 — slice 7a (ADR-0013)
+
+- Worker job `anonymous-cleanup` (every minute): soft-deletes standalone anonymous Shows and anonymous Events (with their Shows) that have been expired for 7 days AND unused for 7 days; purges soft deletes after 30 days. Eligibility is re-checked atomically; idempotent.
+- Activity: every Show command and Event mutation, plus open realtime connections (Operators, Event managers, Boards, Devices), recorded by the server on connect and every 5 minutes.
+- A soft-deleted Show/Event answers "not found" everywhere; none of its credentials authenticate. Platform support can restore it (reason required, audited) within 30 days.
+- Shows in an Event are only handled with their Event; claimed scopes never expire. No manual extension without claiming.
+- Worker job `housekeeping`: deletes expired magic links and pairing sessions (after 1 day), expired/revoked sessions (7 days), delivered/given-up e-mail (30 days), finished invitations (30 days), idempotency records (7 days).
+
 ## Implemented in M6 — slice 6d
 
 - `/platform` (linked from `/account` for Platform Admins): overview, account search with Impersonate… (reason required), Show search with Inspect (grants incl. revoked/expired, audit tail, Revoke… with reason), support audit trail.

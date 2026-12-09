@@ -21,6 +21,7 @@ import type { Server as HttpServer } from 'node:http';
 import { Server } from 'socket.io';
 import { eventManagementFromCookies, managementFromCookies } from '../http/auth';
 import { FixedWindowLimiter } from '../infra/rate-limiter';
+import type { ActivityRecorder } from './activity';
 import {
   accessRooms,
   boardRoom,
@@ -59,6 +60,8 @@ export function attachRealtime(
   services: AccountDeps,
   hub: RealtimeHub,
   logger: RealtimeLogger = silentLogger,
+  /** M7: records open connections as activity (anonymous cleanup protection). */
+  activity?: Pick<ActivityRecorder, 'connected'>,
 ): KlockrServer {
   const io: KlockrServer = new Server(httpServer, {
     path: REALTIME_PATH,
@@ -150,6 +153,7 @@ export function attachRealtime(
       { role: sub.role, ...label, transport: socket.conn.transport.name },
       'realtime client connected',
     );
+    activity?.connected(sub);
     let presenceTimer: ReturnType<typeof setInterval> | null = null;
     socket.on('disconnect', (reason) => {
       logger.info({ role: sub.role, ...label, reason }, 'realtime client disconnected');

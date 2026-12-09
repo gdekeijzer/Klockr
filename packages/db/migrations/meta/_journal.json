@@ -85,6 +85,13 @@
       "when": 1796728003847,
       "tag": "0011_platform_support",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796833571859,
+      "tag": "0012_lifecycle_cleanup",
+      "breakpoints": true
     }
   ]
 }

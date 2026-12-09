@@ -595,6 +595,7 @@ export class InMemoryStore
       createdAt: s.createdAt,
       lastActiveAt: s.lastActiveAt,
       expiresAt: s.expiresAt,
+      deletedAt: null,
     };
   }
 

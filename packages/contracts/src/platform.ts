@@ -44,6 +44,8 @@ export const supportShowSchema = z.object({
   createdAt: epochMsSchema,
   lastActiveAt: epochMsSchema,
   expiresAt: epochMsSchema.nullable(),
+  /** M7: soft-deleted by the anonymous cleanup (restorable until purged). */
+  deletedAt: epochMsSchema.nullable(),
 });
 export type SupportShowDto = z.infer<typeof supportShowSchema>;
 
@@ -103,3 +105,39 @@ export const platformAuditResponseSchema = z.object({
   events: z.array(platformAuditEventSchema),
 });
 export type PlatformAuditResponse = z.infer<typeof platformAuditResponseSchema>;
+
+/** M7: lifecycle state of an anonymous scope (domain `lifecycleState`). */
+export const lifecycleStateSchema = z.enum([
+  'owned',
+  'anonymous_active',
+  'anonymous_expiring',
+  'expired_grace',
+  'pending_cleanup',
+  'deleted',
+]);
+
+export const lifecycleScopeSchema = z.object({
+  kind: z.enum(['show', 'event']),
+  id: idSchema,
+  title: z.string(),
+  createdAt: epochMsSchema,
+  lastActiveAt: epochMsSchema,
+  expiresAt: epochMsSchema,
+  deletedAt: epochMsSchema.nullable(),
+  shows: z.number().int(),
+  state: lifecycleStateSchema,
+  purgeAt: epochMsSchema.nullable(),
+});
+export type LifecycleScopeDto = z.infer<typeof lifecycleScopeSchema>;
+
+/** GET /api/v1/platform/lifecycle — the anonymous cleanup queue. */
+export const lifecycleQueueResponseSchema = z.object({
+  now: epochMsSchema,
+  scopes: z.array(lifecycleScopeSchema),
+});
+export type LifecycleQueueResponse = z.infer<typeof lifecycleQueueResponseSchema>;
+
+/** POST /api/v1/platform/lifecycle/:kind/:id/restore — undo a cleanup soft delete. */
+export const restoreScopeRequestSchema = z.object({
+  reason: z.string().trim().min(5).max(200),
+});

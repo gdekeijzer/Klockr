@@ -1,9 +1,11 @@
 import {
   endImpersonation,
+  getLifecycleQueue,
   getSupportOverview,
   getSupportShow,
   listPlatformAudit,
   platformAdminOf,
+  restoreScopeAsSupport,
   revokeGrantAsSupport,
   searchSupportAccounts,
   searchSupportShows,
@@ -12,6 +14,7 @@ import {
 } from '@klockr/application';
 import {
   idSchema,
+  restoreScopeRequestSchema,
   startImpersonationRequestSchema,
   supportRevokeGrantRequestSchema,
   type StartImpersonationResponse,
@@ -104,6 +107,32 @@ export function registerPlatformRoutes(app: FastifyInstance, options: ApiOptions
       admin,
       params.data.grantId,
       body.data.reason,
+      services,
+    );
+    return result.ok ? { ok: true } : fail(reply, result.error);
+  });
+
+  /** M7: anonymous cleanup queue (near/past expiry, soft-deleted with purge date). */
+  app.get('/api/v1/platform/lifecycle', async (request, reply) => {
+    const admin = await adminOf(request, reply);
+    if (!admin) return reply;
+    const result = await getLifecycleQueue(admin, services);
+    return result.ok ? result.value : fail(reply, result.error);
+  });
+
+  /** M7: undo a cleanup soft delete (reason required, audited). */
+  app.post('/api/v1/platform/lifecycle/:kind/:id/restore', async (request, reply) => {
+    const params = z
+      .object({ kind: z.enum(['show', 'event']), id: idSchema })
+      .safeParse(request.params);
+    if (!params.success) return badRequest(reply, params.error);
+    const body = restoreScopeRequestSchema.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    const admin = await adminOf(request, reply);
+    if (!admin) return reply;
+    const result = await restoreScopeAsSupport(
+      admin,
+      { kind: params.data.kind, id: params.data.id, reason: body.data.reason },
       services,
     );
     return result.ok ? { ok: true } : fail(reply, result.error);

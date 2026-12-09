@@ -1,6 +1,7 @@
 'use client';
 
 import type {
+  LifecycleScopeDto,
   PlatformAuditResponse,
   PlatformOverviewDto,
   SupportAccountDto,
@@ -12,10 +13,12 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ApiError,
+  fetchLifecycleQueue,
   fetchPlatformAudit,
   fetchPlatformOverview,
   fetchSupportShow,
   searchSupportAccounts,
+  restoreLifecycleScope,
   searchSupportShows,
   startImpersonation,
   supportRevokeGrant,
@@ -122,6 +125,7 @@ export function SupportPortal() {
 
       <Accounts />
       <Shows onChange={refresh} />
+      <Lifecycle onChange={refresh} version={version} />
 
       <section className={styles.panel} aria-label="Support audit trail">
         <span className="label">Support audit trail</span>
@@ -131,7 +135,9 @@ export function SupportPortal() {
               <span className={styles.mono}>{time(e.at)}</span>
               <strong>{e.action}</strong>
               <span className={styles.muted}>
-                {e.adminEmail} → {e.target.kind} {e.target.id.slice(0, 8)}
+                {e.adminEmail === 'system:worker' ? 'automatic cleanup' : e.adminEmail} →{' '}
+                {e.target.kind} {e.target.id.slice(0, 8)}
+                {typeof e.details.title === 'string' ? ` “${e.details.title}”` : ''}
                 {typeof e.details.reason === 'string' ? ` · “${e.details.reason}”` : ''}
               </span>
             </li>
@@ -309,6 +315,7 @@ function Shows(props: { onChange: () => void }) {
               {show.ownership} · last active {time(show.lastActiveAt)}
               {show.expiresAt !== null ? ` · expires ${time(show.expiresAt)}` : ''}
               {show.eventId ? ' · in an Event' : ''}
+              {show.deletedAt !== null ? ` · deleted by cleanup ${time(show.deletedAt)}` : ''}
             </span>
             <button
               type="button"
@@ -410,6 +417,119 @@ function Shows(props: { onChange: () => void }) {
           </ul>
         </div>
       )}
+    </section>
+  );
+}
+
+const STATE_LABEL: Record<LifecycleScopeDto['state'], string> = {
+  owned: 'saved',
+  anonymous_active: 'active',
+  anonymous_expiring: 'expiring soon',
+  expired_grace: 'expired · protected (grace or in use)',
+  pending_cleanup: 'due for cleanup',
+  deleted: 'deleted',
+};
+
+/**
+ * M7: anonymous cleanup queue. Anonymous Shows/Events near or past expiry and soft-deleted ones
+ * with their purge date. Restoring a soft delete is explicit, needs a reason and is audited.
+ */
+function Lifecycle(props: { onChange: () => void; version: number }) {
+  const [scopes, setScopes] = useState<LifecycleScopeDto[] | null>(null);
+  const [restoring, setRestoring] = useState<string | null>(null);
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => {
+    fetchLifecycleQueue().then(
+      (r) => {
+        setScopes(r.scopes);
+      },
+      (e: unknown) => {
+        setError(message(e, 'Could not load the cleanup queue'));
+      },
+    );
+  }, []);
+  useEffect(load, [load, props.version]);
+  return (
+    <section
+      className={styles.panel}
+      aria-label="Anonymous cleanup"
+      data-testid="support-lifecycle"
+    >
+      <span className="label">Anonymous cleanup</span>
+      <p className={styles.muted}>
+        Anonymous Shows and Events expire after 7 days. They are deleted once they have been expired
+        for 7 days and unused for 7 days (open Boards and Devices count as use), and can be restored
+        for 30 days.
+      </p>
+      {error && <p className={home.error}>{error}</p>}
+      {scopes?.length === 0 && <p className={styles.muted}>Nothing near expiry.</p>}
+      <ul className={styles.list}>
+        {scopes?.map((scope) => (
+          <li
+            key={scope.id}
+            className={styles.row}
+            data-testid="lifecycle-row"
+            data-state={scope.state}
+          >
+            <strong>{scope.title}</strong>
+            <span className={styles.muted}>
+              {scope.kind === 'event' ? `Event · ${String(scope.shows)} Shows` : 'Show'} ·{' '}
+              {STATE_LABEL[scope.state]} · last active {time(scope.lastActiveAt)}
+              {scope.deletedAt === null
+                ? ` · expires ${time(scope.expiresAt)}`
+                : ` · deleted ${time(scope.deletedAt)} · purged ${time(scope.purgeAt)}`}
+            </span>
+            {scope.state === 'deleted' && (
+              <button
+                type="button"
+                className={home.secondary}
+                aria-label={`Restore ${scope.title}`}
+                onClick={() => {
+                  setRestoring(scope.id);
+                  setReason('');
+                }}
+              >
+                Restore…
+              </button>
+            )}
+            {restoring === scope.id && (
+              <form
+                className={styles.confirm}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  restoreLifecycleScope(scope.kind, scope.id, reason).then(
+                    () => {
+                      setRestoring(null);
+                      load();
+                      props.onChange();
+                    },
+                    (err: unknown) => {
+                      setError(message(err, 'Could not restore'));
+                    },
+                  );
+                }}
+              >
+                <input
+                  className={home.textInput}
+                  value={reason}
+                  minLength={5}
+                  maxLength={200}
+                  required
+                  placeholder="Reason"
+                  aria-label="Reason for restoring"
+                  onChange={(e) => {
+                    setReason(e.target.value);
+                  }}
+                />
+                <button type="submit" className={home.primary}>
+                  Restore now
+                </button>
+              </form>
+            )}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

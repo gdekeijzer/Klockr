@@ -1,10 +1,11 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { deliverPendingEmails, type MailTransport } from '@klockr/application';
-import { createDatabase, PgAccountStore, type DatabaseHandle } from '@klockr/db';
+import { createDatabase, PgAccountStore, PgLifecycleStore, type DatabaseHandle } from '@klockr/db';
+import { randomUUID } from 'node:crypto';
 import { systemClock } from '@klockr/domain';
 import pino from 'pino';
 import { loadConfig } from './config';
-import { jobs, runJobsOnce } from './jobs';
+import { createJobs, runJobsOnce } from './jobs';
 import { logTransport, smtpTransport } from './mail';
 
 const config = loadConfig();
@@ -31,7 +32,7 @@ async function sleep(ms: number): Promise<void> {
   }
 }
 
-async function jobLoop(): Promise<void> {
+async function jobLoop(jobs: ReturnType<typeof createJobs>): Promise<void> {
   while (!controller.signal.aborted) {
     const reports = await runJobsOnce(jobs, systemClock, logger, controller.signal);
     logger.debug({ reports }, 'job cycle complete');
@@ -45,7 +46,8 @@ async function mailLoop(database: DatabaseHandle, transport: MailTransport): Pro
   while (!controller.signal.aborted) {
     try {
       const report = await deliverPendingEmails({ outbox, transport, clock: systemClock });
-      if (report.sent + report.failed > 0) logger.info(report, 'e-mail delivery');
+      if (report.failed > 0) logger.warn(report, 'e-mail delivery');
+      else if (report.sent > 0) logger.info(report, 'e-mail delivery');
     } catch (error) {
       logger.error({ err: error }, 'e-mail delivery failed');
     }
@@ -53,10 +55,17 @@ async function mailLoop(database: DatabaseHandle, transport: MailTransport): Pro
   }
 }
 
-const database =
-  config.MAIL_TRANSPORT !== 'disabled' && config.DATABASE_URL
-    ? createDatabase(config.DATABASE_URL)
-    : null;
+const database = config.DATABASE_URL ? createDatabase(config.DATABASE_URL) : null;
+const jobs = createJobs(
+  database
+    ? {
+        lifecycle: new PgLifecycleStore(database.db),
+        clock: systemClock,
+        ids: { uuid: randomUUID },
+      }
+    : null,
+  logger,
+);
 const transport =
   config.MAIL_TRANSPORT === 'smtp'
     ? smtpTransport(config)
@@ -82,7 +91,7 @@ if (config.MAIL_TRANSPORT === 'log') {
 }
 
 await Promise.all([
-  jobLoop(),
+  jobLoop(jobs),
   database && transport ? mailLoop(database, transport) : Promise.resolve(),
 ]);
 await database?.close();

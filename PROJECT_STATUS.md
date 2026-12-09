@@ -2,7 +2,18 @@
 
 ## Phase
 
-**M6 delivered — Accounts / collaboration / RBAC / API — awaiting acceptance on ACC.** Slices 6a (accounts, magic link, claiming), 6b (role links, members, invitations, access-based UI, Request Unlock delivery), 6c (API credentials + public control API) and 6d (platform support / impersonation) delivered 2026-12-08. ACC upgrade: `docs/DEPLOYMENT_UGREEN_ACC.md`, "Upgrading ACC to M6" (SMTP on the worker, `KLOCKR_PLATFORM_ADMINS` on the server). M5 approved (2026-12-08); ACC runs on the UGREEN NAS at `https://acc.klockr.live`. Decisions: ADR-0012. Workflow: local checks → commit directly on `main` → push → verify CI + GHCR publish on `main` (PRs only on explicit request).
+**M7 in progress — MVP hardening and environments.** Slice 7a (anonymous lifecycle cleanup and housekeeping) delivered 2026-12-09; next slices: 7b observability + security review, 7c PRD Compose, backups and release runbooks, 7d accessibility, regression/reconnect/load tests. M6 approved on ACC (2026-12-09; SMTP via the provider's host name, Platform Admin portal works — still basic). Decisions: ADR-0013 (OPEN_QUESTIONS #10, #11 resolved; #28 partly). Workflow: local checks → commit directly on `main` → push → verify CI + GHCR publish on `main` (PRs only on explicit request).
+
+## M7 slice 7a delivered (2026-12-09) — anonymous lifecycle cleanup, housekeeping
+
+- worker job `anonymous-cleanup` (every minute): standalone anonymous Shows and anonymous Events (with their Shows) are soft-deleted once expired for 7 days AND unused for 7 days (≥ 14 days after creation); purged after 30 days; eligibility re-checked atomically, idempotent, audited as `system:worker`
+- activity = Show commands, Event mutations and open realtime connections (Operators, Event managers, Boards, Devices); the server records connected scopes on connect and every 5 minutes; Devices seen within the grace period protect their scope
+- Shows in an Event are only handled with their Event (never an anonymous Show in a claimed Event); claimed scopes never expire; no manual extension without claiming
+- soft-deleted Shows/Events answer "not found" and none of their credentials authenticate; `/platform` **Anonymous cleanup** panel (state, purge date) with audited **Restore…** (reason required, fresh lifetime)
+- worker job `housekeeping`: expired magic links/pairings (1 day), sessions (7 days), delivered/given-up e-mail (30 days), finished invitations (30 days), idempotency records (7 days)
+- worker logs failed e-mail deliveries as a warning with the transport error (never the body)
+- migration `0012_lifecycle_cleanup` (additive)
+- tests: 511 unit/component (domain 254, contracts 19, application 127, ui 18, server 51, worker 6, web 36), 39 PostgreSQL integration (db 38, server 1), 18 Playwright E2E
 
 ## M6 slice 6d delivered (2026-12-08) — platform support, impersonation
 
@@ -51,7 +62,7 @@
 - Request Unlock is delivered in-app only to people who have the Show open (no e-mail in V1, by decision).
 - Role link expiry is enforced on every request; an open realtime connection of an expired (not revoked) link is closed at its next reconnect, not at the exact second.
 - Event-level access gating in the Room View / Devices page follows the server checks; only the Event Dashboard hides planning controls.
-- No cleanup job yet (M7); it must never delete anonymous Shows placed in a claimed Event.
+- ~~No cleanup job yet~~ — M7 slice 7a.
 - ACC needs SMTP settings on the worker and the `edge` network (`docs/DEPLOYMENT_UGREEN_ACC.md`, "Upgrading ACC to M6").
 
 ## M5 delivered (approved 2026-12-08)

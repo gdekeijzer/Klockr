@@ -1,0 +1,164 @@
+import { ANONYMOUS_SHOW_TTL_MS, ManualClock } from '@klockr/domain';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { getLifecycleQueue, restoreScopeAsSupport, type SupportDeps } from '../platform';
+import { InMemoryLifecycle, SequentialIds } from '../testing';
+import { runAnonymousCleanup, SYSTEM_ACTOR_EMAIL } from './lifecycle-service';
+
+const DAY = 86_400_000;
+const T0 = Date.UTC(2026, 11, 1, 9, 0);
+
+function show(id: string, over: Partial<{ lastActiveAt: number; deletedAt: number | null }> = {}) {
+  return {
+    kind: 'show' as const,
+    id,
+    title: `Show ${id}`,
+    createdAt: T0,
+    lastActiveAt: over.lastActiveAt ?? T0,
+    expiresAt: T0 + ANONYMOUS_SHOW_TTL_MS,
+    deletedAt: over.deletedAt ?? null,
+    shows: 1,
+  };
+}
+
+describe('M7 anonymous cleanup (application)', () => {
+  let clock: ManualClock;
+  let lifecycle: InMemoryLifecycle;
+
+  beforeEach(() => {
+    clock = new ManualClock(T0);
+    lifecycle = new InMemoryLifecycle();
+  });
+
+  const deps = () => ({ lifecycle, clock, ids: new SequentialIds() });
+
+  it('does nothing before expiry + grace', async () => {
+    lifecycle.add(show('a'));
+    clock.set(T0 + 14 * DAY - 1);
+    expect(await runAnonymousCleanup(deps())).toEqual({ softDeleted: 0, skipped: 0, purged: 0 });
+  });
+
+  it('soft-deletes an expired, inactive Show once and audits it as the system', async () => {
+    lifecycle.add(show('a'));
+    clock.set(T0 + 14 * DAY);
+    expect(await runAnonymousCleanup(deps())).toEqual({ softDeleted: 1, skipped: 0, purged: 0 });
+    expect(lifecycle.scopes.get('a')?.deletedAt).toBe(T0 + 14 * DAY);
+    expect(lifecycle.audit).toEqual([
+      expect.objectContaining({
+        adminAccountId: null,
+        adminEmail: SYSTEM_ACTOR_EMAIL,
+        action: 'lifecycle.soft_delete',
+        target: { kind: 'show', id: 'a' },
+      }),
+    ]);
+    // Idempotent: a second pass changes nothing.
+    expect(await runAnonymousCleanup(deps())).toEqual({ softDeleted: 0, skipped: 0, purged: 0 });
+  });
+
+  it('never deletes a Show that is in use (activity within the grace period)', async () => {
+    lifecycle.add(show('a', { lastActiveAt: T0 + 20 * DAY }));
+    clock.set(T0 + 26 * DAY);
+    expect(await runAnonymousCleanup(deps())).toEqual({ softDeleted: 0, skipped: 0, purged: 0 });
+  });
+
+  it('skips a candidate that became active between selection and deletion', async () => {
+    lifecycle.add(show('a'));
+    lifecycle.touchBeforeDelete.add('a');
+    clock.set(T0 + 14 * DAY);
+    expect(await runAnonymousCleanup(deps())).toEqual({ softDeleted: 0, skipped: 1, purged: 0 });
+    expect(lifecycle.scopes.get('a')?.deletedAt).toBeNull();
+  });
+
+  it('purges soft-deleted scopes after 30 days', async () => {
+    lifecycle.add(show('a', { deletedAt: T0 }));
+    clock.set(T0 + 30 * DAY - 1);
+    expect((await runAnonymousCleanup(deps())).purged).toBe(0);
+    clock.set(T0 + 30 * DAY);
+    expect((await runAnonymousCleanup(deps())).purged).toBe(1);
+    expect(lifecycle.scopes.has('a')).toBe(false);
+    expect(lifecycle.audit.at(-1)?.action).toBe('lifecycle.purge');
+  });
+
+  it('stops between scopes when the worker shuts down', async () => {
+    lifecycle.add(show('a'));
+    lifecycle.add(show('b'));
+    clock.set(T0 + 14 * DAY);
+    const controller = new AbortController();
+    controller.abort();
+    expect((await runAnonymousCleanup(deps(), { signal: controller.signal })).softDeleted).toBe(0);
+  });
+});
+
+describe('M7 support: cleanup queue and restore', () => {
+  const admin = {
+    id: 'admin-1',
+    email: 'support@klockr.example',
+    displayName: null,
+    createdAt: T0,
+    lastLoginAt: null,
+  } as unknown as Parameters<typeof getLifecycleQueue>[0];
+  let lifecycle: InMemoryLifecycle;
+  let support: SupportDeps;
+  let clock: ManualClock;
+
+  beforeEach(() => {
+    clock = new ManualClock(T0 + 20 * DAY);
+    lifecycle = new InMemoryLifecycle();
+    support = {
+      clock,
+      ids: new SequentialIds(),
+      lifecycle,
+      platformAdmins: ['support@klockr.example'],
+    } as unknown as SupportDeps;
+  });
+
+  it('lists scopes with their lifecycle state and purge date', async () => {
+    lifecycle.add(show('gone', { deletedAt: T0 + 15 * DAY }));
+    lifecycle.add(show('due'));
+    const result = await getLifecycleQueue(admin, support);
+    expect(result.ok && result.value.scopes).toEqual([
+      expect.objectContaining({ id: 'gone', state: 'deleted', purgeAt: T0 + 45 * DAY }),
+      expect.objectContaining({ id: 'due', state: 'pending_cleanup', purgeAt: null }),
+    ]);
+  });
+
+  it('refuses non-admins', async () => {
+    const other = { ...admin, email: 'someone@example.com' } as typeof admin;
+    const result = await getLifecycleQueue(other, support);
+    expect(!result.ok && result.error.code).toBe('forbidden');
+  });
+
+  it('restores a soft-deleted Show with a reason, fresh activity and lifetime', async () => {
+    lifecycle.add(show('gone', { deletedAt: T0 + 15 * DAY }));
+    const short = await restoreScopeAsSupport(
+      admin,
+      { kind: 'show', id: 'gone', reason: 'no' },
+      support,
+    );
+    expect(!short.ok && short.error.code).toBe('validation_failed');
+    const result = await restoreScopeAsSupport(
+      admin,
+      { kind: 'show', id: 'gone', reason: 'Customer asked for it back' },
+      support,
+    );
+    expect(result.ok).toBe(true);
+    expect(lifecycle.scopes.get('gone')).toMatchObject({
+      deletedAt: null,
+      lastActiveAt: clock.now(),
+      expiresAt: clock.now() + ANONYMOUS_SHOW_TTL_MS,
+    });
+    expect(lifecycle.audit.at(-1)).toMatchObject({
+      action: 'support.lifecycle.restore',
+      adminEmail: 'support@klockr.example',
+      details: { reason: 'Customer asked for it back' },
+    });
+  });
+
+  it('reports a purged scope as not found', async () => {
+    const result = await restoreScopeAsSupport(
+      admin,
+      { kind: 'show', id: 'nope', reason: 'Customer asked for it back' },
+      support,
+    );
+    expect(!result.ok && result.error.code).toBe('not_found');
+  });
+});

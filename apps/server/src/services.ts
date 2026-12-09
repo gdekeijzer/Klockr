@@ -12,6 +12,7 @@ import {
   type EventRepository,
   type GrantRepository,
   type IdempotencyStore,
+  type LifecycleRepository,
   type ShowRepository,
   type ShowStateRepository,
   type TimerRepository,
@@ -33,6 +34,8 @@ export interface Persistence {
   readonly accounts: AccountRepository & ClaimRepository & InvitationRepository;
   /** M6: platform support read models and audit trail. */
   readonly platform: PlatformSupportRepository;
+  /** M7: anonymous lifecycle (activity, cleanup queue, restore). */
+  readonly lifecycle: LifecycleRepository;
 }
 
 /** Composition root for the application layer. Adapters in, use-case dependencies out. */
@@ -48,7 +51,7 @@ export function createServices(options: {
   /** M6: normalized Platform Admin e-mail addresses (`KLOCKR_PLATFORM_ADMINS`). */
   readonly platformAdmins?: readonly string[];
 }): SupportDeps {
-  const { store, idempotency, accounts, platform } = options.persistence;
+  const { store, idempotency, accounts, platform, lifecycle } = options.persistence;
   return {
     clock: options.clock,
     shows: store,
@@ -70,6 +73,7 @@ export function createServices(options: {
     invitations: accounts,
     publicUrl: options.publicUrl ?? null,
     platform,
+    lifecycle,
     platformAdmins: options.platformAdmins ?? [],
     ...(options.onPublishError ? { onPublishError: options.onPublishError } : {}),
   };

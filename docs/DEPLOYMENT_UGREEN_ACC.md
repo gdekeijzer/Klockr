@@ -196,3 +196,12 @@ One configuration change: the worker sends sign-in e-mail.
 8. From slice 6c, integrations (Companion, scripts) call `/api/v1/shows/<id>/state` and `/commands` with `Authorization: Bearer kla_…` and no browser. If Cloudflare bot protection or a challenge rule is active on `/api/v1/*`, exempt requests with an `Authorization` header, or integrations get a challenge page instead of JSON.
 9. From slice 6d: set `KLOCKR_PLATFORM_ADMINS` on the server to the e-mail address(es) of KLOCKR platform staff (e.g. your own). Sign in with that address and open `/platform` (also linked from `/account`). Without it the support portal answers 403 for everyone.
 
+
+## Upgrading ACC to M7
+
+No configuration change for slice 7a (anonymous cleanup).
+
+1. Pull and redeploy. `migrate` applies `0012_lifecycle_cleanup` (additive: `deleted_at` on Shows/Events, `last_active_at` on Events; existing Events start a fresh 7-day grace period) and exits 0.
+2. The worker now always connects to the database (it already has `DATABASE_URL`) and runs two jobs every minute: `anonymous-cleanup` and `housekeeping`. It logs only when something was deleted, e.g. `anonymous cleanup {"softDeleted":1,"skipped":0,"purged":0}`.
+3. Failed e-mail deliveries are logged as a warning with the transport error (`errors`), never the message body.
+4. Check: `/platform` shows the **Anonymous cleanup** panel. Anonymous Shows from before the upgrade are deleted only once they have been expired for 7 days and unused for 7 days; an open Speaker Board or paired Device keeps them alive.

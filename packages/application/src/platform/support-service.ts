@@ -1,4 +1,5 @@
 import type {
+  LifecycleQueueResponse,
   PlatformAuditResponse,
   PlatformOverviewDto,
   StartImpersonationResponse,
@@ -14,7 +15,9 @@ import {
   IMPERSONATION_TTL_MS,
   isGrantActive,
   isPlatformAdmin,
+  lifecycleState,
   ok,
+  purgeAt,
   ShowId,
   type Account,
   type AccountSession,
@@ -23,6 +26,11 @@ import {
 import type { AccountDeps, AuthenticatedAccount } from '../account/account-service';
 import type { Actor } from '../command';
 import { appError, type CommandResult } from '../errors';
+import {
+  restoreMinExpiry,
+  type LifecycleRepository,
+  type LifecycleScopeKind,
+} from '../lifecycle/lifecycle-service';
 import type { AuditRecord, PlatformSupportRepository, SupportShowRow } from '../ports';
 import { actorRef } from '../queue/mutate';
 
@@ -36,6 +44,8 @@ import { actorRef } from '../queue/mutate';
 
 export interface SupportDeps extends AccountDeps {
   readonly platform: PlatformSupportRepository;
+  /** M7: anonymous lifecycle (cleanup queue, restore). */
+  readonly lifecycle: LifecycleRepository;
 }
 
 const LIST_LIMIT = 50;
@@ -294,4 +304,67 @@ export async function listPlatformAudit(
   return ok({
     events: events.map((e) => ({ ...e, target: { ...e.target }, details: { ...e.details } })),
   });
+}
+
+/**
+ * M7: the anonymous cleanup queue — anonymous Shows/Events near or past expiry and soft-deleted
+ * ones (with their purge date). Read-only.
+ */
+export async function getLifecycleQueue(
+  admin: Account,
+  deps: SupportDeps,
+): Promise<CommandResult<LifecycleQueueResponse>> {
+  if (!guard(admin, deps)) return appError('forbidden', FORBIDDEN);
+  const now = deps.clock.now();
+  const rows = await deps.lifecycle.listLifecycleQueue(now, 200);
+  return ok({
+    now,
+    scopes: rows.map((r) => ({
+      ...r,
+      state: lifecycleState(
+        {
+          ownership: 'anonymous',
+          expiresAt: r.expiresAt,
+          lastActiveAt: r.lastActiveAt,
+          deletedAt: r.deletedAt,
+        },
+        now,
+      ),
+      purgeAt: r.deletedAt === null ? null : purgeAt(r.deletedAt),
+    })),
+  });
+}
+
+/**
+ * M7: undo a soft delete by the anonymous cleanup (within the retention period). Explicit,
+ * reasoned and audited; the scope gets fresh activity (a restored Show also a fresh lifetime).
+ */
+export async function restoreScopeAsSupport(
+  admin: Account,
+  input: { readonly kind: LifecycleScopeKind; readonly id: string; readonly reason: string },
+  deps: SupportDeps,
+): Promise<CommandResult<null>> {
+  if (!guard(admin, deps)) return appError('forbidden', FORBIDDEN);
+  const reason = input.reason.trim();
+  if (reason.length < 5 || reason.length > 200) {
+    return appError('validation_failed', 'State a reason (5–200 characters)');
+  }
+  const scope = await deps.lifecycle.findLifecycleScope(input.kind, input.id);
+  if (!scope) return appError('not_found', 'Not found');
+  if (scope.deletedAt === null) return ok(null);
+  const now = deps.clock.now();
+  const restored = await deps.lifecycle.restore(
+    { kind: input.kind, id: input.id },
+    now,
+    restoreMinExpiry(now),
+    platformAudit(
+      deps,
+      admin,
+      'support.lifecycle.restore',
+      { kind: input.kind, id: input.id },
+      { title: scope.title, reason, deletedAt: scope.deletedAt },
+    ),
+  );
+  if (!restored) return appError('not_found', 'Already purged');
+  return ok(null);
 }

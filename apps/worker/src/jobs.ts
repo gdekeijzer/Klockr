@@ -1,3 +1,9 @@
+import {
+  DEFAULT_RETENTION,
+  runAnonymousCleanup,
+  runHousekeeping,
+  type LifecycleRepository,
+} from '@klockr/application';
 import type { Clock, EpochMs } from '@klockr/domain';
 
 /**
@@ -49,7 +55,40 @@ export async function runJobsOnce(
 }
 
 /**
- * Registered jobs. Intentionally empty in M0: anonymous cleanup/email jobs arrive with the
- * milestones that define their behavior (M1 lifecycle metadata, M7 cleanup hardening).
+ * Registered jobs (M7). E-mail delivery has its own fast loop (main.ts). Without a database the
+ * worker runs no jobs.
+ * - `anonymous-cleanup`: soft-delete expired, inactive anonymous Shows/Events; purge soft
+ *   deletes after the retention period (docs/IDENTITY_AUTH_LIFECYCLE.md).
+ * - `housekeeping`: delete expired short-lived records (magic links, sessions, pairings,
+ *   outbox, invitations, idempotency records).
  */
-export const jobs: readonly Job[] = [];
+export function createJobs(
+  deps: {
+    readonly lifecycle: LifecycleRepository;
+    readonly clock: Clock;
+    readonly ids: { uuid(): string };
+  } | null,
+  logger: JobLogger,
+): readonly Job[] {
+  if (!deps) return [];
+  return [
+    {
+      name: 'anonymous-cleanup',
+      async run({ signal }) {
+        const report = await runAnonymousCleanup(deps, { signal });
+        if (report.softDeleted + report.skipped + report.purged > 0) {
+          logger.info({ job: 'anonymous-cleanup', ...report }, 'anonymous cleanup');
+        }
+      },
+    },
+    {
+      name: 'housekeeping',
+      async run() {
+        const counts = await runHousekeeping(deps, DEFAULT_RETENTION);
+        if (Object.values(counts).some((n) => n > 0)) {
+          logger.info({ job: 'housekeeping', deleted: counts }, 'housekeeping');
+        }
+      },
+    },
+  ];
+}

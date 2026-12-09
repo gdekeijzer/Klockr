@@ -2,6 +2,7 @@ import {
   createDatabase,
   PgAccountStore,
   PgIdempotencyStore,
+  PgLifecycleStore,
   PgPlatformStore,
   PgShowStore,
   pingDatabase,
@@ -11,6 +12,7 @@ import { parsePlatformAdmins, systemClock } from '@klockr/domain';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from './app';
 import { loadConfig } from './config';
+import { startActivityHeartbeat } from './realtime/activity';
 import { RealtimeHub } from './realtime/hub';
 import { attachRealtime } from './realtime/socket';
 import { createServices } from './services';
@@ -38,6 +40,7 @@ const services = createServices({
     idempotency: new PgIdempotencyStore(database.db),
     accounts: new PgAccountStore(database.db),
     platform: new PgPlatformStore(database.db),
+    lifecycle: new PgLifecycleStore(database.db),
   },
   publicUrl: config.KLOCKR_PUBLIC_URL ?? null,
   platformAdmins,
@@ -50,10 +53,19 @@ const app = await buildApp({
   secureCookies: config.COOKIE_SECURE,
   checkDatabase: () => pingDatabase(database),
 });
-const io = attachRealtime(app.server, services, hub, app.log);
+// M7: open connections protect anonymous Shows/Events from cleanup (sparse activity writes).
+const activity = startActivityHeartbeat(
+  () => [...io.of('/').sockets.values()].map((socket) => socket.data.subscription),
+  services,
+  (error) => {
+    app.log.error({ err: error }, 'activity heartbeat failed');
+  },
+);
+const io = attachRealtime(app.server, services, hub, app.log, activity);
 
 async function shutdown(signal: string): Promise<void> {
   app.log.info({ signal }, 'shutting down');
+  activity.stop();
   await io.close();
   await app.close();
   await database.close();

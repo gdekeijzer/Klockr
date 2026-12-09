@@ -2,6 +2,7 @@ import type {
   AcceptInvitationResponse,
   AccessSnapshot,
   ApiCredentialsResponse,
+  LifecycleQueueResponse,
   PlatformAuditResponse,
   PlatformOverviewDto,
   StartImpersonationResponse,
@@ -471,4 +472,17 @@ export function endImpersonation() {
 
 export function fetchPlatformAudit(): Promise<PlatformAuditResponse> {
   return request('/platform/audit');
+}
+
+// --- M7: anonymous lifecycle (cleanup queue, restore) ------------------------------------------
+
+export function fetchLifecycleQueue(): Promise<LifecycleQueueResponse> {
+  return request('/platform/lifecycle');
+}
+
+export function restoreLifecycleScope(kind: 'show' | 'event', id: string, reason: string) {
+  return request<{ ok: true }>(`/platform/lifecycle/${kind}/${id}/restore`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
 }

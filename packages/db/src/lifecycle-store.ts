@@ -1,0 +1,433 @@
+import type {
+  HousekeepingCounts,
+  LifecycleQueueRow,
+  LifecycleRepository,
+  LifecycleScopeKind,
+  LifecycleScopeRef,
+  RetentionPolicy,
+} from '@klockr/application';
+import {
+  ANONYMOUS_SHOW_TTL_MS,
+  cleanupActivityCutoff,
+  cleanupExpiryCutoff,
+  EXPIRY_WARNING_MS,
+  purgeCutoff,
+  type EpochMs,
+  type PlatformAuditRecord,
+} from '@klockr/domain';
+import { and, eq, inArray, isNotNull, isNull, lt, lte, or, sql, type SQL } from 'drizzle-orm';
+import { platformAuditRow } from './account-store';
+import type { Database } from './client';
+import {
+  accountSessions,
+  devicePairings,
+  devices,
+  emailOutbox,
+  events,
+  idempotencyRecords,
+  magicLinkChallenges,
+  memberInvitations,
+  platformAuditEvents,
+  shows,
+} from './schema';
+
+const toDate = (ms: EpochMs): Date => new Date(ms);
+type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
+
+/** An Event has no expiry column: it follows the anonymous lifetime from its creation. */
+const TTL = sql.raw(`interval '${String(ANONYMOUS_SHOW_TTL_MS)} milliseconds'`);
+
+/**
+ * Eligibility of a standalone anonymous Show (M7, domain `isCleanupEligible`): expired for the
+ * grace period, no activity for the grace period, no Device of it seen within the grace period.
+ * Shows placed in an Event are only handled with their Event.
+ */
+function showEligible(now: EpochMs): SQL {
+  const expiry = toDate(cleanupExpiryCutoff(now));
+  const activity = toDate(cleanupActivityCutoff(now));
+  return sql`${shows.deletedAt} is null
+    and ${shows.ownership} = 'anonymous'
+    and ${shows.eventId} is null
+    and ${shows.expiresAt} <= ${expiry}
+    and ${shows.lastActiveAt} <= ${activity}
+    and not exists (
+      select 1 from ${devices}
+      where ${devices.showId} = ${shows.id}
+        and ${devices.revokedAt} is null
+        and ${devices.lastSeenAt} > ${activity}
+    )`;
+}
+
+/**
+ * Eligibility of an anonymous Event: its own lifetime expired for the grace period, no activity
+ * for the grace period, and every Show in it anonymous, expired and inactive as well (a claimed
+ * or recently used Show protects the whole Event); no Device seen within the grace period.
+ */
+function eventEligible(now: EpochMs): SQL {
+  const expiry = toDate(cleanupExpiryCutoff(now));
+  const activity = toDate(cleanupActivityCutoff(now));
+  return sql`${events.deletedAt} is null
+    and ${events.ownership} = 'anonymous'
+    and ${events.createdAt} + ${TTL} <= ${expiry}
+    and ${events.lastActiveAt} <= ${activity}
+    and not exists (
+      select 1 from ${shows} s
+      where s.event_id = ${events.id}
+        and s.deleted_at is null
+        and (s.ownership <> 'anonymous' or s.last_active_at > ${activity} or s.expires_at > ${expiry})
+    )
+    and not exists (
+      select 1 from ${devices} d
+      where d.revoked_at is null
+        and d.last_seen_at > ${activity}
+        and (d.event_id = ${events.id}
+          or d.show_id in (select s2.id from ${shows} s2 where s2.event_id = ${events.id}))
+    )`;
+}
+
+/** M7 anonymous lifecycle on PostgreSQL (ADR-0010: used by the worker and platform support). */
+export class PgLifecycleStore implements LifecycleRepository {
+  constructor(private readonly db: Database) {}
+
+  async findCleanupCandidates(now: EpochMs, limit: number): Promise<readonly LifecycleScopeRef[]> {
+    const showRows = await this.db
+      .select({ id: shows.id, title: shows.title })
+      .from(shows)
+      .where(showEligible(now))
+      .orderBy(shows.expiresAt)
+      .limit(limit);
+    const eventRows = await this.db
+      .select({ id: events.id, title: events.name })
+      .from(events)
+      .where(eventEligible(now))
+      .orderBy(events.createdAt)
+      .limit(limit);
+    return [
+      ...showRows.map((r) => ({ kind: 'show' as const, ...r })),
+      ...eventRows.map((r) => ({ kind: 'event' as const, ...r })),
+    ];
+  }
+
+  async softDelete(
+    ref: LifecycleScopeRef,
+    now: EpochMs,
+    audit: PlatformAuditRecord,
+  ): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      if (ref.kind === 'show') {
+        // The WHERE clause is re-evaluated on the locked row: activity committed meanwhile wins.
+        const done = await tx
+          .update(shows)
+          .set({ deletedAt: toDate(now) })
+          .where(and(eq(shows.id, ref.id), showEligible(now)))
+          .returning({ id: shows.id });
+        if (done.length === 0) return false;
+        await tx.insert(platformAuditEvents).values(platformAuditRow(audit));
+        return true;
+      }
+      // Lock the Event and its Shows first, so activity on any of them waits for this decision.
+      await lockEvent(tx, ref.id);
+      const done = await tx
+        .update(events)
+        .set({ deletedAt: toDate(now) })
+        .where(and(eq(events.id, ref.id), eventEligible(now)))
+        .returning({ id: events.id });
+      if (done.length === 0) return false;
+      const placed = await tx
+        .update(shows)
+        .set({ deletedAt: toDate(now) })
+        .where(and(eq(shows.eventId, ref.id), isNull(shows.deletedAt)))
+        .returning({ id: shows.id });
+      await tx.insert(platformAuditEvents).values(
+        platformAuditRow({
+          ...audit,
+          details: { ...audit.details, showIds: placed.map((s) => s.id) },
+        }),
+      );
+      return true;
+    });
+  }
+
+  async findPurgeable(now: EpochMs, limit: number): Promise<readonly LifecycleScopeRef[]> {
+    const cutoff = toDate(purgeCutoff(now));
+    const showRows = await this.db
+      .select({ id: shows.id, title: shows.title })
+      .from(shows)
+      .where(and(isNull(shows.eventId), lte(shows.deletedAt, cutoff)))
+      .limit(limit);
+    const eventRows = await this.db
+      .select({ id: events.id, title: events.name })
+      .from(events)
+      .where(lte(events.deletedAt, cutoff))
+      .limit(limit);
+    return [
+      ...showRows.map((r) => ({ kind: 'show' as const, ...r })),
+      ...eventRows.map((r) => ({ kind: 'event' as const, ...r })),
+    ];
+  }
+
+  async purge(ref: LifecycleScopeRef, now: EpochMs, audit: PlatformAuditRecord): Promise<boolean> {
+    const cutoff = toDate(purgeCutoff(now));
+    return this.db.transaction(async (tx) => {
+      if (ref.kind === 'show') {
+        // Cascades to Queues, Items, timers, Boards, grants, Devices and the Show's audit.
+        const done = await tx
+          .delete(shows)
+          .where(and(eq(shows.id, ref.id), isNull(shows.eventId), lte(shows.deletedAt, cutoff)))
+          .returning({ id: shows.id });
+        if (done.length === 0) return false;
+        await tx.insert(platformAuditEvents).values(platformAuditRow(audit));
+        return true;
+      }
+      await lockEvent(tx, ref.id);
+      const [event] = await tx
+        .select({ id: events.id })
+        .from(events)
+        .where(and(eq(events.id, ref.id), lte(events.deletedAt, cutoff)));
+      if (!event) return false;
+      // Only the Shows deleted with the Event (a restored Event never reaches this point).
+      const placed = await tx
+        .delete(shows)
+        .where(and(eq(shows.eventId, ref.id), isNotNull(shows.deletedAt)))
+        .returning({ id: shows.id });
+      await tx.delete(events).where(eq(events.id, ref.id));
+      await tx.insert(platformAuditEvents).values(
+        platformAuditRow({
+          ...audit,
+          details: { ...audit.details, showIds: placed.map((s) => s.id) },
+        }),
+      );
+      return true;
+    });
+  }
+
+  async restore(
+    ref: Pick<LifecycleScopeRef, 'kind' | 'id'>,
+    now: EpochMs,
+    minExpiry: EpochMs,
+    audit: PlatformAuditRecord,
+  ): Promise<boolean> {
+    const fresh = {
+      deletedAt: null,
+      lastActiveAt: toDate(now),
+      expiresAt: sql`greatest(${shows.expiresAt}, ${toDate(minExpiry)})`,
+    };
+    return this.db.transaction(async (tx) => {
+      if (ref.kind === 'show') {
+        const done = await tx
+          .update(shows)
+          .set(fresh)
+          .where(and(eq(shows.id, ref.id), isNull(shows.eventId), isNotNull(shows.deletedAt)))
+          .returning({ id: shows.id });
+        if (done.length === 0) return false;
+        await tx.insert(platformAuditEvents).values(platformAuditRow(audit));
+        return true;
+      }
+      await lockEvent(tx, ref.id);
+      const [event] = await tx
+        .select({ deletedAt: events.deletedAt })
+        .from(events)
+        .where(and(eq(events.id, ref.id), isNotNull(events.deletedAt)));
+      if (!event?.deletedAt) return false;
+      await tx
+        .update(events)
+        .set({ deletedAt: null, lastActiveAt: toDate(now) })
+        .where(eq(events.id, ref.id));
+      await tx
+        .update(shows)
+        .set(fresh)
+        .where(and(eq(shows.eventId, ref.id), eq(shows.deletedAt, event.deletedAt)));
+      await tx.insert(platformAuditEvents).values(platformAuditRow(audit));
+      return true;
+    });
+  }
+
+  async recordActivity(
+    scopes: { readonly showIds: readonly string[]; readonly eventIds: readonly string[] },
+    at: EpochMs,
+  ): Promise<void> {
+    const when = toDate(at);
+    if (scopes.showIds.length > 0) {
+      await this.db
+        .update(shows)
+        .set({ lastActiveAt: sql`greatest(${shows.lastActiveAt}, ${when})` })
+        .where(and(inArray(shows.id, [...scopes.showIds]), isNull(shows.deletedAt)));
+    }
+    if (scopes.eventIds.length > 0) {
+      await this.db
+        .update(events)
+        .set({ lastActiveAt: sql`greatest(${events.lastActiveAt}, ${when})` })
+        .where(and(inArray(events.id, [...scopes.eventIds]), isNull(events.deletedAt)));
+    }
+  }
+
+  async purgeExpiredRecords(now: EpochMs, policy: RetentionPolicy): Promise<HousekeepingCounts> {
+    const before = (ms: number) => toDate(now - ms);
+    const magicLinks = await this.db
+      .delete(magicLinkChallenges)
+      .where(lt(magicLinkChallenges.expiresAt, before(policy.shortLivedMs)))
+      .returning({ id: magicLinkChallenges.id });
+    const pairings = await this.db
+      .delete(devicePairings)
+      .where(lt(devicePairings.expiresAt, before(policy.shortLivedMs)))
+      .returning({ id: devicePairings.id });
+    // Impersonation sessions are sessions too; their start/end stay in the platform audit.
+    const sessions = await this.db
+      .delete(accountSessions)
+      .where(
+        or(
+          lt(accountSessions.expiresAt, before(policy.sessionsMs)),
+          lt(accountSessions.revokedAt, before(policy.sessionsMs)),
+        ),
+      )
+      .returning({ id: accountSessions.id });
+    // Delivered, or given up (body erased, never sent).
+    const outbox = await this.db
+      .delete(emailOutbox)
+      .where(
+        or(
+          lt(emailOutbox.sentAt, before(policy.outboxMs)),
+          and(
+            isNull(emailOutbox.sentAt),
+            isNull(emailOutbox.body),
+            lt(emailOutbox.createdAt, before(policy.outboxMs)),
+          ),
+        ),
+      )
+      .returning({ id: emailOutbox.id });
+    const invitations = await this.db
+      .delete(memberInvitations)
+      .where(
+        or(
+          lt(memberInvitations.expiresAt, before(policy.invitationsMs)),
+          lt(memberInvitations.acceptedAt, before(policy.invitationsMs)),
+          lt(memberInvitations.revokedAt, before(policy.invitationsMs)),
+        ),
+      )
+      .returning({ id: memberInvitations.id });
+    const idempotency = await this.db
+      .delete(idempotencyRecords)
+      .where(lt(idempotencyRecords.createdAt, before(policy.idempotencyMs)))
+      .returning({ key: idempotencyRecords.key });
+    return {
+      magicLinks: magicLinks.length,
+      sessions: sessions.length,
+      pairings: pairings.length,
+      outbox: outbox.length,
+      invitations: invitations.length,
+      idempotency: idempotency.length,
+    };
+  }
+
+  async listLifecycleQueue(now: EpochMs, limit: number): Promise<readonly LifecycleQueueRow[]> {
+    const warnFrom = toDate(now + EXPIRY_WARNING_MS);
+    const showRows = await this.db
+      .select(showColumns)
+      .from(shows)
+      .where(
+        and(
+          eq(shows.ownership, 'anonymous'),
+          isNull(shows.eventId),
+          or(isNotNull(shows.deletedAt), lte(shows.expiresAt, warnFrom)),
+        ),
+      )
+      .orderBy(sql`${shows.deletedAt} desc nulls last`, shows.expiresAt)
+      .limit(limit);
+    const eventRows = await this.db
+      .select(eventColumns)
+      .from(events)
+      .where(
+        and(
+          eq(events.ownership, 'anonymous'),
+          or(isNotNull(events.deletedAt), sql`${events.createdAt} + ${TTL} <= ${warnFrom}`),
+        ),
+      )
+      .orderBy(sql`${events.deletedAt} desc nulls last`, events.createdAt)
+      .limit(limit);
+    return [...eventRows.map(eventQueueRow), ...showRows.map(showQueueRow)];
+  }
+
+  async findLifecycleScope(
+    kind: LifecycleScopeKind,
+    id: string,
+  ): Promise<LifecycleQueueRow | null> {
+    if (!UUID.test(id)) return null;
+    if (kind === 'show') {
+      const [row] = await this.db
+        .select(showColumns)
+        .from(shows)
+        .where(and(eq(shows.id, id), eq(shows.ownership, 'anonymous')));
+      return row ? showQueueRow(row) : null;
+    }
+    const [row] = await this.db
+      .select(eventColumns)
+      .from(events)
+      .where(and(eq(events.id, id), eq(events.ownership, 'anonymous')));
+    return row ? eventQueueRow(row) : null;
+  }
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function lockEvent(tx: Tx, eventId: string): Promise<void> {
+  await tx.execute(sql`select id from ${events} where id = ${eventId} for update`);
+  await tx.execute(sql`select id from ${shows} where event_id = ${eventId} for update`);
+}
+
+const showColumns = {
+  id: shows.id,
+  title: shows.title,
+  createdAt: shows.createdAt,
+  lastActiveAt: shows.lastActiveAt,
+  expiresAt: shows.expiresAt,
+  deletedAt: shows.deletedAt,
+};
+
+const eventColumns = {
+  id: events.id,
+  title: events.name,
+  createdAt: events.createdAt,
+  lastActiveAt: events.lastActiveAt,
+  deletedAt: events.deletedAt,
+  shows: sql<number>`(select count(*)::int from ${shows} s where s.event_id = ${events.id})`,
+};
+
+function showQueueRow(r: {
+  id: string;
+  title: string;
+  createdAt: Date;
+  lastActiveAt: Date;
+  expiresAt: Date | null;
+  deletedAt: Date | null;
+}): LifecycleQueueRow {
+  return {
+    kind: 'show',
+    id: r.id,
+    title: r.title,
+    createdAt: r.createdAt.getTime(),
+    lastActiveAt: r.lastActiveAt.getTime(),
+    expiresAt: (r.expiresAt ?? r.createdAt).getTime(),
+    deletedAt: r.deletedAt?.getTime() ?? null,
+    shows: 1,
+  };
+}
+
+function eventQueueRow(r: {
+  id: string;
+  title: string;
+  createdAt: Date;
+  lastActiveAt: Date;
+  deletedAt: Date | null;
+  shows: number;
+}): LifecycleQueueRow {
+  return {
+    kind: 'event',
+    id: r.id,
+    title: r.title,
+    createdAt: r.createdAt.getTime(),
+    lastActiveAt: r.lastActiveAt.getTime(),
+    expiresAt: r.createdAt.getTime() + ANONYMOUS_SHOW_TTL_MS,
+    deletedAt: r.deletedAt?.getTime() ?? null,
+    shows: r.shows,
+  };
+}

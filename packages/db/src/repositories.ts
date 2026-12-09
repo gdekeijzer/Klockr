@@ -68,7 +68,7 @@ import {
   type TimerStatus,
   type TimerThresholds,
 } from '@klockr/domain';
-import { and, asc, desc, eq, inArray, isNull, notInArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import type { Database } from './client';
 import {
   accessGrants,
@@ -772,6 +772,7 @@ export class PgShowStore
         claimedAt: toDateOrNull(e.claimedAt),
         createdAt: toDate(e.createdAt),
         updatedAt: toDate(e.updatedAt),
+        lastActiveAt: toDate(e.createdAt),
         detailsRevision: e.revision,
         revision: agg.revision,
       });
@@ -781,7 +782,11 @@ export class PgShowStore
   }
 
   async loadEvent(eventId: EventId): Promise<EventAggregate | null> {
-    const [row] = await this.db.select().from(events).where(eq(events.id, eventId)).limit(1);
+    const [row] = await this.db
+      .select()
+      .from(events)
+      .where(and(eq(events.id, eventId), isNull(events.deletedAt)))
+      .limit(1);
     if (!row) return null;
     const [roomRows, showRows, boardRows, lockRows] = await Promise.all([
       this.db.select().from(rooms).where(eq(rooms.eventId, eventId)).orderBy(asc(rooms.position)),
@@ -851,10 +856,14 @@ export class PgShowStore
             timeZone: e.timeZone,
             status: e.status,
             updatedAt: toDate(e.updatedAt),
+            // M7: Event management is activity (anonymous cleanup protection).
+            lastActiveAt: sql`greatest(${events.lastActiveAt}, ${toDate(e.updatedAt)})`,
             detailsRevision: e.revision,
             revision: next.revision,
           })
-          .where(and(eq(events.id, e.id), eq(events.revision, prev.revision)))
+          .where(
+            and(eq(events.id, e.id), eq(events.revision, prev.revision), isNull(events.deletedAt)),
+          )
           .returning({ id: events.id });
         if (claimed.length === 0) throw new RevisionConflict();
 
@@ -1065,12 +1074,17 @@ export class PgShowStore
   }
 
   async findDeviceByCredentialHash(hash: string): Promise<Device | null> {
+    // M7: the credential of a Device whose Show/Event was soft-deleted authenticates nothing.
     const [row] = await this.db
-      .select()
+      .select({ device: devices })
       .from(devices)
-      .where(eq(devices.credentialHash, hash))
+      .leftJoin(shows, eq(shows.id, devices.showId))
+      .leftJoin(events, eq(events.id, devices.eventId))
+      .where(
+        and(eq(devices.credentialHash, hash), isNull(shows.deletedAt), isNull(events.deletedAt)),
+      )
       .limit(1);
-    return row ? deviceFromRow(row) : null;
+    return row ? deviceFromRow(row.device) : null;
   }
 
   async listDevices(scope: OwnerScope): Promise<readonly Device[]> {
@@ -1170,13 +1184,22 @@ export class PgShowStore
   }
 
   async getShow(showId: ShowId): Promise<Show | null> {
-    const [row] = await this.db.select().from(shows).where(eq(shows.id, showId)).limit(1);
+    // M7: a soft-deleted Show (anonymous cleanup) is unreachable.
+    const [row] = await this.db
+      .select()
+      .from(shows)
+      .where(and(eq(shows.id, showId), isNull(shows.deletedAt)))
+      .limit(1);
     return row ? showFromRow(row) : null;
   }
 
   /** Load the complete Show aggregate (all Queues, locks, relations, suggestions, Boards, Messages). */
   async loadShowAggregate(showId: ShowId): Promise<ShowAggregate | null> {
-    const [show] = await this.db.select().from(shows).where(eq(shows.id, showId)).limit(1);
+    const [show] = await this.db
+      .select()
+      .from(shows)
+      .where(and(eq(shows.id, showId), isNull(shows.deletedAt)))
+      .limit(1);
     if (!show) return null;
     const queueRows = await this.db
       .select()
@@ -1659,12 +1682,21 @@ export class PgShowStore
   }
 
   async findByTokenHash(tokenHash: string): Promise<AccessGrant | null> {
+    // M7: a credential of a soft-deleted Show/Event (anonymous cleanup) authenticates nothing.
     const [row] = await this.db
-      .select()
+      .select({ grant: accessGrants })
       .from(accessGrants)
-      .where(eq(accessGrants.tokenHash, tokenHash))
+      .leftJoin(shows, eq(shows.id, accessGrants.showId))
+      .leftJoin(events, eq(events.id, accessGrants.eventId))
+      .where(
+        and(
+          eq(accessGrants.tokenHash, tokenHash),
+          isNull(shows.deletedAt),
+          isNull(events.deletedAt),
+        ),
+      )
       .limit(1);
-    return row ? grantFromRow(row) : null;
+    return row ? grantFromRow(row.grant) : null;
   }
 }
 

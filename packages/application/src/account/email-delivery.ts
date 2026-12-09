@@ -4,6 +4,11 @@ import type { EmailOutbox, MailTransport } from '../ports';
 export interface DeliveryReport {
   readonly sent: number;
   readonly failed: number;
+  /**
+   * M7: transport error messages of the failures (e.g. an SMTP/TLS error), for the worker log.
+   * Never the message body: a magic link body contains a login secret.
+   */
+  readonly errors: readonly string[];
 }
 
 /**
@@ -18,6 +23,7 @@ export async function deliverPendingEmails(
   const pending = await deps.outbox.takePending(limit, deps.clock.now());
   let sent = 0;
   let failed = 0;
+  const errors: string[] = [];
   for (const email of pending) {
     try {
       await deps.transport.send(email);
@@ -26,8 +32,9 @@ export async function deliverPendingEmails(
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       await deps.outbox.markFailed(email.id, deps.clock.now(), reason);
+      errors.push(reason.slice(0, 300));
       failed += 1;
     }
   }
-  return { sent, failed };
+  return { sent, failed, errors };
 }

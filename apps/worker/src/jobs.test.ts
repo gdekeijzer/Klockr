@@ -1,6 +1,7 @@
 import { ManualClock, SECOND_MS } from '@klockr/domain';
 import { describe, expect, it } from 'vitest';
-import { runJobsOnce, type Job } from './jobs';
+import { InMemoryLifecycle, SequentialIds } from '@klockr/application/testing';
+import { createJobs, runJobsOnce, type Job } from './jobs';
 
 const silent = { info: () => undefined, error: () => undefined };
 
@@ -37,5 +38,36 @@ describe('runJobsOnce', () => {
       controller.signal,
     );
     expect(reports).toEqual([]);
+  });
+});
+
+describe('createJobs (M7)', () => {
+  it('runs no jobs without a database', () => {
+    expect(createJobs(null, silent)).toEqual([]);
+  });
+
+  it('registers anonymous cleanup and housekeeping', async () => {
+    const lifecycle = new InMemoryLifecycle();
+    const clock = new ManualClock(Date.UTC(2026, 11, 30));
+    lifecycle.add({
+      kind: 'show',
+      id: 'old',
+      title: 'Old',
+      createdAt: Date.UTC(2026, 11, 1),
+      lastActiveAt: Date.UTC(2026, 11, 1),
+      expiresAt: Date.UTC(2026, 11, 8),
+      deletedAt: null,
+      shows: 1,
+    });
+    const logged: object[] = [];
+    const jobs = createJobs(
+      { lifecycle, clock, ids: new SequentialIds() },
+      { info: (obj) => logged.push(obj), error: () => undefined },
+    );
+    expect(jobs.map((j) => j.name)).toEqual(['anonymous-cleanup', 'housekeeping']);
+    const reports = await runJobsOnce(jobs, clock, silent, new AbortController().signal);
+    expect(reports.every((r) => r.ok)).toBe(true);
+    expect(lifecycle.scopes.get('old')?.deletedAt).toBe(clock.now());
+    expect(logged).toEqual([{ job: 'anonymous-cleanup', softDeleted: 1, skipped: 0, purged: 0 }]);
   });
 });

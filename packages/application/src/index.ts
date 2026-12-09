@@ -10,3 +10,4 @@ export * from './queue';
 export * from './show';
 export * from './timer';
 export * from './platform';
+export * from './lifecycle';

@@ -65,7 +65,8 @@ export function checkImpersonation(input: {
 export interface PlatformAuditRecord {
   readonly id: string;
   readonly at: EpochMs;
-  readonly adminAccountId: AccountId;
+  /** Null for system records (M7: the worker's anonymous lifecycle cleanup). */
+  readonly adminAccountId: AccountId | null;
   readonly adminEmail: string;
   readonly action: string;
   readonly target: { readonly kind: string; readonly id: string };

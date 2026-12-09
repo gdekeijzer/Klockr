@@ -1,4 +1,8 @@
-import { InMemoryIdempotencyStore, InMemoryStore } from '@klockr/application/testing';
+import {
+  InMemoryIdempotencyStore,
+  InMemoryLifecycle,
+  InMemoryStore,
+} from '@klockr/application/testing';
 import {
   REALTIME_PATH,
   type ClientToServerEvents,
@@ -31,6 +35,7 @@ export async function startTestServer(
     idempotency: new InMemoryIdempotencyStore(),
     accounts: store,
     platform: store,
+    lifecycle: new InMemoryLifecycle(),
   };
   const hub = new RealtimeHub(clock);
   const services = createServices({
