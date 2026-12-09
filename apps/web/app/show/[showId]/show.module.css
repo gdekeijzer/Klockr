@@ -65,10 +65,34 @@
   display: grid;
   gap: var(--k-spacing-3);
   align-content: start;
-  padding: var(--k-spacing-5);
+  min-width: 0;
+  padding: var(--k-spacing-4) var(--k-spacing-5);
   background: var(--k-background-surface);
   border: 1px solid var(--k-border-subtle);
   border-radius: var(--k-radius-panel);
+}
+
+/* Panel heading: outline icon + uppercase label (V2). */
+.panelTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--k-spacing-2);
+  color: var(--k-text-secondary);
+}
+
+/* Quiet, button-like navigation link (no underline; icon carries the affordance). */
+.quietLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--k-accent-blue-strong);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.quietLink:hover {
+  text-decoration: underline;
 }
 
 .side {
@@ -130,12 +154,15 @@
 }
 
 .button {
-  min-height: 48px;
-  min-width: 72px;
+  min-height: 44px;
+  min-width: 64px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: var(--k-spacing-2);
   padding: 0 var(--k-spacing-4);
+  color: var(--k-text-primary);
+  white-space: nowrap;
   background: var(--k-background-control);
   border: 1px solid var(--k-border-subtle);
   border-radius: var(--k-radius-control);
@@ -154,8 +181,10 @@
 }
 
 .primary {
+  min-height: 56px;
   min-width: 140px;
-  font-size: 16px;
+  font-size: 15px;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
@@ -174,8 +203,9 @@
   filter: brightness(1.1);
 }
 
+/* PAUSE: neutral, strong edge — clearly a different action than STOP. */
 .primary[data-kind='timer.pause'] {
-  border: 2px solid var(--k-accent-blue);
+  border: 1px solid var(--k-text-secondary);
 }
 
 .duration {
@@ -330,21 +360,45 @@
   overflow-wrap: anywhere;
 }
 
-/* END / NEXT is show control: neutral, strongly outlined, separate from timer transport. */
+/* STOP timer: neutral, square icon; never looks like END + NEXT. */
+.stop {
+  min-width: 150px;
+}
+
+/* END / NEXT is show control: separate group. END is an outlined neutral action; END + NEXT is
+   the product's primary show-control action (filled KLOCKR blue, with its destination). */
 .end {
-  border: 2px solid var(--k-border-strong);
+  border: 1px solid var(--k-border-strong);
 }
 
 .endNext {
-  border: 2px solid var(--k-accent-blue);
-  min-width: 180px;
-  flex-direction: column;
-  line-height: 1.2;
+  min-width: 220px;
+  justify-content: flex-start;
+  background: var(--k-accent-blue-action);
+  border-color: var(--k-accent-blue-action);
+  color: #fff;
+  line-height: 1.15;
+  text-align: left;
+}
+
+.endNext:hover:not(:disabled) {
+  background: var(--k-accent-blue-action);
+  filter: brightness(1.12);
+}
+
+.endNextText {
+  display: grid;
+  min-width: 0;
 }
 
 .endNext small {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
   font-weight: 500;
-  color: var(--k-text-secondary);
+  color: #fff;
   text-transform: none;
   letter-spacing: 0;
 }
@@ -454,10 +508,21 @@
 }
 
 .tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
   color: var(--k-text-secondary);
+}
+
+.tag[data-kind='current'] {
+  color: var(--k-text-primary);
+}
+
+.tag[data-kind='done'] {
+  color: var(--k-text-muted);
 }
 
 .tag[data-kind='next'] {
@@ -490,7 +555,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--k-spacing-2);
-  min-height: 40px;
+  min-height: 36px;
+  color: var(--k-text-primary);
   padding: 0 var(--k-spacing-3);
   background: var(--k-background-control);
   border: 1px solid var(--k-border-subtle);
@@ -501,8 +567,8 @@
 
 /* Selected Queue = blue UI selection (never a state colour). */
 .queueTab[aria-pressed='true'] {
-  outline: 2px solid var(--k-accent-blue);
-  outline-offset: -2px;
+  background: var(--k-accent-blue-selected);
+  border-color: var(--k-accent-blue);
 }
 
 .runningDot {
@@ -569,4 +635,306 @@
   border-radius: var(--k-radius-control);
   color: var(--k-text-secondary);
   font-size: 14px;
+}
+
+/* --- V2 Operator: live control surface --------------------------------------------------- */
+
+/* Queue tabs + schedule status in one compact bar under the header. */
+.subbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--k-spacing-3);
+  min-height: 52px;
+  padding: var(--k-spacing-2) var(--k-spacing-5);
+  background: var(--k-background-chrome);
+  border-bottom: 1px solid var(--k-border-subtle);
+}
+
+.subbar .queueTabs {
+  padding: 0;
+  border: 0;
+}
+
+.operator {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+  grid-template-areas:
+    'current next'
+    'transport transport'
+    'rundown side';
+  gap: var(--k-spacing-3);
+  padding: var(--k-spacing-3) var(--k-spacing-4) var(--k-spacing-6);
+  align-content: start;
+}
+
+.areaCurrent {
+  grid-area: current;
+  display: grid;
+  min-width: 0;
+}
+
+.areaNext {
+  grid-area: next;
+  display: grid;
+  min-width: 0;
+}
+
+.areaTransport {
+  grid-area: transport;
+  min-width: 0;
+}
+
+.areaRundown {
+  grid-area: rundown;
+  min-width: 0;
+}
+
+.areaSide {
+  grid-area: side;
+  display: grid;
+  gap: var(--k-spacing-3);
+  align-content: start;
+  min-width: 0;
+}
+
+/* Current: state rail on the left edge (green running, amber warning, red critical/overtime). */
+.currentPanel {
+  position: relative;
+  gap: var(--k-spacing-2);
+  padding-left: calc(var(--k-spacing-5) + 4px);
+  overflow: hidden;
+}
+
+.currentPanel::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: var(--k-border-strong);
+}
+
+.currentPanel[data-status='running']::before {
+  background: var(--k-state-ok);
+}
+
+.currentPanel[data-phase='warning']::before {
+  background: var(--k-state-warning);
+}
+
+.currentPanel[data-phase='critical']::before,
+.currentPanel[data-phase='overtime']::before {
+  background: var(--k-state-critical);
+}
+
+.currentPanel .currentTitle {
+  font-size: clamp(22px, 2.2vw, 32px);
+}
+
+.currentPanel .subtitle {
+  font-size: 15px;
+}
+
+.currentBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: var(--k-spacing-5);
+  align-items: stretch;
+}
+
+.timerBlock {
+  display: grid;
+  gap: var(--k-spacing-3);
+  align-content: center;
+  min-width: 0;
+}
+
+.currentPanel .digits {
+  font-size: clamp(80px, 9.5vw, 156px);
+}
+
+.rail {
+  display: grid;
+  align-content: start;
+  gap: var(--k-spacing-3);
+  margin: 0;
+  padding-left: var(--k-spacing-4);
+  border-left: 1px solid var(--k-border-subtle);
+}
+
+.railGroup {
+  display: grid;
+  margin: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--k-spacing-3) var(--k-spacing-4);
+}
+
+.railGroup + .railGroup {
+  padding-top: var(--k-spacing-3);
+  border-top: 1px solid var(--k-border-subtle);
+}
+
+.railGroup dd {
+  margin: 2px 0 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.nextPanel {
+  position: relative;
+  align-content: start;
+  padding-left: calc(var(--k-spacing-5) + 4px);
+  overflow: hidden;
+}
+
+/* Next = upcoming (blue information edge), deliberately calmer than Current. */
+.nextPanel::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: var(--k-accent-blue);
+}
+
+.nextMeta {
+  display: block;
+  line-height: 1.6;
+  color: var(--k-text-secondary);
+}
+
+.nextMeta svg {
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
+/* Transport: one full-width row; timer, adjust and item control as separate groups. */
+.transportBar {
+  display: grid;
+  gap: var(--k-spacing-3);
+  padding: var(--k-spacing-3);
+  background: var(--k-background-surface);
+  border: 1px solid var(--k-border-subtle);
+  border-radius: var(--k-radius-panel);
+}
+
+.transportRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--k-spacing-3);
+}
+
+.group {
+  display: flex;
+  gap: var(--k-spacing-2);
+}
+
+.group + .group {
+  padding-left: var(--k-spacing-3);
+  border-left: 1px solid var(--k-border-subtle);
+}
+
+.adjust {
+  flex-wrap: nowrap;
+}
+
+.adjustButton {
+  min-height: 56px;
+  min-width: 64px;
+  font-weight: 600;
+}
+
+.itemGroup {
+  margin-left: auto;
+}
+
+.transportFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--k-spacing-4);
+  padding-top: var(--k-spacing-3);
+  border-top: 1px solid var(--k-border-subtle);
+}
+
+.transportFoot .duration {
+  grid-column: auto;
+}
+
+/* Rundown table */
+.rundown {
+  gap: var(--k-spacing-2);
+}
+
+.rundownHead,
+.rundownRow {
+  grid-template-columns: 32px minmax(0, 1fr) 64px 64px 104px 92px;
+}
+
+.rundownHead {
+  display: grid;
+  gap: var(--k-spacing-2);
+  padding: 0 var(--k-spacing-2) var(--k-spacing-1);
+  border-bottom: 1px solid var(--k-border-subtle);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--k-text-muted);
+}
+
+.rundownRow {
+  background: transparent;
+}
+
+.rundownRow + .rundownRow {
+  border-top: 1px solid color-mix(in srgb, var(--k-border-subtle) 60%, transparent);
+}
+
+.rundownRow[data-lifecycle='current'] {
+  background: var(--k-accent-blue-selected);
+  border-left-color: var(--k-accent-blue);
+}
+
+.rundownRow .rowActions {
+  justify-content: flex-end;
+}
+
+.rowTime {
+  color: var(--k-text-secondary);
+  font-size: 13px;
+}
+
+@media (max-width: 1100px) {
+  .operator {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'current' 'next' 'transport' 'rundown' 'side';
+  }
+  .itemGroup {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 700px) {
+  .currentBody {
+    grid-template-columns: 1fr;
+  }
+  .rail {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .rundownHead {
+    display: none;
+  }
+  .rundownRow {
+    grid-template-columns: 28px minmax(0, 1fr) auto auto;
+  }
+  .rundownRow .rowTime {
+    display: none;
+  }
+  .group + .group {
+    padding-left: 0;
+    border-left: 0;
+  }
 }

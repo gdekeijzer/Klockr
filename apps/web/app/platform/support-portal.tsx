@@ -27,6 +27,7 @@ import {
 } from '../../lib/api';
 import home from '../home.module.css';
 import styles from './platform.module.css';
+import { Logo } from '../../components/brand/Logo';
 
 const time = (ms: number | null) => (ms === null ? '—' : new Date(ms).toLocaleString());
 const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
@@ -79,7 +80,7 @@ export function SupportPortal() {
     <main className={styles.page}>
       <header className={styles.header}>
         <Link href="/" className={`${home.brand} ${styles.brand}`}>
-          KLOCKR
+          <Logo height={22} />
         </Link>
         <h1 className={styles.title}>Support</h1>
         <span className={styles.muted}>

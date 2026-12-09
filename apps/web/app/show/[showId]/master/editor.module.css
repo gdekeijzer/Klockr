@@ -13,8 +13,13 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--k-spacing-2);
-  padding-bottom: var(--k-spacing-2);
+  padding-bottom: var(--k-spacing-3);
   border-bottom: 1px solid var(--k-border-subtle);
+}
+
+.addBar button {
+  min-height: 36px;
+  font-size: 13px;
 }
 
 .editRow {
@@ -182,10 +187,39 @@
 .masterGrid {
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(200px, 240px) minmax(0, 1fr) minmax(320px, 380px);
+  grid-template-columns: minmax(200px, 248px) minmax(0, 1fr) minmax(320px, 380px);
   gap: var(--k-spacing-3);
   padding: var(--k-spacing-3);
   align-content: start;
+}
+
+/* Structure rail: a navigation pane, not a floating card. */
+.masterGrid > nav {
+  align-self: stretch;
+  background: var(--k-background-chrome);
+}
+
+/* List / Timeline: segmented switch, blue = selected. */
+.segmented {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--k-background-canvas);
+  border: 1px solid var(--k-border-subtle);
+  border-radius: var(--k-radius-panel);
+}
+
+.segmented button {
+  min-height: 30px;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--k-text-secondary);
+}
+
+.segmented button[aria-pressed='true'] {
+  background: var(--k-accent-blue-action);
+  color: #fff;
 }
 
 .tree {
@@ -201,11 +235,13 @@
   display: flex;
   align-items: center;
   gap: var(--k-spacing-2);
-  min-height: 30px;
+  min-height: 32px;
+  padding: 0 var(--k-spacing-2);
   background: none;
   border: 0;
   border-radius: var(--k-radius-control);
   text-align: left;
+  font-size: 13px;
   cursor: pointer;
   color: var(--k-text-secondary);
 }
@@ -215,8 +251,8 @@
 }
 
 .treeNode[data-selected='true'] {
-  outline: 2px solid var(--k-accent-blue);
-  outline-offset: -2px;
+  background: var(--k-accent-blue-selected);
+  box-shadow: inset 2px 0 0 var(--k-accent-blue);
   color: var(--k-text-primary);
 }
 
@@ -392,8 +428,8 @@
 }
 
 .overviewCell[aria-pressed='true'] {
-  outline: 2px solid var(--k-accent-blue);
-  outline-offset: -2px;
+  background: var(--k-accent-blue-selected);
+  border-color: var(--k-accent-blue);
 }
 
 .queueNode {

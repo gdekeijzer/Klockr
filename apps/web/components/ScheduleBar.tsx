@@ -12,10 +12,13 @@ export function ScheduleBar({
   queue,
   schedule,
   testPrefix = '',
+  embedded = false,
 }: {
   queue: QueueSnapshot;
   schedule: ScheduleState;
   testPrefix?: string;
+  /** Inside another bar (Operator sub-bar): no own background, border or padding. */
+  embedded?: boolean;
 }) {
   const { projection, status } = schedule;
   const tz = queue.showSchedule.timeZone;
@@ -32,10 +35,15 @@ export function ScheduleBar({
         flexWrap: 'wrap',
         alignItems: 'center',
         gap: 'var(--k-spacing-3)',
-        padding: 'var(--k-spacing-2) var(--k-spacing-6)',
-        background: 'var(--k-background-chrome)',
-        borderBottom: '1px solid var(--k-border-subtle)',
         fontSize: 13,
+        ...(embedded
+          ? { marginLeft: 'auto' }
+          : {
+              minHeight: 44,
+              padding: 'var(--k-spacing-2) var(--k-spacing-5)',
+              background: 'var(--k-background-chrome)',
+              borderBottom: '1px solid var(--k-border-subtle)',
+            }),
       }}
     >
       <span

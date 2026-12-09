@@ -30,7 +30,7 @@
   padding: var(--k-spacing-4);
   background: var(--k-background-surface);
   border: 1px solid var(--k-border-subtle);
-  border-radius: var(--k-radius-large);
+  border-radius: var(--k-radius-panel);
   align-content: start;
 }
 
@@ -53,16 +53,46 @@
 }
 
 .card {
+  position: relative;
   display: grid;
   gap: var(--k-spacing-2);
-  padding: var(--k-spacing-3);
+  padding: var(--k-spacing-3) var(--k-spacing-3) var(--k-spacing-3) calc(var(--k-spacing-3) + 3px);
   background: var(--k-background-canvas);
   border: 1px solid var(--k-border-subtle);
   border-radius: var(--k-radius-control);
+  overflow: hidden;
 }
 
-.card[data-live='true'] {
-  border-left: 4px solid var(--k-state-ok);
+/* Live (a timer is running) = green state edge; idle Shows keep a neutral edge. */
+.card::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--k-border-strong);
+}
+
+.card[data-live='true']::before {
+  background: var(--k-state-ok);
+}
+
+.cardLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 var(--k-spacing-2);
+  border: 1px solid var(--k-border-subtle);
+  border-radius: var(--k-radius-control);
+  background: var(--k-background-control);
+  color: var(--k-text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.cardLink:hover {
+  border-color: var(--k-accent-blue);
 }
 
 .cardHead {
@@ -130,7 +160,7 @@
 
 .agenda li[data-state='current'] {
   background: var(--k-background-surface-raised);
-  border-left: 4px solid var(--k-text-primary);
+  box-shadow: inset 3px 0 0 var(--k-text-primary);
 }
 
 .agenda li[data-state='completed'],
@@ -143,4 +173,10 @@
   overflow: hidden;
   border: 1px solid var(--k-border-subtle);
   border-radius: var(--k-radius-control);
+}
+
+.eventName {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
 }

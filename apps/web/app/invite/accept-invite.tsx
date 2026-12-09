@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { acceptInvitation, ApiError } from '../../lib/api';
 import { useFragmentToken } from '../../lib/fragment-token';
 import styles from '../home.module.css';
+import { Logo } from '../../components/brand/Logo';
 
 /**
  * Landing page of a member invitation. The invitation is single-use, so it is only accepted on
@@ -36,7 +37,7 @@ export function AcceptInvite() {
   return (
     <main className={styles.page}>
       <Link href="/" className={styles.brand}>
-        KLOCKR
+        <Logo height={22} />
       </Link>
       <section className={styles.card} aria-labelledby="accept-invite">
         <h1 id="accept-invite" className={styles.title}>

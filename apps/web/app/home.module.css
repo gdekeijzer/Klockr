@@ -8,9 +8,9 @@
 }
 
 .brand {
-  font-weight: 800;
-  font-size: 28px;
-  letter-spacing: 0.18em;
+  display: inline-flex;
+  color: var(--k-text-primary);
+  text-decoration: none;
 }
 
 .card {
@@ -20,7 +20,7 @@
   padding: var(--k-spacing-8);
   background: var(--k-background-surface);
   border: 1px solid var(--k-border-subtle);
-  border-radius: var(--k-radius-large);
+  border-radius: var(--k-radius-panel);
 }
 
 .title {

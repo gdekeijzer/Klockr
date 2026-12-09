@@ -29,15 +29,39 @@ textarea {
   outline-offset: 2px;
 }
 
+/* Links: KLOCKR blue with a quiet underline (links inside text stay distinguishable without
+   colour, WCAG 1.4.1). Navigation and button-like links set their own decoration. */
+a {
+  color: var(--k-accent-blue-strong);
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+}
+
+a:hover {
+  text-decoration-color: currentColor;
+}
+
+h1,
+h2,
+h3 {
+  letter-spacing: -0.01em;
+}
+
+::selection {
+  background: var(--k-accent-blue-selected);
+}
+
 .mono {
   font-family: 'Roboto Mono', var(--k-typography-technical-family);
   font-variant-numeric: tabular-nums;
 }
 
 .label {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--k-text-secondary);
 }

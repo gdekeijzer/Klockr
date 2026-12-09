@@ -18,6 +18,7 @@ import {
   timerDigitColor,
   timerStatusChip,
 } from '@klockr/ui';
+import { Logo } from '../brand/Logo';
 import { Chip } from '../Chip';
 import { LockIcon } from '../LockIcon';
 import { ProgressBar } from '../ProgressBar';
@@ -53,7 +54,9 @@ export function BoardView(props: {
       data-message={message !== undefined}
     >
       <div className={styles.topbar}>
-        <span className={styles.brand}>KLOCKR</span>
+        <span className={styles.brand}>
+          <Logo height={18} />
+        </span>
         {props.reconnecting && (
           <span className={styles.reconnecting} data-testid="board-connection" role="status">
             RECONNECTING
@@ -147,7 +150,7 @@ function Component(props: {
         <div className={styles.progress}>
           <ProgressBar
             fraction={remainingFraction(view, timer.durationMs + timer.adjustmentMs)}
-            color={phase === 'normal' ? colorVar('text-secondary') : timerDigitColor(phase)}
+            color={phase === 'normal' ? colorVar('accent-blue') : timerDigitColor(phase)}
           />
         </div>
       );

@@ -15,10 +15,19 @@ The images are references for direction and hierarchy. They are not pixel-perfec
 
 ## Assets
 
-- `assets/klockr-styleboard.png` — brand/look-and-feel direction
-- `assets/klockr-operator-view.png` — focused live operator direction
-- `assets/klockr-master-view.png` — dense planning/control direction
-- `assets/klockr-board-mockups.png` — Speaker and Stage Manager Board direction
+Current V2 direction (GUI/brand pass, 2026-12-09):
+
+- `assets/klockr-styleboard-v2.png` — tokens, type, icons, components
+- `assets/klockr-operator-view-v2.png` — Operator hierarchy (Current + Next, one transport row, rundown)
+- `assets/klockr-master-view-v2.png` — Master/Event density (rails, lanes, live status)
+- `assets/klockr-board-states-v2.png` — Board normal / warning / overtime
+- `assets/klockr-landing-product-v2.png` — public landing/product page
+
+Superseded V1 references (history only): `assets/klockr-styleboard.png`, `assets/klockr-operator-view.png`, `assets/klockr-master-view.png`, `assets/klockr-board-mockups.png`.
+
+Implemented screenshots: `screenshots/` (see `../reviews/2026-12-09-gui-brand-pass-v2.md` for the comparison). Brand artwork: `apps/web/components/brand/Logo.tsx`, `apps/web/public/brand/`.
+
+Text, names, dates and times in the V2 images are illustrative (and partly Dutch); the product UI stays English and shows real data.
 
 ## Critical implementation note
 

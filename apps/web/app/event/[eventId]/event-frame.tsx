@@ -4,6 +4,12 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Chip } from '../../../components/Chip';
 import { ClaimNotice } from '../../../components/ClaimNotice';
+import {
+  AccessNotice,
+  AppHeader,
+  OfflineBanner,
+  chromeStyles,
+} from '../../../components/chrome/AppHeader';
 import { connectionChip } from '../../../components/connection';
 import { accessChip, can } from '../../../lib/access';
 import type { EventRealtime } from '../../../lib/use-realtime';
@@ -28,94 +34,71 @@ export function EventFrame(props: {
   const chip = accessChip(access, now);
   if (rt.revoked) {
     return (
-      <main className={styles.denied} data-testid="access-revoked">
-        <div className={styles.brand}>KLOCKR</div>
-        <h1>Access ended</h1>
-        <p>
-          The link or membership that gave this browser access was revoked. Ask the production for a
-          new link.
-        </p>
-      </main>
+      <AccessNotice title="Access ended" testId="access-revoked">
+        The link or membership that gave this browser access was revoked. Ask the production for a
+        new link.
+      </AccessNotice>
     );
   }
   if (rt.denied) {
     return (
-      <main className={styles.denied}>
-        <div className={styles.brand}>KLOCKR</div>
-        <h1>No access to this Event in this browser</h1>
-        <p>
-          An anonymous Event can only be managed from the browser that created it, or with a role
-          link from its production. If it was saved to an account,{' '}
-          <Link href={`/login?returnTo=/event/${eventId}`}>sign in</Link>. Or{' '}
-          <Link href="/">create a Quick Timer</Link> or <Link href="/event/new">plan an Event</Link>
-          .
-        </p>
-      </main>
+      <AccessNotice title="No access to this Event in this browser">
+        An anonymous Event can only be managed from the browser that created it, or with a role link
+        from its production. If it was saved to an account,{' '}
+        <Link href={`/login?returnTo=/event/${eventId}`}>sign in</Link>. Or{' '}
+        <Link href="/">create a Quick Timer</Link> or <Link href="/event/new">plan an Event</Link>.
+      </AccessNotice>
     );
   }
   const live = rt.status === 'connected';
   return (
     <div className={styles.shell}>
-      <header className={styles.header}>
-        <div className={styles.brand}>KLOCKR</div>
-        <nav className={styles.tabs} aria-label="Event views">
-          <Link
-            className={styles.tab}
-            href={`/event/${eventId}`}
-            aria-current={props.view === 'dashboard' ? 'page' : undefined}
-          >
-            Event Dashboard
-          </Link>
-          <Link
-            className={styles.tab}
-            href={`/event/${eventId}/devices`}
-            aria-current={props.view === 'devices' ? 'page' : undefined}
-          >
-            Devices &amp; Boards
-          </Link>
-          {(access === null ||
-            can(access, 'role_link.manage') ||
-            can(access, 'member.manage') ||
-            props.view === 'people') && (
-            <Link
-              className={styles.tab}
-              href={`/event/${eventId}/people`}
-              aria-current={props.view === 'people' ? 'page' : undefined}
-            >
-              People
-            </Link>
-          )}
-        </nav>
-        <div className={styles.showName} data-testid="event-context">
-          <Link href={`/event/${eventId}`} className={ev.crumb}>
-            {rt.state?.event.name ?? 'Event'}
-          </Link>
-          {props.roomName && (
-            <>
-              <span aria-hidden> / </span>
-              <span>{props.roomName}</span>
-            </>
-          )}
-        </div>
-        <div className={styles.headerRight}>
-          {chip && <Chip spec={chip} testId="access-chip" />}
-          <Chip spec={connectionChip(rt.status)} testId="connection-status" />
-          <div className={styles.clock}>
-            <span className="label">Current time</span>
-            <span className="mono">
-              {new Date(now).toLocaleTimeString([], {
-                hour12: false,
-                ...(rt.state ? { timeZone: rt.state.event.timeZone } : {}),
-              })}
-            </span>
-          </div>
-        </div>
-      </header>
+      <AppHeader
+        tabsLabel="Event views"
+        active={props.view === 'room' ? 'dashboard' : props.view}
+        tabs={[
+          { key: 'dashboard', label: 'Event Dashboard', href: `/event/${eventId}` },
+          { key: 'devices', label: 'Devices & Boards', href: `/event/${eventId}/devices` },
+          ...(access === null ||
+          can(access, 'role_link.manage') ||
+          can(access, 'member.manage') ||
+          props.view === 'people'
+            ? [{ key: 'people', label: 'People', href: `/event/${eventId}/people` }]
+            : []),
+        ]}
+        context={
+          <span className={chromeStyles.title} data-testid="event-context">
+            {props.roomName ? (
+              <>
+                <span className={chromeStyles.crumbs}>
+                  <Link href={`/event/${eventId}`}>{rt.state?.event.name ?? 'Event'}</Link>
+                </span>
+                <span className={chromeStyles.sep}>{' / '}</span>
+                <span>{props.roomName}</span>
+              </>
+            ) : (
+              <Link href={`/event/${eventId}`} className={ev.crumb}>
+                {rt.state?.event.name ?? 'Event'}
+              </Link>
+            )}
+          </span>
+        }
+        status={
+          <>
+            {chip && <Chip spec={chip} testId="access-chip" />}
+            <Chip spec={connectionChip(rt.status)} testId="connection-status" />
+          </>
+        }
+        clock={new Date(now).toLocaleTimeString([], {
+          hour12: false,
+          ...(rt.state ? { timeZone: rt.state.event.timeZone } : {}),
+        })}
+      />
       {!live && rt.status !== 'connecting' && (
-        <div role="alert" className={styles.offlineBanner} data-testid="offline-banner">
+        <OfflineBanner>
           <strong>Connection to the KLOCKR server lost.</strong> Changes are disabled until the
           connection is restored. Live values continue from the last confirmed state.
-        </div>
+        </OfflineBanner>
       )}
       {props.view === 'dashboard' &&
         rt.state &&

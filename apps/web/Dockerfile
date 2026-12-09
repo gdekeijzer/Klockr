@@ -42,6 +42,8 @@ WORKDIR /app
 # Standalone output keeps the monorepo layout (apps/web/server.js); static assets are copied in.
 COPY --from=build /repo/apps/web/.next/standalone ./
 COPY --from=build /repo/apps/web/.next/static ./apps/web/.next/static
+# Static files (brand artwork, landing product renders); the standalone output does not copy them.
+COPY --from=build /repo/apps/web/public ./apps/web/public
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=5 \

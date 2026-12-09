@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { fetchMe, logout } from '../../lib/api';
 import styles from '../home.module.css';
+import { Logo } from '../../components/brand/Logo';
 
 const ROLE_LABEL = { owner: 'Owner', master: 'Master', operator: 'Operator', viewer: 'Viewer' };
 
@@ -31,7 +32,7 @@ export function AccountOverview() {
   return (
     <main className={styles.page}>
       <Link href="/" className={styles.brand}>
-        KLOCKR
+        <Logo height={22} />
       </Link>
       <section className={styles.wide} aria-labelledby="your-shows">
         <div className={styles.row}>

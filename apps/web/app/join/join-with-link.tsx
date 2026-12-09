@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { ApiError, redeemRoleLink } from '../../lib/api';
 import { useFragmentToken } from '../../lib/fragment-token';
 import styles from '../home.module.css';
+import { Logo } from '../../components/brand/Logo';
 
 /**
  * Landing page of a temporary role link (ADR-0012 §7). The secret moves from the URL fragment
@@ -33,7 +34,7 @@ export function JoinWithLink() {
   return (
     <main className={styles.page}>
       <Link href="/" className={styles.brand}>
-        KLOCKR
+        <Logo height={22} />
       </Link>
       <section className={styles.card} aria-labelledby="join-title">
         <h1 id="join-title" className={styles.title}>

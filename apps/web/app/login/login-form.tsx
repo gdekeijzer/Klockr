@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { ApiError, requestMagicLink } from '../../lib/api';
 import styles from '../home.module.css';
+import { Logo } from '../../components/brand/Logo';
 
 /**
  * Magic link login (ADR-0012). The answer is the same for every address; the link arrives by
@@ -40,7 +41,7 @@ export function LoginForm() {
   return (
     <main className={styles.page}>
       <Link href="/" className={styles.brand}>
-        KLOCKR
+        <Logo height={22} />
       </Link>
       <section className={styles.card} aria-labelledby="sign-in">
         <h1 id="sign-in" className={styles.title}>

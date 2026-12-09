@@ -19,11 +19,12 @@ import type { ItemSchedule } from '@klockr/domain';
 import Link from 'next/link';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import { Chip } from '../../../components/Chip';
+import { Icon } from '../../../components/Icon';
 import { ClaimNotice } from '../../../components/ClaimNotice';
 import { can } from '../../../lib/access';
 import { ProgressBar } from '../../../components/ProgressBar';
 import { ScheduleBar } from '../../../components/ScheduleBar';
-import { useShowSchedule } from '../../../lib/use-schedule';
+import { useShowSchedule, type ScheduleState } from '../../../lib/use-schedule';
 import { MessagePanel, OtherRunningTimers, QueueTabs, SuggestionBanner } from './live-panels';
 import {
   ApiError,
@@ -120,14 +121,16 @@ export function OperatorView({ showId }: { showId: string }) {
           View only — your access does not include operating this Show.
         </div>
       )}
-      {queue && schedule && <ScheduleBar queue={queue} schedule={schedule} />}
       {rt.state && queue && (
-        <QueueTabs
-          state={rt.state}
-          selected={queue.id}
-          timers={rt.timers}
-          onSelect={setSelectedQueue}
-        />
+        <div className={styles.subbar}>
+          <QueueTabs
+            state={rt.state}
+            selected={queue.id}
+            timers={rt.timers}
+            onSelect={setSelectedQueue}
+          />
+          {schedule && <ScheduleBar queue={queue} schedule={schedule} embedded />}
+        </div>
       )}
       {rt.state && queue && (
         <SuggestionBanner
@@ -137,8 +140,8 @@ export function OperatorView({ showId }: { showId: string }) {
           onCommand={(body) => void queueAction(body)}
         />
       )}
-      <main className={styles.grid}>
-        <div className={styles.column}>
+      <main className={styles.operator}>
+        <div className={styles.areaCurrent}>
           {queue ? (
             <CurrentPanel
               item={current}
@@ -155,7 +158,18 @@ export function OperatorView({ showId }: { showId: string }) {
               <p className={styles.muted}>Loading Show State…</p>
             </section>
           )}
+        </div>
+        <div className={styles.areaNext}>
           {queue && (
+            <NextPanel
+              item={next}
+              plan={next ? schedule?.projection.items.find((i) => i.id === next.id) : undefined}
+              timeZone={queue.showSchedule.timeZone}
+            />
+          )}
+        </div>
+        {queue && (
+          <div className={styles.areaTransport}>
             <Controls
               current={current}
               timer={currentTimer}
@@ -168,28 +182,23 @@ export function OperatorView({ showId }: { showId: string }) {
               }}
               onQueue={(body) => void queueAction(body)}
             />
-          )}
-        </div>
-
-        <aside className={styles.side}>
-          {queue && (
-            <NextPanel
-              item={next}
-              plan={next ? schedule?.projection.items.find((i) => i.id === next.id) : undefined}
-              timeZone={queue.showSchedule.timeZone}
-            />
-          )}
+          </div>
+        )}
+        <div className={styles.areaRundown}>
           {queue && (
             <QueuePreview
               queue={queue}
               timers={rt.timers}
               showId={showId}
+              schedule={schedule}
               disabled={disabled}
               canPlan={can(access, 'queue.manage')}
               onQueue={(body) => void queueAction(body)}
               onStopTimer={(id) => void timerAction(id, { type: 'timer.stop' })}
             />
           )}
+        </div>
+        <aside className={styles.areaSide}>
           {rt.state && queue && (
             <OtherRunningTimers state={rt.state} selected={queue.id} timers={rt.timers} now={now} />
           )}
@@ -229,12 +238,12 @@ function ThresholdLine({ item }: { item: QueueItemSnapshot }) {
   );
 }
 
-/** Planned / Projected / Actual in one compact line set (only when there is a plan or actual). */
+/** Planned / Actual / Projected as rail rows (only when there is a plan or actual). */
 function ScheduleFacts(props: { plan: ItemSchedule | undefined; timeZone: string }) {
   const { plan, timeZone } = props;
   if (!plan || (plan.plannedStart === null && plan.actualStart === null)) return null;
   return (
-    <dl className={styles.facts} data-testid="current-schedule">
+    <dl className={styles.railGroup} data-testid="current-schedule">
       <div>
         <dt className="label">Planned</dt>
         <dd className="mono">
@@ -282,9 +291,11 @@ function CurrentPanel(props: {
   const phaseChip = timerPhaseChip(phase);
   return (
     <section
-      className={`${styles.panel} ${styles.timerPanel}`}
+      className={`${styles.panel} ${styles.currentPanel}`}
       aria-label="Current item"
       data-testid="current-panel"
+      data-phase={phase}
+      data-status={timer?.status ?? 'none'}
     >
       <div className={styles.timerTop}>
         <span className="label">Current</span>
@@ -304,41 +315,45 @@ function CurrentPanel(props: {
       </div>
 
       {timer && view ? (
-        <>
-          <div
-            className={`${styles.digits} mono`}
-            style={{ color: timerDigitColor(phase) }}
-            data-testid="operator-timer"
-            data-phase={phase}
-            aria-live="off"
-          >
-            {formatTimer(view)}
+        <div className={styles.currentBody}>
+          <div className={styles.timerBlock}>
+            <div
+              className={`${styles.digits} mono`}
+              style={{ color: timerDigitColor(phase) }}
+              data-testid="operator-timer"
+              data-phase={phase}
+              aria-live="off"
+            >
+              {formatTimer(view)}
+            </div>
+            <ProgressBar
+              fraction={remainingFraction(view, timer.durationMs + timer.adjustmentMs)}
+              color={phase === 'normal' ? colorVar('accent-blue') : timerDigitColor(phase)}
+            />
+            <ThresholdLine item={item} />
           </div>
-          <ProgressBar
-            fraction={remainingFraction(view, timer.durationMs + timer.adjustmentMs)}
-            color={colorVar('accent-blue')}
-          />
-          <dl className={styles.facts}>
-            <div>
-              <dt className="label">Elapsed</dt>
-              <dd className="mono">{formatDuration(view.elapsedMs)}</dd>
-            </div>
-            <div>
-              <dt className="label">Target</dt>
-              <dd className="mono">{formatDuration(timer.durationMs)}</dd>
-            </div>
-            <div>
-              <dt className="label">Adjustment</dt>
-              <dd className="mono" data-testid="adjustment">
-                {timer.adjustmentMs === 0
-                  ? '±00:00'
-                  : `${timer.adjustmentMs > 0 ? '+' : '−'}${formatDuration(Math.abs(timer.adjustmentMs))}`}
-              </dd>
-            </div>
-          </dl>
-          <ThresholdLine item={item} />
-          <ScheduleFacts plan={props.plan} timeZone={props.timeZone} />
-        </>
+          <div className={styles.rail}>
+            <ScheduleFacts plan={props.plan} timeZone={props.timeZone} />
+            <dl className={styles.railGroup}>
+              <div>
+                <dt className="label">Elapsed</dt>
+                <dd className="mono">{formatDuration(view.elapsedMs)}</dd>
+              </div>
+              <div>
+                <dt className="label">Target</dt>
+                <dd className="mono">{formatDuration(timer.durationMs)}</dd>
+              </div>
+              <div>
+                <dt className="label">Adjustment</dt>
+                <dd className="mono" data-testid="adjustment">
+                  {timer.adjustmentMs === 0
+                    ? '±00:00'
+                    : `${timer.adjustmentMs > 0 ? '+' : '−'}${formatDuration(Math.abs(timer.adjustmentMs))}`}
+                </dd>
+              </div>
+            </dl>
+          </div>
+        </div>
       ) : (
         <div className={styles.noTimer} data-testid="current-no-timer">
           No timer
@@ -379,13 +394,13 @@ function Controls(props: {
   const canConfigure = status === 'idle' || status === 'stopped';
   const autoStart = next?.startMode === 'on_previous_end' && next.timer !== null;
 
+  const primaryIcon = primary.type === 'timer.pause' ? 'pause' : 'play';
   return (
-    <section className={`${styles.panel} ${styles.controls}`} aria-label="Controls">
-      {timer && (
-        <>
-          <div className={styles.transport}>
-            <span className="label">Timer</span>
-            <div className={styles.buttons}>
+    <section className={styles.transportBar} aria-label="Controls">
+      <div className={styles.transportRow}>
+        {timer && (
+          <>
+            <div className={styles.group} role="group" aria-label="Timer">
               <button
                 type="button"
                 className={`${styles.button} ${styles.primary}`}
@@ -395,29 +410,32 @@ function Controls(props: {
                   onTimer({ type: primary.type });
                 }}
               >
+                <Icon name={primaryIcon} />
                 {primary.label}
               </button>
               <button
                 type="button"
-                className={styles.button}
+                className={`${styles.button} ${styles.primary} ${styles.stop}`}
                 disabled={disabled || !canStop}
                 title="Stop this timer only. The item stays current; nothing else happens."
                 onClick={() => {
                   onTimer({ type: 'timer.stop' });
                 }}
               >
-                ■ Stop timer
+                <Icon name="stop" size={14} />
+                Stop timer
               </button>
             </div>
-          </div>
-          <div className={styles.adjust}>
-            <span className="label">Adjust time</span>
-            <div className={styles.buttons}>
+            <div
+              className={`${styles.group} ${styles.adjust}`}
+              role="group"
+              aria-label="Adjust time"
+            >
               {ADJUSTMENTS.map((d) => (
                 <button
                   key={d}
                   type="button"
-                  className={`${styles.button} mono`}
+                  className={`${styles.button} ${styles.adjustButton} mono`}
                   disabled={disabled || !canAdjust}
                   // Label in name (WCAG 2.5.3): the visible "+30s" comes first, then the meaning.
                   aria-label={`${d > 0 ? '+' : '−'}${String(Math.abs(d) / 1000)}s: ${d > 0 ? 'Add' : 'Remove'} ${String(Math.abs(d) / 1000)} seconds`}
@@ -430,13 +448,10 @@ function Controls(props: {
                 </button>
               ))}
             </div>
-          </div>
-        </>
-      )}
+          </>
+        )}
 
-      <div className={styles.itemControls}>
-        <span className="label">Item</span>
-        <div className={styles.buttons}>
+        <div className={`${styles.group} ${styles.itemGroup}`} role="group" aria-label="Item">
           {current ? (
             <>
               <button
@@ -448,6 +463,7 @@ function Controls(props: {
                   onQueue({ type: 'item.end', payload: { queueItemId: current.id, next: false } });
                 }}
               >
+                <Icon name="check" />
                 End
               </button>
               <button
@@ -463,10 +479,15 @@ function Controls(props: {
                   onQueue({ type: 'item.end', payload: { queueItemId: current.id, next: true } });
                 }}
               >
-                End + Next
-                <small data-testid="end-next-hint">
-                  {next ? `→ ${next.title}${autoStart ? ' · starts timer' : ''}` : '→ end of queue'}
-                </small>
+                <Icon name="endNext" />
+                <span className={styles.endNextText}>
+                  End + Next
+                  <small data-testid="end-next-hint">
+                    {next
+                      ? `→ ${next.title}${autoStart ? ' · starts timer' : ''}`
+                      : '→ end of queue'}
+                  </small>
+                </span>
               </button>
             </>
           ) : (
@@ -478,28 +499,33 @@ function Controls(props: {
                 if (next) onQueue({ type: 'queue.setCurrent', payload: { queueItemId: next.id } });
               }}
             >
+              <Icon name="endNext" />
               Make next current
             </button>
           )}
         </div>
       </div>
 
-      {timer && canConfigure && (
-        <DurationForm
-          key={`${timer.queueItemId}:${String(timer.durationMs)}`}
-          disabled={disabled}
-          durationMs={timer.durationMs}
-          onSubmit={(ms) => {
-            onTimer({ type: 'timer.configure', durationMs: ms });
-          }}
-        />
-      )}
-      {props.pending && <p className={styles.muted}>Waiting for server confirmation…</p>}
-      {props.error && (
-        <p role="alert" className={styles.error}>
-          {props.error}
-        </p>
-      )}
+      {(timer && canConfigure) || props.pending || props.error ? (
+        <div className={styles.transportFoot}>
+          {timer && canConfigure && (
+            <DurationForm
+              key={`${timer.queueItemId}:${String(timer.durationMs)}`}
+              disabled={disabled}
+              durationMs={timer.durationMs}
+              onSubmit={(ms) => {
+                onTimer({ type: 'timer.configure', durationMs: ms });
+              }}
+            />
+          )}
+          {props.pending && <p className={styles.muted}>Waiting for server confirmation…</p>}
+          {props.error && (
+            <p role="alert" className={styles.error}>
+              {props.error}
+            </p>
+          )}
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -548,7 +574,11 @@ function NextPanel({
   timeZone: string;
 }) {
   return (
-    <section className={styles.panel} aria-label="Next item" data-testid="next-panel">
+    <section
+      className={`${styles.panel} ${styles.nextPanel}`}
+      aria-label="Next item"
+      data-testid="next-panel"
+    >
       <div className={styles.panelHead}>
         <span className="label">Next</span>
         {item?.startMode === 'on_previous_end' && item.timer && (
@@ -561,7 +591,8 @@ function NextPanel({
             {item.title}
           </p>
           {item.subtitle && <p className={styles.subtitle}>{item.subtitle}</p>}
-          <span className="mono">
+          <span className={`${styles.nextMeta} mono`}>
+            <Icon name="clock" size={15} />
             {item.timer ? formatDuration(item.timer.durationMs) : 'No timer'}
             {plan?.plannedStart !== null && plan?.plannedStart !== undefined && (
               <span data-testid="next-schedule">
@@ -597,6 +628,7 @@ function QueuePreview(props: {
   queue: QueueSnapshot;
   timers: Readonly<Record<string, TimerSnapshot>>;
   showId: string;
+  schedule: ScheduleState | null;
   disabled: boolean;
   /** Link to Master only when this browser may plan (M6). */
   canPlan: boolean;
@@ -605,6 +637,7 @@ function QueuePreview(props: {
 }) {
   const { queue, timers } = props;
   const items = queue.items;
+  const tz = queue.showSchedule.timeZone;
   const anchor = Math.max(
     0,
     queue.currentItemId
@@ -613,16 +646,30 @@ function QueuePreview(props: {
   );
   const from = Math.max(0, anchor - 2);
   const visible = items.slice(from, anchor + 7);
+  const planned = (id: string) =>
+    props.schedule?.projection.items.find((i) => i.id === id)?.plannedStart ?? null;
 
   return (
-    <section className={styles.panel} aria-label="Queue">
+    <section className={`${styles.panel} ${styles.rundown}`} aria-label="Queue">
       <div className={styles.panelHead}>
-        <span className="label">Queue</span>
+        <span className={styles.panelTitle}>
+          <Icon name="list" size={16} />
+          <span className="label">Rundown · {queue.name}</span>
+        </span>
         {props.canPlan && (
-          <Link className={styles.link} href={`/show/${props.showId}/master`}>
+          <Link className={styles.quietLink} href={`/show/${props.showId}/master`}>
             Open Master
+            <Icon name="chevronRight" size={14} />
           </Link>
         )}
+      </div>
+      <div className={styles.rundownHead} aria-hidden>
+        <span>#</span>
+        <span>Title</span>
+        <span>Planned</span>
+        <span>Duration</span>
+        <span>Status</span>
+        <span />
       </div>
       <ol className={styles.list} data-testid="queue-preview">
         {visible.map((item) => {
@@ -630,31 +677,47 @@ function QueuePreview(props: {
           const timer = timers[item.id];
           const running = timer?.status === 'running' || timer?.status === 'paused';
           const isNext = item.id === queue.nextItemId;
+          const start = planned(item.id);
           return (
             <li
               key={item.id}
-              className={styles.row}
+              className={`${styles.row} ${styles.rundownRow}`}
               data-lifecycle={item.lifecycle}
+              data-running={running}
               data-testid="queue-row"
               data-title={item.title}
             >
               <span className={`${styles.rowIndex} mono`}>{String(index).padStart(2, '0')}</span>
               <span className={styles.rowMain}>
                 <span className={styles.rowTitle}>{item.title}</span>
-                {item.timer && (
-                  <span className={`${styles.rowSub} mono`}>
-                    {formatDuration(item.timer.durationMs)}
-                  </span>
-                )}
+                {item.subtitle && <span className={styles.rowSub}>{item.subtitle}</span>}
+              </span>
+              <span className={`${styles.rowTime} mono`}>
+                {start === null ? '—' : formatClock(start, tz)}
+              </span>
+              <span className={`${styles.rowTime} mono`}>
+                {item.timer ? formatDuration(item.timer.durationMs) : '—'}
               </span>
               <span className={styles.rowMeta}>
-                {item.lifecycle === 'current' && <span className={styles.tag}>CURRENT</span>}
+                {item.lifecycle === 'current' && (
+                  <span className={styles.tag} data-kind="current">
+                    {timer?.status === 'running' && (
+                      <span className={styles.runningDot} aria-hidden />
+                    )}
+                    CURRENT
+                  </span>
+                )}
                 {isNext && (
                   <span className={styles.tag} data-kind="next">
                     NEXT
                   </span>
                 )}
-                {item.lifecycle === 'completed' && <span className={styles.tag}>DONE</span>}
+                {item.lifecycle === 'completed' && (
+                  <span className={styles.tag} data-kind="done">
+                    <Icon name="check" size={14} />
+                    DONE
+                  </span>
+                )}
                 {item.lifecycle === 'inactive' && <span className={styles.tag}>SKIP</span>}
                 {running && item.lifecycle !== 'current' && (
                   <span className={styles.tag} data-kind="running">
@@ -673,7 +736,7 @@ function QueuePreview(props: {
                       props.onStopTimer(item.id);
                     }}
                   >
-                    ■
+                    <Icon name="stop" size={12} />
                   </button>
                 )}
                 {item.lifecycle !== 'current' && item.active && (
@@ -731,7 +794,10 @@ function SharePanel({ showId, disabled }: { showId: string; disabled: boolean })
 
   return (
     <section className={styles.panel} aria-label="Share Speaker Board">
-      <span className="label">Share Speaker Board</span>
+      <span className={styles.panelTitle}>
+        <Icon name="monitor" size={16} />
+        <span className="label">Share Speaker Board</span>
+      </span>
       <p className={styles.muted}>
         Read-only link for the presenter display. It follows the current item and cannot control
         anything.

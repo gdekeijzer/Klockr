@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { ApiError, verifyMagicLink } from '../../../lib/api';
 import { useFragmentToken } from '../../../lib/fragment-token';
 import styles from '../../home.module.css';
+import { Logo } from '../../../components/brand/Logo';
 
 /**
  * Landing page of the magic link. The token is in the URL fragment (never sent to a server or
@@ -35,7 +36,7 @@ export function VerifyLogin() {
   return (
     <main className={styles.page}>
       <Link href="/" className={styles.brand}>
-        KLOCKR
+        <Logo height={22} />
       </Link>
       <section className={styles.card} aria-labelledby="confirm-sign-in">
         <h1 id="confirm-sign-in" className={styles.title}>

@@ -82,7 +82,8 @@ Do not invent hard performance promises before representative load testing; inst
 
 ## Implemented in M7
 
-- **Accessibility:** `apps/web/e2e/accessibility.spec.ts` (axe-core, WCAG 2.1 A/AA) on eight main surfaces; design-token contrast unit test (`packages/ui/src/tokens.test.ts`).
+- **Accessibility:** `apps/web/e2e/accessibility.spec.ts` (axe-core, WCAG 2.1 A/AA) on eight main surfaces (since the V2 GUI pass `/` is the landing page, so "start" covers it); design-token contrast unit test (`packages/ui/src/tokens.test.ts`); naming rules of the shared logo/icon primitives (`apps/web/components/brand.test.ts`).
+- **Visual reference run (not CI):** `apps/web/visual/screenshots.spec.ts` with `playwright.visual.config.ts` seeds a demo Event/Show through the public API against a running local stack and writes `docs/design/screenshots/` plus the landing product renders in `apps/web/public/product/`. Use a production build (`pnpm build`, then the built server and `next start`) so the dev overlay is not captured.
 - **E2E regression:** the ten critical journeys above are covered by the Playwright suite (`apps/web/e2e/*.spec.ts`, 20 tests), plus M7 checks for security headers and the platform System panel; CI runs it on every push.
 - **Boundary hardening:** `apps/server/src/http/hardening.test.ts` (content type, malformed and oversized bodies, generic 500, per-client rate limits).
 - **Load / reconnect / soak:** `apps/server/scripts/load-realtime.mjs` starts the built server and measures Board connect time, command → Board fan-out latency, a full server restart with all Boards reconnecting, and a soak phase with memory samples. Results and the resulting operating limits: `docs/reviews/2026-12-09-m7-load-test.md`. Run it before a release that touches realtime, and on ACC-like hardware before raising expectations.

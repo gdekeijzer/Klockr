@@ -25,6 +25,7 @@ import {
   type Dragged,
   type DropTarget,
 } from '../../../../lib/queue-layout';
+import { Icon } from '../../../../components/Icon';
 import { LockIcon } from '../../../../components/LockIcon';
 import { ScheduleBar } from '../../../../components/ScheduleBar';
 import { aggregateFromSnapshot, showAggregateFromSnapshot } from '../../../../lib/schedule-view';
@@ -464,7 +465,7 @@ export function MasterView({ showId }: { showId: string }) {
               {queue?.isPrimary ? '★ ' : ''}
               {queue?.name ?? 'Queue'}
             </span>
-            <div className={styles.buttons} role="group" aria-label="View">
+            <div className={editor.segmented} role="group" aria-label="View">
               <button
                 type="button"
                 className={`${styles.button} ${styles.small}`}
@@ -1269,7 +1270,10 @@ function StructureTree(props: {
   );
   return (
     <nav className={styles.panel} aria-label="Structure" data-testid="structure-tree">
-      <span className="label">Structure</span>
+      <span className={styles.panelTitle}>
+        <Icon name="layers" size={16} />
+        <span className="label">Structure</span>
+      </span>
       <ul className={editor.tree}>
         {node('show', state.show.id, props.title, 0)}
         {state.queues.map((q, index) => (

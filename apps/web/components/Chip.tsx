@@ -10,17 +10,20 @@ export function Chip({ spec, testId }: { spec: ChipSpec; testId?: string }) {
       style={{
         display: 'inline-flex',
         alignItems: 'center',
-        gap: 'var(--k-spacing-2)',
-        padding: '4px 10px',
+        gap: 6,
+        minHeight: 24,
+        padding: '2px 10px',
         borderRadius: 'var(--k-radius-pill)',
-        border: `1px solid ${color}`,
+        border: `1px solid color-mix(in srgb, ${color} 45%, transparent)`,
+        background: `color-mix(in srgb, ${color} 7%, transparent)`,
         color,
-        fontSize: 12,
+        fontSize: 11,
         fontWeight: 700,
-        letterSpacing: '0.1em',
+        letterSpacing: '0.08em',
+        whiteSpace: 'nowrap',
       }}
     >
-      <span aria-hidden style={{ width: 8, height: 8, borderRadius: 999, background: color }} />
+      <span aria-hidden style={{ width: 7, height: 7, borderRadius: 999, background: color }} />
       {spec.label}
     </span>
   );

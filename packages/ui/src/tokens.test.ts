@@ -11,7 +11,7 @@ describe('design tokens from docs/design/tokens.json', () => {
   });
 
   it('maps semantic names used by the UI', () => {
-    expect(tokenVariables.get('--k-background-canvas')).toBe('#0B0B0D');
+    expect(tokenVariables.get('--k-background-canvas')).toBe('#07090D');
     expect(tokenVariables.get('--k-text-primary')).toBe('#F5F7FA');
     expect(tokenVariables.get('--k-state-ok')).toBe('#22C55E');
     expect(tokenVariables.get('--k-radius-control')).toBe('6px');

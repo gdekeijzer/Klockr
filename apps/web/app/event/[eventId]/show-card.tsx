@@ -13,6 +13,7 @@ import {
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Chip } from '../../../components/Chip';
+import { Icon } from '../../../components/Icon';
 import styles from '../../show/[showId]/show.module.css';
 import ev from './event.module.css';
 
@@ -45,14 +46,16 @@ export function ShowCard(props: {
       <div className={ev.cardHead}>
         <span className={ev.cardTitle}>{show.title}</span>
         <span className={ev.actions}>
-          <Link className={styles.link} href={`/show/${show.id}`}>
+          <Link className={ev.cardLink} href={`/show/${show.id}`}>
+            <Icon name="play" size={12} />
             Operator
           </Link>
           <Link
-            className={styles.link}
+            className={ev.cardLink}
             href={`/show/${show.id}/master`}
             aria-label={`Open Master of ${show.title}`}
           >
+            <Icon name="layers" size={14} />
             Master
           </Link>
         </span>

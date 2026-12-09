@@ -19,6 +19,7 @@ import styles from '../../show/[showId]/show.module.css';
 import { EventFrame } from './event-frame';
 import ev from './event.module.css';
 import { ShowCard } from './show-card';
+import { Icon } from '../../../components/Icon';
 
 const NO_ROOM = '__none';
 const DETACH = '__detach';
@@ -151,7 +152,7 @@ export function EventDashboard({ eventId }: { eventId: string }) {
       <main className={ev.page}>
         <section className={styles.panel} aria-label="Event">
           <div className={ev.summary}>
-            <h1 style={{ margin: 0 }} data-testid="event-name">
+            <h1 className={ev.eventName} data-testid="event-name">
               {state.event.name}
             </h1>
             <span className="mono">
@@ -192,10 +193,11 @@ export function EventDashboard({ eventId }: { eventId: string }) {
               {eventLocked ? 'Unlock Event' : 'Lock Event'}
             </button>
             <Link
-              className={styles.link}
+              className={ev.cardLink}
               href={`/event/${eventId}/devices`}
               data-testid="device-summary"
             >
+              <Icon name="monitor" size={14} />
               {state.devices.length} Device{state.devices.length === 1 ? '' : 's'} · {onlineDevices}{' '}
               online
             </Link>

@@ -1,0 +1,170 @@
+/* Shared application chrome (V2): one calm bar — brand, views, context, status, clock. */
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--k-spacing-5);
+  min-height: 56px;
+  padding: 0 var(--k-spacing-5);
+  background: var(--k-background-chrome);
+  border-bottom: 1px solid var(--k-border-subtle);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  color: var(--k-text-primary);
+  flex: none;
+}
+
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--k-background-canvas);
+  border: 1px solid var(--k-border-subtle);
+  border-radius: var(--k-radius-panel);
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--k-spacing-2);
+  min-height: 32px;
+  padding: 0 var(--k-spacing-3);
+  border-radius: var(--k-radius-control);
+  color: var(--k-text-secondary);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tab:hover {
+  color: var(--k-text-primary);
+  background: var(--k-background-control);
+}
+
+/* Active view = blue UI selection (never a state colour). */
+.tab[aria-current='page'] {
+  color: #fff;
+  background: var(--k-accent-blue-action);
+}
+
+.context {
+  display: flex;
+  align-items: center;
+  gap: var(--k-spacing-2);
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--k-text-primary);
+}
+
+.context > span:first-child {
+  min-width: 0;
+}
+
+.crumbs {
+  color: var(--k-text-secondary);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.crumbs a {
+  color: var(--k-text-secondary);
+  text-decoration: none;
+}
+
+.crumbs a:hover {
+  color: var(--k-text-primary);
+  text-decoration: underline;
+}
+
+.sep {
+  color: var(--k-text-muted);
+}
+
+.title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.id {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--k-text-muted);
+}
+
+.right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--k-spacing-4);
+  flex: none;
+}
+
+.clock {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--k-spacing-2);
+  padding-left: var(--k-spacing-4);
+  border-left: 1px solid var(--k-border-subtle);
+  color: var(--k-text-secondary);
+}
+
+.clock .time {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--k-text-primary);
+}
+
+.offline {
+  display: flex;
+  align-items: center;
+  gap: var(--k-spacing-3);
+  padding: var(--k-spacing-2) var(--k-spacing-5);
+  background: var(--k-background-surface-raised);
+  border-bottom: 2px solid var(--k-state-warning);
+  color: var(--k-text-primary);
+}
+
+.offline svg {
+  color: var(--k-state-warning);
+}
+
+/* Access / error pages inside the app (no access, revoked, refused). */
+.notice {
+  max-width: 560px;
+  margin: 15vh auto;
+  padding: var(--k-spacing-6);
+  display: grid;
+  gap: var(--k-spacing-4);
+}
+
+.notice h1 {
+  margin: 0;
+  font-size: 24px;
+}
+
+.notice p {
+  margin: 0;
+  color: var(--k-text-secondary);
+  line-height: 1.5;
+}
+
+@media (max-width: 1100px) {
+  .header {
+    flex-wrap: wrap;
+    gap: var(--k-spacing-3);
+    padding: var(--k-spacing-2) var(--k-spacing-4);
+  }
+  .context {
+    order: 3;
+    flex-basis: 100%;
+  }
+  .clock .label {
+    display: none;
+  }
+}

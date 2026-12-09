@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { ApiError, createEvent } from '../../../lib/api';
 import styles from '../../home.module.css';
+import { Logo } from '../../../components/brand/Logo';
 
 /**
  * Optional: plan an Event (multiple Rooms / Areas and Shows). A Quick Timer never needs one.
@@ -38,7 +39,9 @@ export function NewEvent() {
 
   return (
     <main className={styles.page}>
-      <div className={styles.brand}>KLOCKR</div>
+      <div className={styles.brand}>
+        <Logo height={22} />
+      </div>
       <form
         className={styles.card}
         aria-labelledby="new-event"

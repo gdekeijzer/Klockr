@@ -4,6 +4,17 @@
 
 **M7 approved on ACC (2026-12-09) — V1 implementation plan (M0–M7) complete.** Slices 7a (anonymous lifecycle cleanup and housekeeping), 7b (observability, security review), 7c (PRD Compose, backups, release runbooks) and 7d (accessibility, regression, load/reconnect/soak) delivered 2026-12-09. PRD has not been deployed: first install and promotion are manual steps by the operator (`docs/DEPLOYMENT_UGREEN_PRD.md`, `docs/RUNBOOK_RELEASE.md`). M6 and M7 approved on ACC (2026-12-09; nightly backup and restore test verified on ACC). Decisions: ADR-0013 (OPEN_QUESTIONS #10, #11, #27 resolved; #28 partly). Workflow: local checks → commit directly on `main` → push → verify CI + GHCR publish on `main` (PRs only on explicit request).
 
+## GUI / brand pass V2 (2026-12-09) — not a milestone
+
+- V2 visual direction is the current source of truth (`docs/design/assets/*-v2.png`, V1 mockups kept as superseded); comparison and intentional differences in `docs/reviews/2026-12-09-gui-brand-pass-v2.md`, screenshots in `docs/design/screenshots/`
+- design system: slate-tinted neutral tokens, `accent.blueSelected`, vector KLOCKR logo + mark (`components/brand/Logo.tsx`, `public/brand/`, favicon), outline icon family (`components/Icon.tsx`), shared `AppHeader` / offline banner / access notices for Show and Event frames, refreshed chips and links
+- Operator: Current (timer + fact rail + state edge) beside Next, one full-width transport row (timer · adjust · END / END + NEXT) above the fold, rundown table, side column; no behaviour change
+- Master: navigation rail, segmented List/Timeline, blue selection fills, timeline polish
+- Boards: logo, blue progress in the normal phase, low-light via token overrides (no filter)
+- Event dashboard and standalone pages: same chrome, button-like links, logo
+- `/` is now the landing/product page (same Next.js app) with the real Quick Timer form, real product renders (`public/product/`, refreshed by `apps/web/visual/`), links only to existing routes
+- no domain/API/realtime/permission/deployment change
+
 ## M7 slice 7d delivered (2026-12-09) — accessibility, regression, load
 
 - axe-core WCAG 2.1 A/AA checks in Playwright on start, Operator, Master, Boards, Speaker Board, sign-in, Event Dashboard and Device pairing: no violations; fixed `text.muted` contrast (`#848B95`), filled primary buttons (`accent.blueAction` `#2563EB`), progress bar name, accessible names containing the visible text; token contrast unit test

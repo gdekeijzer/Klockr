@@ -24,6 +24,8 @@ Responsibilities:
 
 Do not overload the App Shell with show editing controls.
 
+Implementation (V2): `apps/web/components/chrome/AppHeader.tsx` is the one shared header of the Show and Event frames — logo, view tabs (segmented, active view filled blue), context path (Event / Room / Show), status chips (access, connection, unlock requests) and the wall clock. `OfflineBanner` and `AccessNotice` (no access / revoked / refused view) live beside it.
+
 ## 2. Status Chip
 
 Canonical semantic variants:
@@ -92,6 +94,8 @@ Required operational actions where permitted:
 - configured time adjustment shortcuts.
 
 STOP and END/NEXT require different labels, icons and action contracts.
+
+Implementation (V2): one full-width bar under Current/Next with three separated groups — timer (START/RESUME/RESTART green with a play icon, PAUSE neutral with a strong edge, STOP TIMER neutral with a square), adjust (±10/±30 s), item (END outlined with a check; END + NEXT filled KLOCKR blue with a skip icon and its destination). Live-control targets are 56px high.
 
 ## 6. Time Adjustment Control
 

@@ -59,6 +59,7 @@ export type SemanticColor =
   | 'accent-blue-action'
   | 'accent-blue-strong'
   | 'accent-blue-dim'
+  | 'accent-blue-selected'
   | 'state-ok'
   | 'state-warning'
   | 'state-critical'

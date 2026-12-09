@@ -9,9 +9,18 @@
   overflow: hidden;
 }
 
-/* Low-light: dimmer neutrals for dark stages; state colours keep their meaning. */
+/* Low-light / stage-safe: lower luminance through the colour tokens (not a global filter or
+   opacity), so contrast between text and background is preserved and every state colour keeps
+   its meaning (DESIGN_SYSTEM §12). */
 .board[data-low-light='true'] {
-  filter: brightness(0.7);
+  --k-text-primary: #b9c0ca;
+  --k-text-secondary: #858e9b;
+  --k-text-muted: #6b7482;
+  --k-accent-blue: #2c5aa8;
+  --k-state-warning: #b97a0e;
+  --k-state-critical: #b93a3a;
+  --k-state-ok: #23864a;
+  --k-background-canvas: #030406;
 }
 
 .topbar {
@@ -21,10 +30,13 @@
 }
 
 .brand {
-  font-size: clamp(12px, 1.4vw, 20px);
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  color: var(--k-text-muted);
+  display: inline-flex;
+  color: var(--k-text-secondary);
+}
+
+.brand svg {
+  height: clamp(14px, 1.5vw, 26px);
+  width: auto;
 }
 
 .reconnecting {

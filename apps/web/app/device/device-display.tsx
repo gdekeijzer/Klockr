@@ -7,6 +7,7 @@ import { useDeviceRealtime } from '../../lib/use-realtime';
 import { useServerNow } from '../../lib/use-server-now';
 import styles from '../b/[token]/board.module.css';
 import dv from './device.module.css';
+import { Logo } from '../../components/brand/Logo';
 
 const TOKEN_KEY = 'klockr:device-token';
 const CLAIM_POLL_MS = 2_000;
@@ -101,7 +102,9 @@ function Pairing({ onPaired }: { onPaired: (token: string) => void }) {
   return (
     <main className={styles.board}>
       <div className={dv.center} data-testid="device-pairing">
-        <span className={dv.brand}>KLOCKR</span>
+        <span className={dv.brand}>
+          <Logo height={22} />
+        </span>
         <h1 className={dv.heading}>PAIR DEVICE</h1>
         {code ? (
           <>
@@ -129,7 +132,9 @@ function PairedDevice({ token, onUnpair }: { token: string; onUnpair: () => void
     return (
       <main className={styles.board}>
         <div className={dv.center} data-testid="device-unpaired">
-          <span className={dv.brand}>KLOCKR</span>
+          <span className={dv.brand}>
+            <Logo height={22} />
+          </span>
           <h1 className={dv.heading}>DEVICE UNPAIRED</h1>
           <p className={dv.hint}>This screen is no longer paired with KLOCKR.</p>
           <button type="button" className={dv.again} onClick={onUnpair}>
@@ -143,7 +148,9 @@ function PairedDevice({ token, onUnpair }: { token: string; onUnpair: () => void
     return (
       <main className={styles.board}>
         <div className={dv.center} data-testid="device-unassigned">
-          <span className={dv.brand}>KLOCKR</span>
+          <span className={dv.brand}>
+            <Logo height={22} />
+          </span>
           <h1 className={dv.heading}>{rt.device?.name ?? 'Device'}</h1>
           <p className={dv.hint}>{rt.device ? 'Paired. No Board assigned yet.' : 'Connecting…'}</p>
         </div>

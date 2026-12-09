@@ -4,6 +4,12 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Chip } from '../../../components/Chip';
 import { ClaimNotice } from '../../../components/ClaimNotice';
+import {
+  AccessNotice,
+  AppHeader,
+  OfflineBanner,
+  chromeStyles,
+} from '../../../components/chrome/AppHeader';
 import { connectionChip } from '../../../components/connection';
 import { accessChip, can, viewAllowed, type ManagementView } from '../../../lib/access';
 import type { ShowRealtime } from '../../../lib/use-realtime';
@@ -25,29 +31,21 @@ export function ShowFrame(props: {
 
   if (rt.revoked) {
     return (
-      <main className={styles.denied} data-testid="access-revoked">
-        <div className={styles.brand}>KLOCKR</div>
-        <h1>Access ended</h1>
-        <p>
-          The link or membership that gave this browser access was revoked. Ask the production for a
-          new link.
-        </p>
-      </main>
+      <AccessNotice title="Access ended" testId="access-revoked">
+        The link or membership that gave this browser access was revoked. Ask the production for a
+        new link.
+      </AccessNotice>
     );
   }
 
   if (rt.denied) {
     return (
-      <main className={styles.denied}>
-        <div className={styles.brand}>KLOCKR</div>
-        <h1>No control access in this browser</h1>
-        <p>
-          An anonymous Show can only be operated from the browser that created it, or with a role
-          link from its production. If it was saved to an account,{' '}
-          <Link href={`/login?returnTo=/show/${showId}/master`}>sign in</Link>. Otherwise ask for a
-          role link or the Speaker Board link, or <Link href="/">create a new Quick Timer</Link>.
-        </p>
-      </main>
+      <AccessNotice title="No control access in this browser">
+        An anonymous Show can only be operated from the browser that created it, or with a role link
+        from its production. If it was saved to an account,{' '}
+        <Link href={`/login?returnTo=/show/${showId}/master`}>sign in</Link>. Otherwise ask for a
+        role link or the Speaker Board link, or <Link href="/">create a new Quick Timer</Link>.
+      </AccessNotice>
     );
   }
 
@@ -70,87 +68,72 @@ export function ShowFrame(props: {
   const refused = refusedRole !== undefined;
   return (
     <div className={styles.shell}>
-      <header className={styles.header}>
-        <div className={styles.brand}>KLOCKR</div>
-        <nav className={styles.tabs} aria-label="Show views">
-          {tabs
-            .filter((t) => t.view === view || access === null || viewAllowed(t.view, access))
-            .map((t) => (
+      <AppHeader
+        tabsLabel="Show views"
+        active={view}
+        tabs={tabs
+          .filter((t) => t.view === view || access === null || viewAllowed(t.view, access))
+          .map((t) => ({ key: t.view, label: t.label, href: t.href }))}
+        context={
+          <>
+            {rt.show?.context && (
+              <span className={chromeStyles.crumbs} data-testid="show-context">
+                <Link href={`/event/${rt.show.context.eventId}`}>{rt.show.context.eventName}</Link>
+                {rt.show.context.roomId && (
+                  <>
+                    <span className={chromeStyles.sep}>{' / '}</span>
+                    <Link href={`/event/${rt.show.context.eventId}/room/${rt.show.context.roomId}`}>
+                      {rt.show.context.roomName}
+                    </Link>
+                  </>
+                )}
+                <span className={chromeStyles.sep}>{' / '}</span>
+              </span>
+            )}
+            <span className={chromeStyles.title}>{rt.show?.title ?? 'Quick Timer'}</span>
+            <span className={`${chromeStyles.id} mono`} title={showId} data-testid="show-id">
+              {showId.slice(0, 8)}
+            </span>
+          </>
+        }
+        status={
+          <>
+            {unlockRequests > 0 && (
               <Link
-                key={t.view}
-                className={styles.tab}
-                href={t.href}
-                aria-current={view === t.view ? 'page' : undefined}
+                href={`/show/${showId}/master`}
+                data-testid="unlock-requests"
+                title="Open unlock requests"
               >
-                {t.label}
+                <Chip
+                  spec={{
+                    label: `${String(unlockRequests)} UNLOCK ${unlockRequests === 1 ? 'REQUEST' : 'REQUESTS'}`,
+                    variant: 'warning',
+                  }}
+                />
               </Link>
-            ))}
-        </nav>
-        <div className={styles.showName}>
-          {rt.show?.context && (
-            <span className={styles.rowSub} data-testid="show-context">
-              <Link className={styles.link} href={`/event/${rt.show.context.eventId}`}>
-                {rt.show.context.eventName}
-              </Link>
-              {rt.show.context.roomId && (
-                <>
-                  {' / '}
-                  <Link
-                    className={styles.link}
-                    href={`/event/${rt.show.context.eventId}/room/${rt.show.context.roomId}`}
-                  >
-                    {rt.show.context.roomName}
-                  </Link>
-                </>
-              )}
-              {' / '}
-            </span>
-          )}
-          {rt.show?.title ?? 'Quick Timer'}
-          <span className={`${styles.showId} mono`} title={showId} data-testid="show-id">
-            {showId.slice(0, 8)}
-          </span>
-        </div>
-        <div className={styles.headerRight}>
-          {unlockRequests > 0 && (
-            <Link
-              href={`/show/${showId}/master`}
-              className={styles.link}
-              data-testid="unlock-requests"
-              title="Open unlock requests"
-            >
-              <Chip
-                spec={{
-                  label: `${String(unlockRequests)} UNLOCK ${unlockRequests === 1 ? 'REQUEST' : 'REQUESTS'}`,
-                  variant: 'warning',
-                }}
-              />
-            </Link>
-          )}
-          {chip && (
-            <span
-              title={
-                access?.via === 'role_link'
-                  ? `Temporary access${access.label ? ` (${access.label})` : ''}`
-                  : 'Your role'
-              }
-            >
-              <Chip spec={chip} testId="access-chip" />
-            </span>
-          )}
-          <Chip spec={connectionChip(rt.status)} testId="connection-status" />
-          <div className={styles.clock}>
-            <span className="label">Current time</span>
-            <span className="mono">{new Date(now).toLocaleTimeString([], { hour12: false })}</span>
-          </div>
-        </div>
-      </header>
+            )}
+            {chip && (
+              <span
+                title={
+                  access?.via === 'role_link'
+                    ? `Temporary access${access.label ? ` (${access.label})` : ''}`
+                    : 'Your role'
+                }
+              >
+                <Chip spec={chip} testId="access-chip" />
+              </span>
+            )}
+            <Chip spec={connectionChip(rt.status)} testId="connection-status" />
+          </>
+        }
+        clock={new Date(now).toLocaleTimeString([], { hour12: false })}
+      />
 
       {!live && rt.status !== 'connecting' && (
-        <div role="alert" className={styles.offlineBanner} data-testid="offline-banner">
+        <OfflineBanner>
           <strong>Connection to the KLOCKR server lost.</strong> Controls are disabled until the
           connection is restored. Timers shown continue from the last confirmed state.
-        </div>
+        </OfflineBanner>
       )}
 
       {view === 'master' &&
@@ -166,13 +149,10 @@ export function ShowFrame(props: {
         )}
 
       {refused ? (
-        <main className={styles.denied} data-testid="view-refused">
-          <h1>Not part of your access</h1>
-          <p>
-            Your access{refusedRole ? ` (${refusedRole})` : ''} does not include this view.{' '}
-            <Link href={`/show/${showId}`}>Open the Operator view</Link>.
-          </p>
-        </main>
+        <AccessNotice title="Not part of your access" testId="view-refused" bare>
+          Your access{refusedRole ? ` (${refusedRole})` : ''} does not include this view.{' '}
+          <Link href={`/show/${showId}`}>Open the Operator view</Link>.
+        </AccessNotice>
       ) : (
         props.children
       )}

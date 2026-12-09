@@ -1,0 +1,434 @@
+/* Landing / product page (V2). Same tokens as the app; the only extra here is a controlled blue
+   light behind the hero artwork, larger type and more whitespace. */
+.page {
+  min-height: 100vh;
+  background: var(--k-background-canvas);
+  overflow-x: hidden;
+}
+
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: var(--k-spacing-8);
+  height: 64px;
+  padding: 0 max(var(--k-spacing-6), calc((100vw - 1200px) / 2));
+  background: color-mix(in srgb, var(--k-background-canvas) 92%, transparent);
+  border-bottom: 1px solid var(--k-border-subtle);
+}
+
+.brand {
+  display: inline-flex;
+  color: var(--k-text-primary);
+}
+
+.nav {
+  display: flex;
+  gap: var(--k-spacing-6);
+}
+
+.nav a,
+.navLink {
+  color: var(--k-text-secondary);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.nav a:hover,
+.navLink:hover {
+  color: var(--k-text-primary);
+}
+
+.headerActions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--k-spacing-4);
+}
+
+.cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--k-spacing-2);
+  min-height: 40px;
+  padding: 0 var(--k-spacing-4);
+  border-radius: var(--k-radius-control);
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.ctaPrimary {
+  background: var(--k-accent-blue-action);
+  border: 1px solid var(--k-accent-blue-action);
+  color: #fff;
+}
+
+.ctaPrimary:hover {
+  filter: brightness(1.12);
+}
+
+.ctaGhost {
+  border: 1px solid var(--k-border-strong);
+  color: var(--k-text-primary);
+}
+
+.ctaGhost:hover {
+  border-color: var(--k-text-secondary);
+}
+
+.ctaLarge {
+  min-height: 52px;
+  padding: 0 var(--k-spacing-6);
+  font-size: 16px;
+}
+
+/* --- Hero ------------------------------------------------------------------------------------- */
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  align-items: center;
+  gap: var(--k-spacing-10);
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 72px var(--k-spacing-6) 56px;
+}
+
+.eyebrow {
+  margin: 0 0 var(--k-spacing-4);
+  color: var(--k-accent-blue-strong);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.heroTitle {
+  margin: 0;
+  font-size: clamp(40px, 5.2vw, 68px);
+  font-weight: 800;
+  line-height: 1.04;
+  letter-spacing: -0.03em;
+}
+
+.accent {
+  color: var(--k-accent-blue);
+}
+
+.heroLead {
+  max-width: 34em;
+  margin: var(--k-spacing-6) 0 0;
+  color: var(--k-text-secondary);
+  font-size: 19px;
+  line-height: 1.5;
+}
+
+.heroActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--k-spacing-3);
+  margin-top: var(--k-spacing-8);
+}
+
+.proof {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--k-spacing-3) var(--k-spacing-6);
+  margin: var(--k-spacing-6) 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--k-text-secondary);
+  font-size: 14px;
+}
+
+.proof li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--k-spacing-2);
+}
+
+.proof svg {
+  color: var(--k-accent-blue-strong);
+}
+
+.heroVisual {
+  position: relative;
+  padding-bottom: 12%;
+}
+
+/* Controlled product light (landing only). */
+.glow {
+  position: absolute;
+  inset: -10% -20% -10% 0;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--k-accent-blue) 28%, transparent),
+    transparent
+  );
+  pointer-events: none;
+}
+
+.screen {
+  position: relative;
+  margin: 0;
+  padding: 6px;
+  background: #11161f;
+  border: 1px solid var(--k-border-strong);
+  border-radius: 12px;
+  box-shadow: 0 24px 60px rgb(0 0 0 / 45%);
+}
+
+.screen img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 7px;
+}
+
+.screenMain {
+  width: 100%;
+}
+
+.screenBoard {
+  position: absolute;
+  right: -6%;
+  bottom: 0;
+  width: 46%;
+}
+
+/* --- Sections ----------------------------------------------------------------------------------- */
+.start,
+.story,
+.boards {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 72px var(--k-spacing-6);
+  border-top: 1px solid var(--k-border-subtle);
+}
+
+.start {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 480px);
+  gap: var(--k-spacing-10);
+  align-items: center;
+}
+
+.start section {
+  width: 100%;
+}
+
+.stepText {
+  display: grid;
+  gap: var(--k-spacing-4);
+  align-content: start;
+}
+
+.stepText p {
+  margin: 0;
+  max-width: 36em;
+  color: var(--k-text-secondary);
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+.stepText .small {
+  font-size: 14px;
+}
+
+.step {
+  color: var(--k-accent-blue-strong);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.h2 {
+  margin: 0;
+  font-size: clamp(28px, 3.2vw, 40px);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+}
+
+.story {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: var(--k-spacing-10);
+  align-items: center;
+}
+
+.story[data-reverse='true'] .stepText {
+  order: 2;
+}
+
+.storyVisual {
+  position: relative;
+  display: grid;
+}
+
+.screenSecond {
+  width: 62%;
+  margin: -18% 0 0 auto;
+}
+
+.points {
+  display: grid;
+  gap: var(--k-spacing-4);
+  margin: var(--k-spacing-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.points li {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: var(--k-spacing-3);
+  align-items: center;
+  color: var(--k-text-primary);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.pointIcon {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--k-border-subtle);
+  border-radius: var(--k-radius-panel);
+  background: var(--k-background-surface);
+  color: var(--k-accent-blue-strong);
+}
+
+.boards {
+  display: grid;
+  gap: var(--k-spacing-8);
+}
+
+.boards .points {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.boardStates {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--k-spacing-4);
+}
+
+.boardState {
+  margin: 0;
+  display: grid;
+  gap: var(--k-spacing-2);
+}
+
+.boardState img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--k-border-strong);
+  border-radius: var(--k-radius-panel);
+}
+
+.boardState figcaption {
+  color: var(--k-text-secondary);
+  font-size: 13px;
+  text-align: center;
+}
+
+.closing {
+  display: grid;
+  justify-items: center;
+  gap: var(--k-spacing-2);
+  padding: 88px var(--k-spacing-6);
+  text-align: center;
+  border-top: 1px solid var(--k-border-subtle);
+  background: radial-gradient(
+    60% 100% at 50% 100%,
+    color-mix(in srgb, var(--k-accent-blue) 14%, transparent),
+    transparent
+  );
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--k-spacing-6);
+  padding: var(--k-spacing-6) max(var(--k-spacing-6), calc((100vw - 1200px) / 2));
+  border-top: 1px solid var(--k-border-subtle);
+  color: var(--k-text-secondary);
+}
+
+.footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--k-spacing-5);
+  margin-left: auto;
+}
+
+.footer a {
+  color: var(--k-text-secondary);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.footer a:hover {
+  color: var(--k-text-primary);
+}
+
+@media (max-width: 960px) {
+  .nav,
+  .navLink {
+    display: none;
+  }
+  .hero,
+  .start,
+  .story {
+    grid-template-columns: 1fr;
+  }
+  .hero {
+    padding-top: 40px;
+  }
+  .story[data-reverse='true'] .stepText {
+    order: 0;
+  }
+  .boardStates,
+  .boards .points {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .header {
+    gap: var(--k-spacing-3);
+    padding: 0 var(--k-spacing-4);
+  }
+  .headerActions {
+    gap: var(--k-spacing-2);
+  }
+  .headerActions .ctaGhost {
+    display: none;
+  }
+  .hero,
+  .start,
+  .story,
+  .boards {
+    padding-left: var(--k-spacing-4);
+    padding-right: var(--k-spacing-4);
+  }
+  .heroLead {
+    font-size: 17px;
+  }
+  .heroActions .cta {
+    flex: 1 1 100%;
+  }
+  .screenBoard {
+    right: 0;
+  }
+}

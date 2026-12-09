@@ -1,5 +1,5 @@
-import { NewQuickTimer } from './new-quick-timer';
+import { Landing } from './landing';
 
 export default function HomePage() {
-  return <NewQuickTimer />;
+  return <Landing />;
 }

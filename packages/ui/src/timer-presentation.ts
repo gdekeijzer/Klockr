@@ -53,7 +53,7 @@ export function timerPhaseChip(phase: TimerPhase): ChipSpec | null {
 
 export const chipColor: Readonly<Record<ChipVariant, string>> = {
   neutral: colorVar('text-secondary'),
-  info: colorVar('accent-blue'),
+  info: colorVar('accent-blue-strong'),
   success: colorVar('state-ok'),
   warning: colorVar('state-warning'),
   critical: colorVar('state-critical'),
