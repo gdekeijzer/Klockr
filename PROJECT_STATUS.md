@@ -2,7 +2,7 @@
 
 ## Phase
 
-**M7 complete — MVP hardening and environments, ready for acceptance on ACC.** Slices 7a (anonymous lifecycle cleanup and housekeeping), 7b (observability, security review), 7c (PRD Compose, backups, release runbooks) and 7d (accessibility, regression, load/reconnect/soak) delivered 2026-12-09. PRD has not been deployed: first install and promotion are manual steps by the operator (`docs/DEPLOYMENT_UGREEN_PRD.md`, `docs/RUNBOOK_RELEASE.md`). M6 approved on ACC (2026-12-09). Decisions: ADR-0013 (OPEN_QUESTIONS #10, #11, #27 resolved; #28 partly). Workflow: local checks → commit directly on `main` → push → verify CI + GHCR publish on `main` (PRs only on explicit request).
+**M7 approved on ACC (2026-12-09) — V1 implementation plan (M0–M7) complete.** Slices 7a (anonymous lifecycle cleanup and housekeeping), 7b (observability, security review), 7c (PRD Compose, backups, release runbooks) and 7d (accessibility, regression, load/reconnect/soak) delivered 2026-12-09. PRD has not been deployed: first install and promotion are manual steps by the operator (`docs/DEPLOYMENT_UGREEN_PRD.md`, `docs/RUNBOOK_RELEASE.md`). M6 and M7 approved on ACC (2026-12-09; nightly backup and restore test verified on ACC). Decisions: ADR-0013 (OPEN_QUESTIONS #10, #11, #27 resolved; #28 partly). Workflow: local checks → commit directly on `main` → push → verify CI + GHCR publish on `main` (PRs only on explicit request).
 
 ## M7 slice 7d delivered (2026-12-09) — accessibility, regression, load
 
@@ -299,13 +299,19 @@ OPEN_QUESTIONS #34-37 resolved in the review.
 
 ## Next milestone
 
-**M7 — MVP hardening and environments** (see `docs/IMPLEMENTATION_PLAN.md`), after M6 is accepted on ACC. OPEN_QUESTIONS #38, #48-51 remain open.
+No further milestone is planned in `docs/IMPLEMENTATION_PLAN.md`; M7 was the last V1 milestone.
 
-## Decisions that do not block M6 / M7
+1. First PRD install and promotion of the accepted SHA — manual, by the operator (`docs/DEPLOYMENT_UGREEN_PRD.md`, `docs/RUNBOOK_RELEASE.md`).
+2. Choose the next scope. Candidate for V1.1 (not yet planned): real Platform Admin login and a richer support portal (OPEN_QUESTIONS #51), together with the small product questions #38, #48-50.
+3. Open before production use at scale: audit/container log retention (#28), RPO/RTO targets (#29), Device credential rotation (#20), public API rate limits (#22).
+
+"Explicitly later" items in `docs/MVP_SCOPE.md` stay out of scope until explicitly requested.
+
+## Decisions that do not block V1
 
 - object storage (only if/when uploaded Board assets enter scope);
 - registry/reverse proxy details;
-- backup target and retention;
+- off-NAS backup copy (V1 keeps 14 days locally; an off-NAS copy is the operator's responsibility, `docs/RUNBOOK_BACKUP_RESTORE.md`);
 - subscription/licensing model.
 
 See `docs/OPEN_QUESTIONS.md`.
