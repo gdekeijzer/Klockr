@@ -234,6 +234,8 @@ services:
     environment:
       NODE_ENV: production
       KLOCKR_PUBLIC_URL: https://acc.klockr.live
+      # Keep ACC out of search engines (robots.txt disallows everything, landing page noindex).
+      KLOCKR_ALLOW_INDEXING: 'false'
       TZ: Europe/Amsterdam
     ports:
       - '3100:3000'

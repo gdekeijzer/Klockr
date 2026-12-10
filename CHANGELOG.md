@@ -1,5 +1,13 @@
 # Changelog
 
+## SEO basics — 2026-12-10
+
+- web: own `/robots.txt` and `/sitemap.xml` (`lib/seo`), indexing only with `KLOCKR_ALLOW_INDEXING=true` and a valid `KLOCKR_PUBLIC_URL` (same image on ACC and PRD; no hardcoded domain); otherwise robots.txt disallows everything and the landing page is `noindex`;
+- web: only the landing page (`/`) is indexable, with a descriptive title and description, canonical link, Open Graph and Twitter card (product render); every product route (`/show`, `/b`, `/event`, `/platform`, sign-in, …) is `noindex` via meta tag and `X-Robots-Tag`, so published Board links stay out of search results;
+- deploy: `KLOCKR_ALLOW_INDEXING` on the `web` service (`'true'` on PRD, `'false'` on ACC); turn off Cloudflare's managed robots.txt;
+- tests: `lib/seo` unit tests;
+- docs: DEPLOYMENT_UGREEN_ACC (variable, "Search engines"), DEPLOYMENT_UGREEN_PRD.
+
 ## Release — 2026-12-10 — V1.1 accepted, first PRD deployment
 
 - V1.1 (slices 11a–11f + GUI pass) accepted on ACC at `cf9590ef29d719714f66ef01b76ab906be959f76`, promoted and installed as the first PRD deployment on `https://klockr.live`;

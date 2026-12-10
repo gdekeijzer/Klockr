@@ -237,6 +237,8 @@ services:
     environment:
       NODE_ENV: production
       KLOCKR_PUBLIC_URL: https://klockr.live
+      # Search engines may index the landing page (/) only; product routes are always noindex.
+      KLOCKR_ALLOW_INDEXING: 'true'
       TZ: Europe/Amsterdam
     ports:
       - '3200:3000'

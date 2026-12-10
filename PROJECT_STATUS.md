@@ -8,6 +8,7 @@
 
 - Product decisions needed: Event-wide room timeline (new view), Board corner room label (which name is public).
 - Candidates before wider use: OPEN_QUESTIONS #22 (public API rate limits), #20 (Device credential rotation / offline validity), #29 (PRD RPO/RTO).
+- SEO basics (2026-12-10): own robots.txt/sitemap, only `/` indexable on PRD (`KLOCKR_ALLOW_INDEXING`), product routes always noindex; operator adds the variable to the PRD/ACC Composer projects and turns off Cloudflare's managed robots.txt.
 - PRD follow-up by the operator: bootstrap Owner set up and `KLOCKR_PLATFORM_ADMINS` cleared, restore test, off-NAS copy of the backups, SPF/DKIM for the sender domain.
 
 ## V1.0 (M0–M7)

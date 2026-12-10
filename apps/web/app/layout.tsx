@@ -8,9 +8,11 @@ import type { ReactNode } from 'react';
 import { SupportBanner } from '../components/support/SupportBanner';
 import './globals.css';
 
+// Product pages are never indexed; only the landing page (`/`) opts in (lib/seo).
 export const metadata: Metadata = {
   title: 'KLOCKR',
   description: 'Stage timer and show control',
+  robots: { index: false, follow: false },
 };
 
 export const viewport: Viewport = {

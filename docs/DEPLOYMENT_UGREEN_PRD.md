@@ -16,6 +16,7 @@ PRD is changed only deliberately, by a person, outside a live show. Claude and C
 | Database password | ACC's own                             | PRD's own (never reused)                   |
 | SMTP sender       | `KLOCKR ACC <…>`                      | `KLOCKR <…>`                               |
 | Platform Admins   | testers                               | only the people doing production support   |
+| Search engines    | `KLOCKR_ALLOW_INDEXING: 'false'`      | `'true'`: landing page `/` indexable, product routes never |
 
 Both stacks run the same `backup` service (nightly 03:30, 14 days, Sunday restore test; [`RUNBOOK_BACKUP_RESTORE.md`](RUNBOOK_BACKUP_RESTORE.md)).
 
@@ -45,6 +46,7 @@ Both stacks run the same `backup` service (nightly 03:30, 14 days, Sunday restor
 7. Smoke test (release runbook, "After the deploy").
 8. Make a first backup by hand and check it: `docker compose exec backup klockr-backup --restore-test`.
 9. Set up an off-NAS copy of `/volume1/docker/klockr-prd/db/backups` with the UGREEN backup app (another disk, NAS or cloud). The `backup` service keeps local copies only.
+10. Cloudflare: turn **off** the managed robots.txt for `klockr.live`, so KLOCKR's own `/robots.txt` and `/sitemap.xml` are served (see "Search engines" in the ACC guide). Optionally submit `https://klockr.live/sitemap.xml` in Google Search Console.
 
 ## Health checks on the NAS
 

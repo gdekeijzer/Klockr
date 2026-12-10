@@ -71,6 +71,16 @@ const nextConfig: NextConfig = {
           { key: 'Referrer-Policy', value: 'no-referrer' },
         ],
       },
+      // Product routes never appear in search results, even when a link (e.g. a Board share
+      // token) is published somewhere. Only `/` may be indexed (lib/seo, KLOCKR_ALLOW_INDEXING).
+      {
+        source: '/:area(account|auth|b|device|event|invite|join|login|platform|show)/:path*',
+        headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
+      },
+      {
+        source: '/:area(account|device|invite|join|login|platform)',
+        headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
+      },
     ]);
   },
   rewrites() {

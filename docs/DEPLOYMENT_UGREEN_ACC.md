@@ -76,6 +76,7 @@ Notes:
 | `SERVER_HOST`         | server                   | `0.0.0.0`                                       | image default; listen on all container interfaces                    |
 | `SERVER_PORT`         | server                   | `4000`                                          | container port (host 4100)                                            |
 | `KLOCKR_PUBLIC_URL`   | server, web              | `https://acc.klockr.live`                       | validated by the server (must be a URL); PRD: `https://klockr.live`   |
+| `KLOCKR_ALLOW_INDEXING` | web                   | `false`                                         | search engines: only `true` on PRD (landing page `/` indexable); off = robots.txt disallows everything |
 | `KLOCKR_PLATFORM_ADMINS` | server                | your own e-mail address                         | V1.1: bootstrap of the first platform Owner only; remove once one exists |
 | `KLOCKR_SECRET_KEY`   | server                   | `openssl rand -base64 32`                       | V1.1: seals staff authenticator secrets; own value per environment, never in Git |
 | `COOKIE_SECURE`       | server                   | `true`                                          | HTTPS via Cloudflare → Secure credential cookies                      |
@@ -259,3 +260,8 @@ No configuration change.
 
 1. Pull and redeploy. `migrate` applies `0019_staff_code_lock` (two columns on `platform_staff`).
 2. Check: in Master, a planned start earlier than the item before it shows `+1`; a new Event's start/end fields name the Event timezone; changing a Setting asks for an authenticator code when the last one is older than 10 minutes.
+
+## Search engines (robots.txt, sitemap)
+
+The web container serves its own `/robots.txt` and `/sitemap.xml`. With `KLOCKR_ALLOW_INDEXING: 'false'` (ACC) robots.txt disallows everything and the landing page is `noindex`. Product routes (`/show`, `/b`, `/event`, `/platform`, sign-in, …) are always `noindex` (`X-Robots-Tag` header and meta tag), on every environment. In Cloudflare, turn **off** "Manage your robots.txt" (AI Crawl Control / Security → Bots) for the hostname, otherwise Cloudflare answers `/robots.txt` itself.
+
