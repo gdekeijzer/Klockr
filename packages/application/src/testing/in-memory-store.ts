@@ -38,6 +38,19 @@ import {
 } from '@klockr/domain';
 import { appError, type AppError } from '../errors';
 import type {
+  AccessListQuery,
+  AccessRow,
+  AccountDeletion,
+  AccountDeletionEffect,
+  DeletedScopesEffect,
+  RevokedAccess,
+  ScopeAdminRepository,
+  ScopeDetailRow,
+  ScopeDeviceRow,
+  ScopeListQuery,
+  ScopeOwnerRow,
+  ScopeRefRow,
+  ScopeRow,
   AccountAdminRepository,
   AccountListQuery,
   AccountRepository,
@@ -91,7 +104,8 @@ export class InMemoryStore
     InvitationRepository,
     PlatformSupportRepository,
     PlatformStaffRepository,
-    AccountAdminRepository
+    AccountAdminRepository,
+    ScopeAdminRepository
 {
   readonly shows = new Map<string, Show>();
   readonly events = new Map<string, EventAggregate>();
@@ -170,6 +184,8 @@ export class InMemoryStore
   }
 
   getShow(showId: ShowId): Promise<Show | null> {
+    // V1.1 slice 11c: a soft-deleted Show (or one in a deleted Event) is unreachable.
+    if (this.#isDeleted('show', showId)) return Promise.resolve(null);
     return Promise.resolve(this.shows.get(showId) ?? null);
   }
 
@@ -678,9 +694,11 @@ export class InMemoryStore
       .filter((a) =>
         query.status === 'blocked'
           ? isAccountBlocked(a)
-          : query.status === 'staff'
-            ? this.staff.has(a.id)
-            : true,
+          : query.status === 'deleted'
+            ? a.deletedAt != null
+            : query.status === 'staff'
+              ? this.staff.has(a.id)
+              : true,
       )
       .sort((a, b) => b.createdAt - a.createdAt);
     return Promise.resolve({
@@ -691,6 +709,7 @@ export class InMemoryStore
         createdAt: a.createdAt,
         lastLoginAt: a.lastLoginAt,
         blockedAt: a.blockedAt ?? null,
+        deletedAt: a.deletedAt ?? null,
         scopes: [...this.grants.values()].filter(
           (g) => g.grant.accountId === a.id && g.grant.revokedAt === null,
         ).length,
@@ -927,6 +946,8 @@ export class InMemoryStore
     const rows: AccountScopeRow[] = [];
     for (const { grant } of this.grants.values()) {
       if (grant.accountId !== accountId || !isGrantActive(grant, now)) continue;
+      if (this.#isDeleted(grant.showId ? 'show' : 'event', grant.showId ?? grant.eventId ?? ''))
+        continue;
       if (grant.showId) {
         const show = this.shows.get(grant.showId);
         const event = show?.eventId ? this.events.get(show.eventId)?.event : undefined;
@@ -1022,6 +1043,7 @@ export class InMemoryStore
   }
 
   loadEvent(eventId: EventId): Promise<EventAggregate | null> {
+    if (this.#isDeleted('event', eventId)) return Promise.resolve(null);
     return Promise.resolve(this.events.get(eventId) ?? null);
   }
 
@@ -1162,6 +1184,472 @@ export class InMemoryStore
     if (stored)
       this.devices.set(deviceId, { ...stored, device: { ...stored.device, lastSeenAt: at } });
     return Promise.resolve();
+  }
+
+  // --- V1.1 slice 11c: Shows/Events administration, account deletion ----------------------------
+
+  /** Soft-deleted scopes (`kind:id` -> deletedAt); the in-memory Shows/Events stay in place. */
+  readonly deletedScopes = new Map<string, EpochMs>();
+  /** What each account deletion revoked/deleted (for restore). */
+  readonly accountDeletions = new Map<
+    string,
+    { grantIds: GrantId[]; scopes: ScopeRefRow[]; at: EpochMs }
+  >();
+
+  #isDeleted(kind: 'show' | 'event', id: string): boolean {
+    if (this.deletedScopes.has(`${kind}:${id}`)) return true;
+    if (kind === 'show') {
+      const eventId = this.shows.get(id)?.eventId;
+      return eventId ? this.deletedScopes.has(`event:${eventId}`) : false;
+    }
+    return false;
+  }
+
+  #grantsOf(kind: 'show' | 'event', id: string): AccessGrant[] {
+    return [...this.grants.values()]
+      .map((g) => g.grant)
+      .filter((g) => (kind === 'show' ? g.showId === id : g.eventId === id));
+  }
+
+  #ownersOf(kind: 'show' | 'event', id: string): ScopeOwnerRow[] {
+    return this.#grantsOf(kind, id)
+      .filter((g) => g.kind === 'member' && g.role === 'owner' && g.revokedAt === null)
+      .flatMap((g) => {
+        const account = g.accountId ? this.accounts.get(g.accountId) : undefined;
+        return account ? [{ grantId: g.id, accountId: account.id, email: account.email }] : [];
+      });
+  }
+
+  #scopeRow(kind: 'show' | 'event', id: string): ScopeRow | null {
+    const owners = this.#ownersOf(kind, id).map((o) => o.email);
+    if (kind === 'show') {
+      const show = this.shows.get(id);
+      if (!show) return null;
+      const event = show.eventId ? this.events.get(show.eventId)?.event : undefined;
+      return {
+        kind,
+        id,
+        title: show.title,
+        ownership: show.ownership === 'account' ? 'account' : 'anonymous',
+        eventId: show.eventId,
+        eventName: event?.name ?? null,
+        owners,
+        createdAt: show.createdAt,
+        lastActiveAt: show.lastActiveAt,
+        expiresAt: show.expiresAt,
+        deletedAt:
+          this.deletedScopes.get(`show:${id}`) ??
+          (show.eventId ? (this.deletedScopes.get(`event:${show.eventId}`) ?? null) : null),
+      };
+    }
+    const agg = this.events.get(id);
+    if (!agg) return null;
+    const e = agg.event;
+    return {
+      kind,
+      id,
+      title: agg.event.name,
+      ownership: e.ownership,
+      eventId: null,
+      eventName: null,
+      owners,
+      createdAt: e.createdAt,
+      lastActiveAt: e.createdAt,
+      expiresAt: null,
+      deletedAt: this.deletedScopes.get(`event:${id}`) ?? null,
+    };
+  }
+
+  listScopes(
+    query: ScopeListQuery,
+  ): Promise<{ readonly rows: readonly ScopeRow[]; readonly total: number }> {
+    const all = [
+      ...[...this.shows.keys()].map((id) => this.#scopeRow('show', id)),
+      ...[...this.events.keys()].map((id) => this.#scopeRow('event', id)),
+    ].flatMap((r) => (r ? [r] : []));
+    const q = query.query;
+    const matching = all
+      .filter((r) => query.kind === 'all' || r.kind === query.kind)
+      .filter((r) =>
+        query.state === 'deleted'
+          ? r.deletedAt !== null
+          : query.state === 'claimed'
+            ? r.ownership === 'account'
+            : query.state === 'anonymous'
+              ? r.ownership === 'anonymous'
+              : true,
+      )
+      .filter(
+        (r) =>
+          q === '' ||
+          r.id === q ||
+          r.title.toLowerCase().includes(q) ||
+          r.owners.some((o) => o.includes(q)),
+      )
+      .sort((a, b) => b.createdAt - a.createdAt);
+    return Promise.resolve({
+      total: matching.length,
+      rows: matching.slice(query.offset, query.offset + query.limit),
+    });
+  }
+
+  findScope(kind: 'show' | 'event', id: string): Promise<ScopeDetailRow | null> {
+    const row = this.#scopeRow(kind, id);
+    if (!row) return Promise.resolve(null);
+    const showIds =
+      kind === 'show' ? [id] : (this.events.get(id)?.shows.map((p) => p.showId) ?? []);
+    const aggs = showIds.flatMap((s) => {
+      const a = this.aggregates.get(s);
+      return a ? [a] : [];
+    });
+    const items = aggs.flatMap((a) => a.queues.flatMap((q) => q.items));
+    const event = kind === 'event' ? this.events.get(id) : undefined;
+    return Promise.resolve({
+      ...row,
+      queues: aggs.reduce((n, a) => n + a.queues.length, 0),
+      items: items.length,
+      boards: aggs.reduce((n, a) => n + a.boards.length, 0) + (event?.boards.length ?? 0),
+      rooms: event?.rooms.length ?? 0,
+      runningTimers: items.filter((i) => i.timer?.status === 'running').length,
+      shows: showIds.map((s) => {
+        const show = this.shows.get(s);
+        const room = show?.roomId ? event?.rooms.find((r) => r.id === show.roomId) : undefined;
+        return { id: s, title: show?.title ?? s, roomName: room?.name ?? null };
+      }),
+    });
+  }
+
+  listScopeGrants(kind: 'show' | 'event', id: string): Promise<readonly SupportGrantRow[]> {
+    return Promise.resolve(
+      this.#grantsOf(kind, id).map((grant) => ({
+        grant,
+        accountEmail: grant.accountId ? (this.accounts.get(grant.accountId)?.email ?? null) : null,
+      })),
+    );
+  }
+
+  listScopeDevices(kind: 'show' | 'event', id: string): Promise<readonly ScopeDeviceRow[]> {
+    return Promise.resolve(
+      [...this.devices.values()]
+        .map((d) => d.device)
+        .filter((d) => (kind === 'show' ? d.scope.showId === id : d.scope.eventId === id))
+        .map((d) => ({
+          id: d.id,
+          name: d.name,
+          boardName: null,
+          createdAt: d.createdAt,
+          lastSeenAt: d.lastSeenAt,
+          revokedAt: d.revokedAt,
+        })),
+    );
+  }
+
+  listScopeAudit(
+    kind: 'show' | 'event',
+    id: string,
+    limit: number,
+  ): Promise<readonly AuditRecord[]> {
+    return Promise.resolve(
+      [...this.audit]
+        .filter((a) => (kind === 'show' ? a.showId === id : a.eventId === id))
+        .reverse()
+        .slice(0, limit),
+    );
+  }
+
+  listOwners(kind: 'show' | 'event', id: string): Promise<readonly ScopeOwnerRow[]> {
+    return Promise.resolve(this.#ownersOf(kind, id));
+  }
+
+  #softDelete(scope: ScopeRefRow, at: EpochMs): DeletedScopesEffect | null {
+    const row = this.#scopeRow(scope.kind, scope.id);
+    if (!row || row.deletedAt !== null || (scope.kind === 'show' && row.eventId !== null)) {
+      return null;
+    }
+    this.deletedScopes.set(`${scope.kind}:${scope.id}`, at);
+    const showIds =
+      scope.kind === 'show'
+        ? [scope.id]
+        : (this.events.get(scope.id)?.shows.map((p) => p.showId) ?? []);
+    return {
+      showIds,
+      eventIds: scope.kind === 'event' ? [scope.id] : [],
+      boardIds: showIds.flatMap((s) => this.aggregates.get(s)?.boards.map((b) => b.id) ?? []),
+      deviceIds: [...this.devices.values()]
+        .map((d) => d.device)
+        .filter((d) =>
+          scope.kind === 'show' ? d.scope.showId === scope.id : d.scope.eventId === scope.id,
+        )
+        .map((d) => d.id),
+    };
+  }
+
+  softDeleteScope(
+    scope: ScopeRefRow,
+    at: EpochMs,
+    audit: PlatformAuditRecord,
+  ): Promise<DeletedScopesEffect | null> {
+    const effect = this.#softDelete(scope, at);
+    if (effect) this.platformAudit.push(audit);
+    return Promise.resolve(effect);
+  }
+
+  restoreScope(
+    scope: ScopeRefRow,
+    _at: EpochMs,
+    _minExpiry: EpochMs,
+    audit: PlatformAuditRecord,
+  ): Promise<boolean> {
+    if (!this.deletedScopes.delete(`${scope.kind}:${scope.id}`)) return Promise.resolve(false);
+    this.platformAudit.push(audit);
+    return Promise.resolve(true);
+  }
+
+  #revoke(id: GrantId, at: EpochMs): void {
+    const found = this.grants.get(id);
+    if (found) this.grants.set(id, { ...found, grant: { ...found.grant, revokedAt: at } });
+  }
+
+  #addMember(
+    id: GrantId,
+    scope: ScopeRefRow,
+    accountId: AccountId,
+    role: RoleKey,
+    at: EpochMs,
+  ): void {
+    this.grants.set(id, {
+      tokenHash: null,
+      grant: {
+        id,
+        kind: 'member',
+        showId: scope.kind === 'show' ? (scope.id as ShowId) : null,
+        eventId: scope.kind === 'event' ? (scope.id as EventId) : null,
+        boardId: null,
+        label: null,
+        accountId,
+        role,
+        createdAt: at,
+        expiresAt: null,
+        revokedAt: null,
+      },
+    });
+  }
+
+  transferOwnership(input: Parameters<ScopeAdminRepository['transferOwnership']>[0]): Promise<{
+    readonly revokedGrantIds: readonly GrantId[];
+  } | null> {
+    const from = this.grants.get(input.fromGrantId)?.grant;
+    if (from?.revokedAt !== null || from.role !== 'owner') return Promise.resolve(null);
+    const revoked: GrantId[] = [from.id];
+    this.#revoke(from.id, input.at);
+    for (const g of this.#grantsOf(input.scope.kind, input.scope.id)) {
+      if (g.kind === 'member' && g.accountId === input.to && g.revokedAt === null) {
+        this.#revoke(g.id, input.at);
+        revoked.push(g.id);
+      }
+    }
+    this.#addMember(input.ownerGrantId, input.scope, input.to, 'owner', input.at);
+    if (input.masterGrant) {
+      this.#addMember(
+        input.masterGrant.id,
+        input.scope,
+        input.masterGrant.accountId,
+        'master',
+        input.at,
+      );
+    }
+    for (const email of input.emails) this.outbox.push({ email, sentAt: null, attempts: 0 });
+    this.audit.push(input.scoped);
+    this.platformAudit.push(input.audit);
+    return Promise.resolve({ revokedGrantIds: revoked });
+  }
+
+  revokeAll(input: Parameters<ScopeAdminRepository['revokeAll']>[0]): Promise<RevokedAccess> {
+    const result: { grantIds: GrantId[]; deviceIds: DeviceId[]; accountIds: AccountId[] } = {
+      grantIds: [],
+      deviceIds: [],
+      accountIds: [],
+    };
+    if (input.type === 'device') {
+      for (const [id, d] of this.devices) {
+        const inScope =
+          input.scope.kind === 'show'
+            ? d.device.scope.showId === input.scope.id
+            : d.device.scope.eventId === input.scope.id;
+        if (inScope && d.device.revokedAt === null) {
+          this.devices.set(id, { ...d, device: { ...d.device, revokedAt: input.at } });
+          result.deviceIds.push(d.device.id);
+        }
+      }
+    } else {
+      for (const g of this.#grantsOf(input.scope.kind, input.scope.id)) {
+        if (g.kind === input.type && isGrantActive(g, input.at)) {
+          this.#revoke(g.id, input.at);
+          result.grantIds.push(g.id);
+          if (g.accountId) result.accountIds.push(g.accountId);
+        }
+      }
+    }
+    this.audit.push(input.scoped);
+    this.platformAudit.push(input.audit);
+    return Promise.resolve(result);
+  }
+
+  revokeDevice(
+    id: DeviceId,
+    at: EpochMs,
+    audit: PlatformAuditRecord,
+  ): Promise<{ readonly scope: ScopeRefRow } | null> {
+    const d = this.devices.get(id);
+    if (!d || d.device.revokedAt !== null) return Promise.resolve(null);
+    this.devices.set(id, { ...d, device: { ...d.device, revokedAt: at } });
+    this.platformAudit.push(audit);
+    const scope: ScopeRefRow = d.device.scope.showId
+      ? { kind: 'show', id: d.device.scope.showId }
+      : { kind: 'event', id: d.device.scope.eventId ?? '' };
+    return Promise.resolve({ scope });
+  }
+
+  listAccess(
+    query: AccessListQuery,
+    now: EpochMs,
+  ): Promise<{ readonly rows: readonly AccessRow[]; readonly total: number }> {
+    const title = (kind: 'show' | 'event', id: string) =>
+      kind === 'show' ? (this.shows.get(id)?.title ?? id) : (this.events.get(id)?.event.name ?? id);
+    const rows: AccessRow[] = [
+      ...[...this.grants.values()].map(({ grant: g }): AccessRow => {
+        const kind = g.showId ? 'show' : 'event';
+        const id = g.showId ?? g.eventId ?? '';
+        return {
+          type: g.kind,
+          id: g.id,
+          label: g.label,
+          role: g.role,
+          scope: { kind, id, title: title(kind, id) },
+          accountEmail: g.accountId ? (this.accounts.get(g.accountId)?.email ?? null) : null,
+          createdAt: g.createdAt,
+          expiresAt: g.expiresAt,
+          revokedAt: g.revokedAt,
+          lastSeenAt: null,
+        };
+      }),
+      ...[...this.devices.values()].map(({ device: d }): AccessRow => {
+        const kind = d.scope.showId ? 'show' : 'event';
+        const id = d.scope.showId ?? d.scope.eventId ?? '';
+        return {
+          type: 'device',
+          id: d.id,
+          label: d.name,
+          role: null,
+          scope: { kind, id, title: title(kind, id) },
+          accountEmail: null,
+          createdAt: d.createdAt,
+          expiresAt: null,
+          revokedAt: d.revokedAt,
+          lastSeenAt: d.lastSeenAt,
+        };
+      }),
+    ];
+    const q = query.query;
+    const matching = rows
+      .filter((r) => query.type === 'all' || r.type === query.type)
+      .filter((r) => {
+        const expired = r.expiresAt !== null && r.expiresAt <= now;
+        if (query.status === 'active') return r.revokedAt === null && !expired;
+        if (query.status === 'revoked') return r.revokedAt !== null;
+        if (query.status === 'expired') return r.revokedAt === null && expired;
+        return true;
+      })
+      .filter(
+        (r) =>
+          q === '' ||
+          r.scope.id === q ||
+          r.scope.title.toLowerCase().includes(q) ||
+          (r.accountEmail?.includes(q) ?? false),
+      )
+      .sort((a, b) => b.createdAt - a.createdAt);
+    return Promise.resolve({
+      total: matching.length,
+      rows: matching.slice(query.offset, query.offset + query.limit),
+    });
+  }
+
+  async deleteAccount(input: AccountDeletion): Promise<AccountDeletionEffect | null> {
+    const account = this.accounts.get(input.accountId);
+    if (!account || account.deletedAt != null) return null;
+    this.accounts.set(account.id, { ...account, deletedAt: input.at });
+    await this.#endAllSessions(account.id, input.at);
+    this.#cancelEmailChanges(account.id, input.at);
+    const transferred = new Set(input.transfers.map((t) => `${t.scope.kind}:${t.scope.id}`));
+    const revoked: GrantId[] = [];
+    const restorable: GrantId[] = [];
+    for (const { grant } of this.grants.values()) {
+      if (grant.accountId !== account.id || grant.revokedAt !== null) continue;
+      this.#revoke(grant.id, input.at);
+      revoked.push(grant.id);
+      const key = grant.showId ? `show:${grant.showId}` : `event:${grant.eventId}`;
+      if (!transferred.has(key)) restorable.push(grant.id);
+    }
+    for (const t of input.transfers) {
+      for (const g of this.#grantsOf(t.scope.kind, t.scope.id)) {
+        if (g.kind === 'member' && g.accountId === t.to && g.revokedAt === null) {
+          this.#revoke(g.id, input.at);
+          revoked.push(g.id);
+        }
+      }
+      this.#addMember(t.grantId, t.scope, t.to, 'owner', input.at);
+    }
+    const effects = input.deleteScopes.flatMap((d) => {
+      const e = this.#softDelete(d, input.at);
+      return e ? [e] : [];
+    });
+    this.accountDeletions.set(account.id, {
+      grantIds: restorable,
+      scopes: [...input.deleteScopes],
+      at: input.at,
+    });
+    for (const email of input.emails) this.outbox.push({ email, sentAt: null, attempts: 0 });
+    this.platformAudit.push(...input.audit);
+    return {
+      revokedGrantIds: revoked,
+      deleted: {
+        showIds: effects.flatMap((e) => e.showIds),
+        eventIds: effects.flatMap((e) => e.eventIds),
+        boardIds: effects.flatMap((e) => e.boardIds),
+        deviceIds: effects.flatMap((e) => e.deviceIds),
+      },
+      accountIds: [...new Set(input.transfers.map((t) => t.to))],
+    };
+  }
+
+  restoreAccount(
+    accountId: AccountId,
+    _at: EpochMs,
+    audit: PlatformAuditRecord,
+  ): Promise<{ readonly memberships: number; readonly scopes: number } | null> {
+    const account = this.accounts.get(accountId);
+    const record = this.accountDeletions.get(accountId);
+    if (account?.deletedAt == null) return Promise.resolve(null);
+    this.accounts.set(accountId, { ...account, deletedAt: null });
+    let memberships = 0;
+    let scopes = 0;
+    for (const id of record?.grantIds ?? []) {
+      const found = this.grants.get(id);
+      if (found && found.grant.revokedAt === record?.at) {
+        this.grants.set(id, { ...found, grant: { ...found.grant, revokedAt: null } });
+        memberships++;
+      }
+    }
+    for (const s of record?.scopes ?? []) {
+      const key = `${s.kind}:${s.id}`;
+      if (this.deletedScopes.get(key) === record?.at) {
+        this.deletedScopes.delete(key);
+        scopes++;
+      }
+    }
+    this.accountDeletions.delete(accountId);
+    this.platformAudit.push(audit);
+    return Promise.resolve({ memberships, scopes });
   }
 }
 

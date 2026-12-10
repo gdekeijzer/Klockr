@@ -51,6 +51,7 @@ describe('createJobs (M7)', () => {
     const clock = new ManualClock(Date.UTC(2026, 11, 30));
     lifecycle.add({
       kind: 'show',
+      ownership: 'anonymous',
       id: 'old',
       title: 'Old',
       createdAt: Date.UTC(2026, 11, 1),

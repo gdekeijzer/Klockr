@@ -28,6 +28,15 @@ export const accounts = pgTable('accounts', {
   /** V1.1 slice 11b: blocked by platform staff (D4), with the stated reason. */
   blockedAt: tstz('blocked_at'),
   blockedReason: text('blocked_reason'),
+  /**
+   * V1.1 slice 11c: deleted by platform staff (D5) — restorable for 30 days, then purged by the
+   * worker. `deletion` remembers what the deletion revoked and deleted, so a restore can undo it.
+   */
+  deletedAt: tstz('deleted_at'),
+  deletion: jsonb('deletion').$type<{
+    grantIds: string[];
+    scopes: { kind: 'show' | 'event'; id: string }[];
+  }>(),
 });
 
 /**

@@ -22,7 +22,8 @@ interface NavItem {
 const NAV: readonly NavItem[] = [
   { href: '/platform', label: 'Dashboard', needs: 'platform.read' },
   { href: '/platform/accounts', label: 'Accounts', needs: 'platform.read' },
-  { href: '/platform/shows', label: 'Shows', needs: 'platform.read' },
+  { href: '/platform/shows', label: 'Shows & Events', needs: 'platform.read' },
+  { href: '/platform/access', label: 'Access', needs: 'platform.read' },
   { href: '/platform/lifecycle', label: 'Lifecycle', needs: 'platform.read' },
   { href: '/platform/audit', label: 'Audit', needs: 'platform.read' },
   { href: '/platform/system', label: 'System', needs: 'platform.read' },

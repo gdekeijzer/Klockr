@@ -30,11 +30,13 @@ export const supportAccountSchema = z.object({
   platformAdmin: z.boolean(),
   /** V1.1 slice 11b: blocked by platform staff (null = not blocked). */
   blockedAt: epochMsSchema.nullable(),
+  /** V1.1 slice 11c: deleted by platform staff (restorable for 30 days, then purged). */
+  deletedAt: epochMsSchema.nullable(),
 });
 export type SupportAccountDto = z.infer<typeof supportAccountSchema>;
 
 /** V1.1 slice 11b: account list filters. */
-export const accountStatusFilterSchema = z.enum(['all', 'blocked', 'staff']);
+export const accountStatusFilterSchema = z.enum(['all', 'blocked', 'staff', 'deleted']);
 export type AccountStatusFilter = z.infer<typeof accountStatusFilterSchema>;
 
 /** GET /api/v1/platform/accounts?query=&status=&offset= (e-mail contains, or an exact id) */
@@ -74,6 +76,8 @@ export const supportGrantSchema = z.object({
   label: z.string().nullable(),
   role: z.string().nullable(),
   apiScopes: z.array(apiScopeSchema).nullable(),
+  /** V1.1 slice 11c: the member's Account (links to the account page). */
+  accountId: idSchema.nullable(),
   accountEmail: z.string().nullable(),
   createdAt: epochMsSchema,
   expiresAt: epochMsSchema.nullable(),
@@ -132,6 +136,9 @@ export const supportAccountDetailSchema = z.object({
     lastLoginAt: epochMsSchema.nullable(),
     blockedAt: epochMsSchema.nullable(),
     blockedReason: z.string().nullable(),
+    /** V1.1 slice 11c: deleted (restorable until `purgeAt`). */
+    deletedAt: epochMsSchema.nullable(),
+    purgeAt: epochMsSchema.nullable(),
   }),
   staff: z.object({ role: z.string(), status: z.string() }).nullable(),
   /** Shows / Events the Account is a member of (owner or another role). */
@@ -142,6 +149,8 @@ export const supportAccountDetailSchema = z.object({
       title: z.string(),
       role: roleKeySchema,
       eventName: z.string().nullable(),
+      /** V1.1 slice 11c: the Account is the only owner (deletion needs a decision for it). */
+      soleOwner: z.boolean(),
     }),
   ),
   /** Active Account sessions (browsers); impersonations name the staff member. */
@@ -199,9 +208,12 @@ export const lifecycleScopeSchema = z.object({
   kind: z.enum(['show', 'event']),
   id: idSchema,
   title: z.string(),
+  /** V1.1 slice 11c: saved scopes appear here only when deleted by staff. */
+  ownership: z.enum(['anonymous', 'account']),
   createdAt: epochMsSchema,
   lastActiveAt: epochMsSchema,
-  expiresAt: epochMsSchema,
+  /** Null for a saved scope (it never expires). */
+  expiresAt: epochMsSchema.nullable(),
   deletedAt: epochMsSchema.nullable(),
   shows: z.number().int(),
   state: lifecycleStateSchema,
@@ -351,3 +363,149 @@ export const inviteStaffRequestSchema = z.object({
 
 /** POST /api/v1/platform/staff/:accountId/role */
 export const changeStaffRoleRequestSchema = z.object({ role: staffRoleSchema });
+
+// --- V1.1 slice 11c: Shows/Events, ownership, account deletion, access --------------------------
+
+export const scopeKindSchema = z.enum(['show', 'event']);
+export type ScopeKindDto = z.infer<typeof scopeKindSchema>;
+
+/** GET /api/v1/platform/scopes?query=&kind=&state=&offset= (title/name, id or owner e-mail) */
+export const platformScopesQuerySchema = z.object({
+  query: z.string().trim().max(254).default(''),
+  kind: z.enum(['all', 'show', 'event']).default('all'),
+  state: z.enum(['all', 'claimed', 'anonymous', 'deleted']).default('all'),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+});
+export type PlatformScopesQuery = z.infer<typeof platformScopesQuerySchema>;
+
+export const platformScopeSchema = z.object({
+  kind: scopeKindSchema,
+  id: idSchema,
+  title: z.string(),
+  ownership: z.enum(['anonymous', 'account']),
+  /** A Show placed in an Event. */
+  eventId: idSchema.nullable(),
+  eventName: z.string().nullable(),
+  /** E-mail addresses of the active owners. */
+  owners: z.array(z.string()),
+  createdAt: epochMsSchema,
+  lastActiveAt: epochMsSchema,
+  expiresAt: epochMsSchema.nullable(),
+  deletedAt: epochMsSchema.nullable(),
+});
+export type PlatformScopeDto = z.infer<typeof platformScopeSchema>;
+
+export const platformScopesResponseSchema = z.object({
+  scopes: z.array(platformScopeSchema),
+  total: z.number().int(),
+});
+export type PlatformScopesResponse = z.infer<typeof platformScopesResponseSchema>;
+
+export const platformDeviceSchema = z.object({
+  id: idSchema,
+  name: z.string(),
+  boardName: z.string().nullable(),
+  createdAt: epochMsSchema,
+  lastSeenAt: epochMsSchema.nullable(),
+  revokedAt: epochMsSchema.nullable(),
+  online: z.boolean(),
+});
+export type PlatformDeviceDto = z.infer<typeof platformDeviceSchema>;
+
+/** GET /api/v1/platform/scopes/:kind/:id — viewing is recorded in the platform audit trail. */
+export const platformScopeDetailSchema = z.object({
+  scope: platformScopeSchema,
+  /** Live impact (§8): what a staff action would touch. */
+  counts: z.object({
+    queues: z.number().int(),
+    items: z.number().int(),
+    boards: z.number().int(),
+    rooms: z.number().int(),
+    runningTimers: z.number().int(),
+  }),
+  /** Shows of an Event (empty for a Show). */
+  shows: z.array(z.object({ id: idSchema, title: z.string(), roomName: z.string().nullable() })),
+  devices: z.array(platformDeviceSchema),
+  grants: z.array(supportGrantSchema),
+  audit: z.array(auditEventSchema),
+  purgeAt: epochMsSchema.nullable(),
+});
+export type PlatformScopeDetail = z.infer<typeof platformScopeDetailSchema>;
+
+/** POST /api/v1/platform/scopes/:kind/:id/transfer (Admin+, step-up). */
+export const transferOwnershipRequestSchema = z.object({
+  /** The current owner who hands the scope over. */
+  fromAccountId: idSchema,
+  toEmail: z.string().trim().min(3).max(254),
+  /** The previous owner stays as Master, or loses access. */
+  previousOwner: z.enum(['master', 'remove']),
+  reason: z.string().trim().min(5).max(200),
+});
+
+/** Credential families of the access view (ADR-0007). */
+export const accessTypeSchema = z.enum([
+  'anonymous_owner',
+  'anonymous_event_owner',
+  'member',
+  'role_link',
+  'board_share',
+  'api_credential',
+  'device',
+]);
+export type AccessTypeDto = z.infer<typeof accessTypeSchema>;
+
+/** POST /api/v1/platform/scopes/:kind/:id/revoke-all — every active credential of one type. */
+export const revokeAllRequestSchema = z.object({
+  type: accessTypeSchema,
+  reason: z.string().trim().min(5).max(200),
+});
+export const revokeAllResponseSchema = z.object({ revoked: z.number().int() });
+
+/** GET /api/v1/platform/access?type=&status=&query=&offset= (scope id/title or account e-mail) */
+export const platformAccessQuerySchema = z.object({
+  type: z.union([accessTypeSchema, z.literal('all')]).default('all'),
+  status: z.enum(['all', 'active', 'revoked', 'expired']).default('active'),
+  query: z.string().trim().max(254).default(''),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+});
+export type PlatformAccessQuery = z.infer<typeof platformAccessQuerySchema>;
+
+export const platformAccessRowSchema = z.object({
+  type: accessTypeSchema,
+  id: idSchema,
+  /** Label of a share/API credential, Device name, role of a member/role link. */
+  label: z.string().nullable(),
+  role: z.string().nullable(),
+  scope: z.object({ kind: scopeKindSchema, id: idSchema, title: z.string() }),
+  accountEmail: z.string().nullable(),
+  createdAt: epochMsSchema,
+  expiresAt: epochMsSchema.nullable(),
+  revokedAt: epochMsSchema.nullable(),
+  /** Devices only. */
+  lastSeenAt: epochMsSchema.nullable(),
+  active: z.boolean(),
+});
+export type PlatformAccessRowDto = z.infer<typeof platformAccessRowSchema>;
+
+export const platformAccessResponseSchema = z.object({
+  rows: z.array(platformAccessRowSchema),
+  total: z.number().int(),
+});
+export type PlatformAccessResponse = z.infer<typeof platformAccessResponseSchema>;
+
+/** POST /api/v1/platform/accounts/:accountId/delete (Admin+, step-up). */
+export const accountDeletionPlanItemSchema = z.discriminatedUnion('action', [
+  z.object({
+    kind: scopeKindSchema,
+    id: idSchema,
+    action: z.literal('transfer'),
+    toEmail: z.string().trim().min(3).max(254),
+  }),
+  z.object({ kind: scopeKindSchema, id: idSchema, action: z.literal('delete') }),
+]);
+export type AccountDeletionPlanItem = z.infer<typeof accountDeletionPlanItemSchema>;
+export const deleteAccountRequestSchema = z.object({
+  reason: z.string().trim().min(5).max(200),
+  /** One decision per Show/Event the Account owns alone. */
+  plan: z.array(accountDeletionPlanItemSchema).max(500),
+});

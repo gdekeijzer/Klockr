@@ -87,6 +87,7 @@ describe('V1.1 slice 11b: account administration (application)', () => {
       bootstrapAdmins: ['support@klockr.example'],
       platform: store,
       accountAdmin: store,
+      scopeAdmin: store,
       lifecycle: new InMemoryLifecycle(),
     };
   });

@@ -50,6 +50,7 @@
 .stats dd {
   margin: 0;
   font-size: 1.1rem;
+  overflow-wrap: anywhere;
 }
 
 .form,
@@ -391,4 +392,9 @@
 .confirm input {
   flex: 1 1 16rem;
   min-width: 0;
+}
+
+/* V1.1 slice 11c: a line of its own inside a confirmation (e.g. one deletion decision). */
+.confirm .fullRow {
+  flex-basis: 100%;
 }

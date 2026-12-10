@@ -10,7 +10,8 @@
 - Design: `docs/V1_1_PLATFORM_ADMIN.md`, ADR-0014; decisions D1–D10 accepted (OPEN_QUESTIONS #51–#60, #28).
 - Planned slices 11a–11f (staff login/roles, portal shell and accounts, Shows/Events/access, abuse and audit, system and settings, V1.0 MVP details + security review).
 - **11a delivered (2026-12-10):** platform staff (Support/Admin/Owner), mandatory TOTP + recovery codes, platform session with step-up, bootstrap only while no Owner exists, Platform staff panel, break-glass CLI; migration `0014_platform_staff`. ACC needs `KLOCKR_SECRET_KEY` (runbook in DEPLOYMENT_UGREEN_ACC).
-- **11b delivered (2026-12-10):** portal frame with navigation rail and per-section pages, Dashboard, Accounts list/detail, sign out everywhere, block/unblock (Shows keep running; API keys pause while every owner is blocked), e-mail change with confirmation by the new address; migration `0015_account_admin`. Account deletion moved to 11c. Next: 11c.
+- **11b delivered (2026-12-10):** portal frame with navigation rail and per-section pages, Dashboard, Accounts list/detail, sign out everywhere, block/unblock (Shows keep running; API keys pause while every owner is blocked), e-mail change with confirmation by the new address; migration `0015_account_admin`. Account deletion moved to 11c.
+- **11c delivered (2026-12-10):** Shows & Events search and detail pages (live impact, grants, Devices, audit), ownership transfer, soft delete/restore of saved scopes, revoke one/all of a type, platform-wide Access page, account deletion with a decision per sole-owned scope and restore within 30 days (worker purges after); migration `0016_scope_admin`. Next: 11d (abuse signals and audit search).
 
 ## GUI / brand pass V2 (2026-12-09) — not a milestone
 

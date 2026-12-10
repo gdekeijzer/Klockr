@@ -241,15 +241,29 @@ test('M6/V1.1: staff sets up two-factor sign-in, inspects, impersonates under a 
   await expect(page.getByTestId('support-system')).toBeVisible();
   await expect(page.getByTestId('system-database')).toHaveAttribute('data-state', 'ok');
 
-  // Read-only inspection first.
-  await rail.getByRole('link', { name: 'Shows' }).click();
-  await page.getByLabel('Search shows').fill(showId);
+  // V1.1 slice 11c: find the Show, see its owner; soft-delete and restore it (reason, fresh 2FA).
+  await rail.getByRole('link', { name: 'Shows & Events' }).click();
+  await page.getByLabel('Search Shows and Events').fill(owner);
   await page.getByRole('button', { name: 'Search' }).click();
-  await page
-    .getByTestId('support-show-row')
-    .getByRole('button', { name: /Inspect/ })
-    .click();
-  await expect(page.getByTestId('support-show-detail')).toContainText(owner);
+  // Wait for the filtered result (the unfiltered list is shown first).
+  await expect(page.getByTestId('scope-row')).toHaveCount(1);
+  await page.getByTestId('scope-row').getByRole('link').click();
+  await expect(page.getByTestId('scope-owners')).toHaveText(owner);
+  await expect(page.getByTestId('scope-access')).toContainText('Member');
+  await page.getByRole('button', { name: 'Delete…' }).click();
+  await page.getByLabel('Reason').fill('E2E delete check');
+  await page.getByRole('button', { name: 'Delete Show' }).click();
+  await expect(page.getByTestId('scope-deleted')).toBeVisible();
+  await page.getByRole('button', { name: 'Restore…' }).click();
+  await page.getByLabel('Reason').fill('E2E restore check');
+  await page.getByRole('button', { name: 'Restore Show' }).click();
+  await expect(page.getByTestId('scope-deleted')).toHaveCount(0);
+  await rail.getByRole('link', { name: 'Access' }).click();
+  await page.getByLabel('Search access').fill(showId);
+  await page.getByRole('button', { name: 'Search' }).click();
+  await expect(
+    page.locator('[data-testid="access-row"][data-type="member"]', { hasText: owner }),
+  ).toHaveCount(1);
 
   // V1.1 slice 11b: the account page; block and unblock with a reason (Owner, fresh 2FA).
   await rail.getByRole('link', { name: 'Accounts' }).click();

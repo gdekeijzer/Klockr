@@ -13,6 +13,7 @@ import type {
   EventAggregate,
   EventId,
   GrantId,
+  GrantKind,
   PairingSession,
   Permission,
   PlatformAuditRecord,
@@ -320,7 +321,15 @@ export interface AccessChangedEvent {
   readonly occurredAt: EpochMs;
 }
 
+/** V1.1 slice 11c: Shows/Events were soft-deleted by staff; their connections must end. */
+export interface ScopesDeletedEvent {
+  readonly type: 'scopes.deleted';
+  readonly effect: DeletedScopesEffect;
+  readonly occurredAt: EpochMs;
+}
+
 export type ApplicationEvent =
+  | ScopesDeletedEvent
   | TimerTransitionedEvent
   | ShowChangedEvent
   | EventChangedEvent
@@ -504,6 +513,8 @@ export interface SupportAccountRow {
   readonly scopes: number;
   /** V1.1: blocked by platform staff. */
   readonly blockedAt: EpochMs | null;
+  /** V1.1 slice 11c: deleted by platform staff (restorable until purged). */
+  readonly deletedAt: EpochMs | null;
 }
 
 export interface SupportShowRow {
@@ -562,7 +573,7 @@ export interface PlatformSupportRepository {
 export interface AccountListQuery {
   /** Lower-case; matches e-mail contains, or the exact Account id. Empty = all. */
   readonly query: string;
-  readonly status: 'all' | 'blocked' | 'staff';
+  readonly status: 'all' | 'blocked' | 'staff' | 'deleted';
   readonly limit: number;
   readonly offset: number;
 }
@@ -620,6 +631,219 @@ export interface AccountAdminRepository {
     notice: OutgoingEmail,
     audit: PlatformAuditRecord,
   ): Promise<Result<Account, AppError>>;
+  /**
+   * V1.1 slice 11c (D5): soft-delete the Account in one transaction — mark it deleted, end its
+   * sessions, cancel a pending e-mail change, revoke its memberships, hand the listed scopes to
+   * their new owner and soft-delete the others. Returns null when it is already deleted. What
+   * was revoked/deleted is remembered on the Account so `restoreAccount` can undo it.
+   */
+  deleteAccount(input: AccountDeletion): Promise<AccountDeletionEffect | null>;
+  /**
+   * Undo a deletion within the retention period: the Account, the memberships revoked by the
+   * deletion and the scopes deleted with it (unless purged meanwhile). Transfers are final.
+   * Returns null when the Account is not (or no longer) deleted.
+   */
+  restoreAccount(
+    accountId: AccountId,
+    at: EpochMs,
+    audit: PlatformAuditRecord,
+  ): Promise<{ readonly memberships: number; readonly scopes: number } | null>;
+}
+
+export interface ScopeRefRow {
+  readonly kind: 'show' | 'event';
+  readonly id: string;
+}
+
+export interface AccountDeletion {
+  readonly accountId: AccountId;
+  readonly at: EpochMs;
+  /** Sole-owned scopes handed to another Account (a new owner grant each). */
+  readonly transfers: readonly {
+    readonly scope: ScopeRefRow;
+    readonly to: AccountId;
+    readonly grantId: GrantId;
+  }[];
+  /** Sole-owned standalone Shows / Events soft-deleted with the Account. */
+  readonly deleteScopes: readonly ScopeRefRow[];
+  readonly emails: readonly OutgoingEmail[];
+  readonly audit: readonly PlatformAuditRecord[];
+}
+
+/** What a deletion touched (for realtime: close connections, re-authorize members). */
+export interface AccountDeletionEffect {
+  readonly revokedGrantIds: readonly GrantId[];
+  readonly deleted: DeletedScopesEffect;
+  /** Accounts whose access changed (new owners). */
+  readonly accountIds: readonly AccountId[];
+}
+
+// --- V1.1 slice 11c: Shows/Events administration and the access view ----------------------------
+
+export interface ScopeListQuery {
+  /** Title/name contains, exact id, or owner e-mail contains (lower-case). Empty = all. */
+  readonly query: string;
+  readonly kind: 'all' | 'show' | 'event';
+  readonly state: 'all' | 'claimed' | 'anonymous' | 'deleted';
+  readonly limit: number;
+  readonly offset: number;
+}
+
+export interface ScopeRow {
+  readonly kind: 'show' | 'event';
+  readonly id: string;
+  readonly title: string;
+  readonly ownership: 'anonymous' | 'account';
+  readonly eventId: string | null;
+  readonly eventName: string | null;
+  readonly owners: readonly string[];
+  readonly createdAt: EpochMs;
+  readonly lastActiveAt: EpochMs;
+  readonly expiresAt: EpochMs | null;
+  readonly deletedAt: EpochMs | null;
+}
+
+export interface ScopeDetailRow extends ScopeRow {
+  readonly queues: number;
+  readonly items: number;
+  readonly boards: number;
+  readonly rooms: number;
+  readonly runningTimers: number;
+  readonly shows: readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly roomName: string | null;
+  }[];
+}
+
+export interface ScopeDeviceRow {
+  readonly id: DeviceId;
+  readonly name: string;
+  readonly boardName: string | null;
+  readonly createdAt: EpochMs;
+  readonly lastSeenAt: EpochMs | null;
+  readonly revokedAt: EpochMs | null;
+}
+
+export interface ScopeOwnerRow {
+  readonly grantId: GrantId;
+  readonly accountId: AccountId;
+  readonly email: string;
+}
+
+/** Everything a soft delete made unreachable (open connections must be closed). */
+export interface DeletedScopesEffect {
+  readonly showIds: readonly string[];
+  readonly eventIds: readonly string[];
+  readonly boardIds: readonly string[];
+  readonly deviceIds: readonly string[];
+}
+
+export type AccessType = GrantKind | 'device';
+
+export interface AccessListQuery {
+  readonly type: AccessType | 'all';
+  readonly status: 'all' | 'active' | 'revoked' | 'expired';
+  /** Scope id or title contains, or account e-mail contains (lower-case). Empty = all. */
+  readonly query: string;
+  readonly limit: number;
+  readonly offset: number;
+}
+
+export interface AccessRow {
+  readonly type: AccessType;
+  readonly id: string;
+  readonly label: string | null;
+  readonly role: string | null;
+  readonly scope: { readonly kind: 'show' | 'event'; readonly id: string; readonly title: string };
+  readonly accountEmail: string | null;
+  readonly createdAt: EpochMs;
+  readonly expiresAt: EpochMs | null;
+  readonly revokedAt: EpochMs | null;
+  readonly lastSeenAt: EpochMs | null;
+}
+
+/** What a bulk revocation touched. */
+export interface RevokedAccess {
+  readonly grantIds: readonly GrantId[];
+  readonly deviceIds: readonly DeviceId[];
+  /** Accounts whose memberships were revoked (re-authorize their connections). */
+  readonly accountIds: readonly AccountId[];
+}
+
+/** Platform staff work on Shows/Events. Every write carries its audit records (one tx). */
+export interface ScopeAdminRepository {
+  listScopes(
+    query: ScopeListQuery,
+  ): Promise<{ readonly rows: readonly ScopeRow[]; readonly total: number }>;
+  findScope(kind: 'show' | 'event', id: string): Promise<ScopeDetailRow | null>;
+  /** Every grant of the scope (a Show's own; an Event's own), revoked ones included. */
+  listScopeGrants(kind: 'show' | 'event', id: string): Promise<readonly SupportGrantRow[]>;
+  listScopeDevices(kind: 'show' | 'event', id: string): Promise<readonly ScopeDeviceRow[]>;
+  /** The scope's own audit trail (a Show's, or an Event's), newest first. */
+  listScopeAudit(
+    kind: 'show' | 'event',
+    id: string,
+    limit: number,
+  ): Promise<readonly AuditRecord[]>;
+  /** Active owner member grants of the scope. */
+  listOwners(kind: 'show' | 'event', id: string): Promise<readonly ScopeOwnerRow[]>;
+  /**
+   * Soft-delete a standalone Show or an Event with its Shows (any ownership). Null when it is
+   * already deleted or is a Show placed in an Event.
+   */
+  softDeleteScope(
+    scope: ScopeRefRow,
+    at: EpochMs,
+    audit: PlatformAuditRecord,
+  ): Promise<DeletedScopesEffect | null>;
+  /**
+   * Undo a soft delete (cleanup or staff): reachable again, activity = now, an anonymous Show's
+   * expiry at least `minExpiry`. False when it is not (or no longer) deleted.
+   */
+  restoreScope(
+    scope: ScopeRefRow,
+    at: EpochMs,
+    minExpiry: EpochMs,
+    audit: PlatformAuditRecord,
+  ): Promise<boolean>;
+  /**
+   * Move ownership: revoke `fromGrantId` (still active, compare-and-set) and the new owner's
+   * other active member grant on the scope, add an owner grant for `to` and, optionally, a
+   * Master grant for the previous owner; queue the notices. Null when `fromGrantId` is no
+   * longer an active owner grant.
+   */
+  transferOwnership(input: {
+    readonly scope: ScopeRefRow;
+    readonly fromGrantId: GrantId;
+    readonly to: AccountId;
+    readonly ownerGrantId: GrantId;
+    /** New Master grant for the previous owner, or null to remove them. */
+    readonly masterGrant: { readonly id: GrantId; readonly accountId: AccountId } | null;
+    readonly at: EpochMs;
+    readonly emails: readonly OutgoingEmail[];
+    readonly scoped: AuditRecord;
+    readonly audit: PlatformAuditRecord;
+  }): Promise<{ readonly revokedGrantIds: readonly GrantId[] } | null>;
+  /** Revoke every active credential of one type on a scope. */
+  revokeAll(input: {
+    readonly scope: ScopeRefRow;
+    readonly type: AccessType;
+    readonly at: EpochMs;
+    readonly scoped: AuditRecord;
+    readonly audit: PlatformAuditRecord;
+  }): Promise<RevokedAccess>;
+  /** Revoke one Device (null when unknown or already revoked). */
+  revokeDevice(
+    id: DeviceId,
+    at: EpochMs,
+    audit: PlatformAuditRecord,
+  ): Promise<{ readonly scope: ScopeRefRow } | null>;
+  /** The platform-wide access view (grants and Devices), newest first. */
+  listAccess(
+    query: AccessListQuery,
+    now: EpochMs,
+  ): Promise<{ readonly rows: readonly AccessRow[]; readonly total: number }>;
 }
 
 // --- V1.1 platform staff (ADR-0014) -------------------------------------------------------------

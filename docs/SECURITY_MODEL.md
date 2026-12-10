@@ -170,6 +170,13 @@ Anonymous cleanup verifies expiry, active-use protection and grace/safety policy
 - A persistent `SUPPORT · IMPERSONATING` banner names the target, the admin and the end time on every page.
 - Support inspection never returns secrets or token hashes; viewing a Show is itself audited.
 
+## Implemented in V1.1 — slice 11c (Shows/Events, access, account deletion)
+
+- Soft delete, ownership transfer and account deletion/restore need a fresh second factor; bulk revoke and single revokes need `platform.access.revoke`. Every action carries a reason and lands in the platform audit (and, for transfers and revocations, in the scope's own audit with actor `platform_admin`).
+- A soft-deleted Show/Event is unreachable for every credential (owners, role links, Board shares, Devices, API credentials); its open realtime connections are closed at once.
+- A deleted account cannot sign in or be impersonated; no sign-in link is sent (no account enumeration). Its address stays reserved until purge; after purge platform audit records about it keep the id only.
+- The access view and Show/Event pages never show secrets or token hashes.
+
 ## Implemented in V1.1 — slice 11b (account actions)
 
 - Account actions need a reason and are audited; block/unblock and e-mail change also a fresh second factor. Staff never act on their own account; restricting staff needs `platform.staff.manage`; the last active Owner cannot be blocked.

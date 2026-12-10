@@ -7,3 +7,4 @@ export * from './platform-store';
 export * from './lifecycle-store';
 export * from './staff-store';
 export * from './account-admin-store';
+export * from './scope-admin-store';

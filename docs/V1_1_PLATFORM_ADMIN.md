@@ -1,6 +1,6 @@
 # V1.1 — Platform Admin & Support Portal (design)
 
-Status: **Accepted design** (decisions D1–D10 taken 2026-12-09). Slices **11a and 11b implemented** (2026-12-10); 11c–11f open. Decisions are tracked in §10 and OPEN_QUESTIONS #51–#60 (D1–D9 = #52–#60, D10 = #54/#51); the login/roles decision is recorded in `docs/adr/ADR-0014-platform-staff-login-roles.md`.
+Status: **Accepted design** (decisions D1–D10 taken 2026-12-09). Slices **11a, 11b and 11c implemented** (2026-12-10); 11d–11f open. Decisions are tracked in §10 and OPEN_QUESTIONS #51–#60 (D1–D9 = #52–#60, D10 = #54/#51); the login/roles decision is recorded in `docs/adr/ADR-0014-platform-staff-login-roles.md`.
 
 Builds on: `docs/ADMIN_PORTAL.md` (principles, what V1 delivered), `docs/SECURITY_MODEL.md` (platform support), ADR-0007 (grant families), ADR-0012 (accounts, V1 admin bootstrap), ADR-0013 (lifecycle). Product source: `FUNCTIONAL_DESIGN.md` §45 ("De precieze invulling wordt later ontworpen" — this document is that design).
 
@@ -112,6 +112,7 @@ List of staff with role, status, 2FA enrolled, last platform sign-in; invite, ch
 
 - **Block:** the account cannot sign in; its sessions and platform sessions end; API credentials of its Shows/Events stop authenticating while every owner of that Show/Event is blocked (refined 2026-12-10: credentials belong to the scope, not the person). **Its Shows/Events keep running**: Board shares, Devices and existing role links keep working, so a live production is never cut off by a support action. The block screen shows which live scopes are affected. (Decision D4, accepted.)
 - **Delete:** soft delete for 30 days (restorable), then purge. Before deleting, staff choose per owned Show/Event: **transfer** to another account or **delete with the account**. Memberships in other scopes are removed. Audit records keep the account id, not the e-mail, after purge.
+- **Delete — as implemented (11c):** a Show placed in an Event is never deleted on its own (delete the Event, or transfer the Show); platform staff must be removed from staff before their account can be deleted; nobody deletes their own account here. The address stays reserved during the 30 days (sign-in links are not sent). **Restore** brings back the account, the memberships the deletion removed and the Shows/Events deleted with it; transfers made by the deletion are final. After purge, platform audit records about the account keep its id but no e-mail address.
 - **Ownership transfer:** target must be an existing account; the previous owner becomes Master member (or is removed — option in the dialog); both are notified by e-mail; audited.
 - **E-mail change:** new address must confirm; both addresses are notified.
 
@@ -141,7 +142,7 @@ All migrations additive; the worker gets purge jobs for deleted accounts and abu
 | -------- | -------------------------------------------------------------------------------------------- |
 | **11a** ✓ | Staff model, roles/capabilities, TOTP + recovery codes, platform session, step-up, bootstrap, Staff page |
 | **11b** ✓ | Portal shell (rail, V2 chrome), Dashboard, Accounts list/detail and account actions (sign out everywhere, block/unblock, e-mail change, impersonate) |
-| **11c**  | Shows/Events search + detail, ownership transfer, manual soft-delete/restore, **account deletion** (moved from 11b: it needs transfer and soft-delete per owned scope), Devices & access view, bulk revoke |
+| **11c** ✓ | Shows/Events search + detail, ownership transfer, manual soft-delete/restore, **account deletion** (moved from 11b: it needs transfer and soft-delete per owned scope), Devices & access view, bulk revoke |
 | **11d**  | Abuse signals, audit search/export, retention job                                             |
 | **11e**  | System (backups, outbox, warnings), Settings (maintenance banner, pause anonymous creation)   |
 | **11f**  | "MVP details" from V1.0 (§11), security review, E2E/a11y, docs                                |

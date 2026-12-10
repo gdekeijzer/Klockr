@@ -90,6 +90,7 @@ describe('V1.1 platform staff (ADR-0014)', () => {
       bootstrapAdmins: [OWNER],
       platform: store,
       accountAdmin: store,
+      scopeAdmin: store,
       lifecycle: new InMemoryLifecycle(),
     };
   });

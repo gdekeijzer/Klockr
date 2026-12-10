@@ -64,10 +64,12 @@ export interface LifecycleQueueRow {
   readonly kind: LifecycleScopeKind;
   readonly id: string;
   readonly title: string;
+  /** V1.1 slice 11c: saved scopes appear only when soft-deleted by staff. */
+  readonly ownership: 'anonymous' | 'account';
   readonly createdAt: EpochMs;
   readonly lastActiveAt: EpochMs;
-  /** Nominal expiry (an Event's is derived from its creation). */
-  readonly expiresAt: EpochMs;
+  /** Nominal expiry (an Event's is derived from its creation); null for a saved scope. */
+  readonly expiresAt: EpochMs | null;
   readonly deletedAt: EpochMs | null;
   /** Shows in an Event (1 for a Show). */
   readonly shows: number;
@@ -102,6 +104,16 @@ export interface LifecycleRepository {
   ): Promise<void>;
   /** Delete expired short-lived records per the retention policy. */
   purgeExpiredRecords(now: EpochMs, policy: RetentionPolicy): Promise<HousekeepingCounts>;
+  /**
+   * V1.1 slice 11c: Accounts deleted by staff whose retention has passed (D5, 30 days).
+   */
+  findPurgeableAccounts(now: EpochMs, limit: number): Promise<readonly LifecycleScopeRef[]>;
+  /**
+   * Hard-delete a deleted Account whose retention has passed (its sessions, memberships and
+   * invitations go with it); its e-mail address is erased from the platform audit records about
+   * it (the id stays). With the audit record, in one transaction.
+   */
+  purgeAccount(id: string, now: EpochMs, audit: PlatformAuditRecord): Promise<boolean>;
   /** Anonymous scopes near or past expiry, and soft-deleted ones, for the support portal. */
   listLifecycleQueue(now: EpochMs, limit: number): Promise<readonly LifecycleQueueRow[]>;
   findLifecycleScope(kind: LifecycleScopeKind, id: string): Promise<LifecycleQueueRow | null>;
@@ -167,6 +179,19 @@ export async function runAnonymousCleanup(
       deps.clock.now(),
       systemAudit(deps, 'lifecycle.purge', ref, { reason: 'retention_passed' }),
     );
+    if (done) purged += 1;
+  }
+  for (const ref of await deps.lifecycle.findPurgeableAccounts(deps.clock.now(), batch)) {
+    if (options.signal?.aborted) break;
+    const done = await deps.lifecycle.purgeAccount(ref.id, deps.clock.now(), {
+      id: deps.ids.uuid(),
+      at: deps.clock.now(),
+      adminAccountId: null,
+      adminEmail: SYSTEM_ACTOR_EMAIL,
+      action: 'lifecycle.account.purge',
+      target: { kind: 'account', id: ref.id },
+      details: { reason: 'retention_passed' },
+    });
     if (done) purged += 1;
   }
   return { softDeleted, skipped, purged };

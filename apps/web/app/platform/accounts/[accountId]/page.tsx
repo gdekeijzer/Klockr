@@ -1,12 +1,14 @@
 'use client';
 
-import type { SupportAccountDetail } from '@klockr/contracts';
+import type { AccountDeletionPlanItem, SupportAccountDetail } from '@klockr/contracts';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import {
   accountAction,
   ApiError,
+  deleteSupportAccount,
+  restoreSupportAccount,
   fetchSupportAccount,
   requestAccountEmailChange,
   startImpersonation,
@@ -16,7 +18,12 @@ import { message, sessionGone, time, usePlatform } from '../../platform-context'
 import styles from '../../platform.module.css';
 import { useStepUp } from '../../step-up';
 
-type Action = 'impersonate' | 'sign-out-everywhere' | 'block' | 'unblock' | 'email';
+type Action =
+  'impersonate' | 'sign-out-everywhere' | 'block' | 'unblock' | 'email' | 'delete' | 'restore';
+
+/** Per Show/Event the Account owns alone: delete it with the Account, or transfer it. */
+type Decision =
+  { readonly action: 'delete' } | { readonly action: 'transfer'; readonly toEmail: string };
 
 const LABEL: Record<Action, string> = {
   impersonate: 'Start impersonation',
@@ -24,6 +31,8 @@ const LABEL: Record<Action, string> = {
   block: 'Block account',
   unblock: 'Unblock account',
   email: 'Send confirmation link',
+  delete: 'Delete account',
+  restore: 'Restore account',
 };
 
 /**
@@ -40,6 +49,7 @@ export default function PlatformAccountPage() {
   const [action, setAction] = useState<Action | null>(null);
   const [reason, setReason] = useState('');
   const [email, setEmail] = useState('');
+  const [decisions, setDecisions] = useState<Record<string, Decision>>({});
   const { withStepUp, dialog } = useStepUp();
 
   const load = useCallback(() => {
@@ -56,12 +66,22 @@ export default function PlatformAccountPage() {
   const { account } = detail;
   const self = me.account?.id === account.id;
   const blocked = account.blockedAt !== null;
+  const deleted = account.deletedAt !== null;
   const owned = detail.scopes.filter((s) => s.role === 'owner');
+  const soleOwned = owned.filter((s) => s.soleOwner);
+  const plan = (): AccountDeletionPlanItem[] =>
+    soleOwned.map((s) => {
+      const d = decisions[`${s.kind}:${s.id}`] ?? { action: 'delete' };
+      return d.action === 'transfer'
+        ? { kind: s.kind, id: s.id, action: 'transfer', toEmail: d.toEmail }
+        : { kind: s.kind, id: s.id, action: 'delete' };
+    });
 
   const open = (next: Action) => {
     setAction(next);
     setReason('');
     setEmail('');
+    setDecisions({});
     setError(null);
     setNotice(null);
   };
@@ -82,10 +102,15 @@ export default function PlatformAccountPage() {
       );
       return;
     }
-    const run =
+    type Result = { ok: true } | { sessions: number } | { memberships: number; scopes: number };
+    const run: () => Promise<Result> =
       action === 'email'
         ? () => requestAccountEmailChange(account.id, email, reason)
-        : () => accountAction(account.id, action, reason);
+        : action === 'delete'
+          ? () => deleteSupportAccount(account.id, reason, plan())
+          : action === 'restore'
+            ? () => restoreSupportAccount(account.id, reason)
+            : () => accountAction(account.id, action, reason);
     withStepUp(run).then(
       (result) => {
         setAction(null);
@@ -96,7 +121,11 @@ export default function PlatformAccountPage() {
               ? `${String(result.sessions)} session(s) ended.`
               : action === 'block'
                 ? 'Account blocked. Its Shows and Events keep running.'
-                : 'Done.',
+                : action === 'delete'
+                  ? 'Account deleted. It can be restored for 30 days.'
+                  : action === 'restore' && 'memberships' in result
+                    ? `Account restored with ${String(result.memberships)} membership(s) and ${String(result.scopes)} Show(s)/Event(s).`
+                    : 'Done.',
         );
         // The refresh reloads this page's data too (and the dashboard counts).
         refresh();
@@ -118,6 +147,11 @@ export default function PlatformAccountPage() {
         {blocked && (
           <span className={styles.badgeDanger} data-testid="account-blocked">
             blocked
+          </span>
+        )}
+        {deleted && (
+          <span className={styles.badgeDanger} data-testid="account-deleted">
+            deleted
           </span>
         )}
         {detail.staff && (
@@ -150,6 +184,14 @@ export default function PlatformAccountPage() {
               </dd>
             </div>
           )}
+          {deleted && (
+            <div className={styles.wideStat}>
+              <dt>Deleted</dt>
+              <dd>
+                {time(account.deletedAt)} · removed for good {time(account.purgeAt)}
+              </dd>
+            </div>
+          )}
           {detail.pendingEmailChange && (
             <div className={styles.wideStat}>
               <dt>Address change waiting for confirmation</dt>
@@ -166,7 +208,7 @@ export default function PlatformAccountPage() {
         <section className={styles.panel} aria-label="Account actions">
           <span className="label">Actions</span>
           <div className={styles.actionsRow}>
-            {can('platform.impersonate') && !detail.staff && !blocked && (
+            {can('platform.impersonate') && !detail.staff && !blocked && !deleted && (
               <button
                 type="button"
                 className={home.secondary}
@@ -177,7 +219,7 @@ export default function PlatformAccountPage() {
                 Impersonate…
               </button>
             )}
-            {can('platform.access.revoke') && (
+            {can('platform.access.revoke') && !deleted && (
               <button
                 type="button"
                 className={home.secondary}
@@ -188,7 +230,7 @@ export default function PlatformAccountPage() {
                 Sign out everywhere…
               </button>
             )}
-            {can('platform.account.manage') && !blocked && (
+            {can('platform.account.manage') && !blocked && !deleted && (
               <button
                 type="button"
                 className={home.secondary}
@@ -200,6 +242,7 @@ export default function PlatformAccountPage() {
               </button>
             )}
             {can('platform.account.manage') &&
+              !deleted &&
               (blocked ? (
                 <button
                   type="button"
@@ -221,6 +264,17 @@ export default function PlatformAccountPage() {
                   Block…
                 </button>
               ))}
+            {can('platform.account.manage') && !detail.staff && (
+              <button
+                type="button"
+                className={home.secondary}
+                onClick={() => {
+                  open(deleted ? 'restore' : 'delete');
+                }}
+              >
+                {deleted ? 'Restore…' : 'Delete account…'}
+              </button>
+            )}
           </div>
           {dialog}
           {action && (
@@ -259,6 +313,72 @@ export default function PlatformAccountPage() {
                 </p>
               )}
               {action === 'unblock' && <p>The account can sign in again.</p>}
+              {action === 'restore' && (
+                <p>
+                  The account can sign in again; its memberships and the Shows/Events deleted with
+                  it come back. Shows/Events handed to another account stay there.
+                </p>
+              )}
+              {action === 'delete' && (
+                <>
+                  <p>
+                    The account can no longer sign in, its sessions end and its memberships are
+                    removed. It can be restored for 30 days, then it is removed for good. The
+                    account is told by e-mail.
+                  </p>
+                  {soleOwned.length > 0 && (
+                    <p>
+                      It is the only owner of {soleOwned.length} Show(s)/Event(s). Decide for each:
+                    </p>
+                  )}
+                  {soleOwned.map((s) => {
+                    const key = `${s.kind}:${s.id}`;
+                    const d = decisions[key] ?? { action: 'delete' };
+                    return (
+                      <div
+                        key={key}
+                        className={`${styles.form} ${styles.fullRow}`}
+                        data-testid="deletion-decision"
+                      >
+                        <strong>{s.title}</strong>
+                        <select
+                          className={home.textInput}
+                          aria-label={`Decision for ${s.title}`}
+                          value={d.action}
+                          onChange={(e) => {
+                            setDecisions({
+                              ...decisions,
+                              [key]:
+                                e.target.value === 'transfer'
+                                  ? { action: 'transfer', toEmail: '' }
+                                  : { action: 'delete' },
+                            });
+                          }}
+                        >
+                          <option value="delete">Delete with the account</option>
+                          <option value="transfer">Transfer to another account</option>
+                        </select>
+                        {d.action === 'transfer' && (
+                          <input
+                            className={home.textInput}
+                            type="email"
+                            required
+                            value={d.toEmail}
+                            placeholder="new owner e-mail"
+                            aria-label={`New owner of ${s.title}`}
+                            onChange={(e) => {
+                              setDecisions({
+                                ...decisions,
+                                [key]: { action: 'transfer', toEmail: e.target.value },
+                              });
+                            }}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </>
+              )}
               {action === 'email' && (
                 <>
                   <p>
@@ -324,9 +444,12 @@ export default function PlatformAccountPage() {
         <ul className={styles.list}>
           {detail.scopes.map((s) => (
             <li key={`${s.kind}-${s.id}`} className={styles.row} data-testid="account-scope-row">
-              <strong>{s.title}</strong>
+              <Link className={styles.rowLink} href={`/platform/shows/${s.kind}/${s.id}`}>
+                {s.title}
+              </Link>
               <span className={styles.muted}>
                 {s.kind === 'event' ? 'Event' : 'Show'} · {s.role}
+                {s.role === 'owner' && s.soleOwner ? ' (only owner)' : ''}
                 {s.eventName ? ` · in ${s.eventName}` : ''}
               </span>
               <span className={styles.mono}>{s.id.slice(0, 8)}</span>

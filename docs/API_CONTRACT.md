@@ -273,3 +273,18 @@ All behind the platform session (slice 11a); every action needs a `reason` (5–
 - `POST …/email` `{ email, reason }` (`platform.account.manage`, step-up) → 202; a single-use link (24 h, `klc_` token in the URL fragment) goes to the new address. 400 when the address is in use.
 - `POST /api/v1/account/email-change/confirm` `{ token }` (public; rate-limited) → `{ email }`; the old address is told. 403 `expired` for used, replaced or expired links.
 - A blocked Account gets no magic link (silently), cannot complete a sign-in or accept an invitation (403 `forbidden`), and cannot be impersonated.
+
+## Implemented in V1.1 — slice 11c (Shows/Events, access, account deletion)
+
+Behind the platform session; every action needs a `reason` (5–200 characters) and is audited.
+
+- `GET /api/v1/platform/scopes?query=&kind=all|show|event&state=all|claimed|anonymous|deleted&offset=` → `{ scopes: [{ kind, id, title, ownership, eventId, eventName, owners, createdAt, lastActiveAt, expiresAt, deletedAt }], total }` (title/name contains, exact id, or owner e-mail contains; 50 per page).
+- `GET /api/v1/platform/scopes/:kind/:id` → `{ scope, counts: { queues, items, boards, rooms, runningTimers }, shows, devices: [{ id, name, boardName, createdAt, lastSeenAt, revokedAt, online }], grants, audit, purgeAt }`; the view is audited (`support.scope.view`). Grants now carry `accountId`.
+- `POST …/scopes/:kind/:id/delete` · `…/restore` `{ reason }` (`platform.lifecycle`, step-up). Delete: a standalone Show or an Event with its Shows becomes unreachable at once (open connections close); 400 for a Show inside an Event. Restore within 30 days.
+- `POST …/scopes/:kind/:id/transfer` `{ fromAccountId, toEmail, previousOwner: master|remove, reason }` (`platform.ownership.transfer`, step-up). Saved scopes only; the new owner must be an existing account that can sign in; 409 when the owners changed meanwhile.
+- `POST …/scopes/:kind/:id/revoke-all` `{ type, reason }` (`platform.access.revoke`) → `{ revoked }`; `type` is a grant kind or `device`.
+- `POST /api/v1/platform/devices/:deviceId/revoke` `{ reason }` (`platform.access.revoke`).
+- `GET /api/v1/platform/access?type=&status=active|expired|revoked|all&query=&offset=` → `{ rows: [{ type, id, label, role, scope: { kind, id, title }, accountEmail, createdAt, expiresAt, revokedAt, lastSeenAt, active }], total }`. Never secrets.
+- `POST /api/v1/platform/accounts/:accountId/delete` `{ reason, plan: [{ kind, id, action: 'delete' } | { kind, id, action: 'transfer', toEmail }] }` (`platform.account.manage`, step-up): one decision per Show/Event the account owns alone (400 otherwise); never oneself or staff.
+- `POST /api/v1/platform/accounts/:accountId/restore` `{ reason }` → `{ memberships, scopes }`.
+- `GET /api/v1/platform/accounts?status=deleted`; account detail gains `account.deletedAt`, `account.purgeAt` and `scopes[].soleOwner`. The lifecycle queue gains `ownership` (saved scopes deleted by staff) and a nullable `expiresAt`.

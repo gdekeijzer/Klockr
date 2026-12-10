@@ -169,4 +169,10 @@ Rules:
 
 - Blocked Account (staff action, D4): cannot sign in (no magic link is sent, a pending link is refused, invitations cannot be accepted), all its sessions end; its Shows/Events keep running. Unblocking restores sign-in.
 - Sign-in address change by staff: the new address confirms at `/account/email#token=…`; only then the Account's address changes and the old address is told. A block or a newer request cancels a pending change.
-- Account deletion follows in slice 11c (with ownership transfer).
+- Account deletion: see slice 11c below.
+
+## Implemented in V1.1 — slice 11c
+
+- **Account deletion by staff (D5):** soft delete for 30 days — the account cannot sign in (no link is sent), its sessions end, its memberships are revoked. Every Show/Event it owns alone is first transferred to another account or soft-deleted with it. Restore within 30 days undoes the deletion (memberships, scopes deleted with it); transfers are final. The worker purges the account after 30 days.
+- **Saved Shows/Events** can now be soft-deleted by staff (same 30-day restore window and purge as the anonymous cleanup); a Show inside an Event only together with its Event.
+- **Ownership transfer** by staff moves the owner grant; the previous owner keeps Master or loses access; both are told by e-mail.

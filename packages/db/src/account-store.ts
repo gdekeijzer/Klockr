@@ -87,6 +87,7 @@ export function accountFromRow(row: typeof accounts.$inferSelect): Account {
     lastLoginAt: toMsOrNull(row.lastLoginAt),
     blockedAt: toMsOrNull(row.blockedAt),
     blockedReason: row.blockedReason,
+    deletedAt: row.deletedAt?.getTime() ?? null,
   };
 }
 
@@ -296,7 +297,8 @@ export class PgAccountStore
         ? await this.db
             .select({ id: shows.id, title: shows.title, eventId: shows.eventId })
             .from(shows)
-            .where(inArray(shows.id, showIds))
+            // V1.1 slice 11c: a soft-deleted scope is not listed (restorable by staff only).
+            .where(and(inArray(shows.id, showIds), isNull(shows.deletedAt)))
         : [];
     const eventIds = [
       ...grants.flatMap((g) => (g.eventId ? [g.eventId] : [])),
@@ -307,7 +309,7 @@ export class PgAccountStore
         ? await this.db
             .select({ id: events.id, name: events.name })
             .from(events)
-            .where(inArray(events.id, eventIds))
+            .where(and(inArray(events.id, eventIds), isNull(events.deletedAt)))
         : [];
     const showById = new Map(showRows.map((s) => [s.id, s]));
     const eventById = new Map(eventRows.map((e) => [e.id, e]));

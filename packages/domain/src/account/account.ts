@@ -19,11 +19,26 @@ export interface Account {
    */
   readonly blockedAt?: EpochMs | null | undefined;
   readonly blockedReason?: string | null | undefined;
+  /**
+   * V1.1 slice 11c: deleted by platform staff (D5). Restorable for 30 days, then purged. Absent
+   * = not deleted.
+   */
+  readonly deletedAt?: EpochMs | null | undefined;
 }
 
 /** V1.1: blocked by platform staff. */
 export function isAccountBlocked(account: Pick<Account, 'blockedAt'>): boolean {
   return account.blockedAt !== null && account.blockedAt !== undefined;
+}
+
+/** V1.1 slice 11c: deleted by platform staff (within its 30-day restore window). */
+export function isAccountDeleted(account: Pick<Account, 'deletedAt'>): boolean {
+  return account.deletedAt !== null && account.deletedAt !== undefined;
+}
+
+/** Neither blocked nor deleted: may sign in, hold sessions and be impersonated. */
+export function canAccountSignIn(account: Pick<Account, 'blockedAt' | 'deletedAt'>): boolean {
+  return !isAccountBlocked(account) && !isAccountDeleted(account);
 }
 
 /** Magic link validity. Short by design (docs/SECURITY_MODEL.md). */

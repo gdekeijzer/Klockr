@@ -1,5 +1,16 @@
 # Changelog
 
+## V1.1 slice 11c — 2026-12-10 — Shows/Events, access view, account deletion
+
+- domain: `scope-admin` (`checkScopeDeletion`, `checkOwnershipTransfer`, `checkAccountDeletion`); `Account.deletedAt`, `isAccountDeleted`, `canAccountSignIn`;
+- application: scope-admin service (`listScopes`, `getScopeDetail`, `softDeleteScope`, `restoreScope`, `transferOwnership`, `revokeAllAccess`, `revokeDeviceAsSupport`, `listAccess`); `deleteAccount` / `restoreAccount`; deleted accounts refused at every sign-in path; worker purges deleted accounts after 30 days; event `scopes.deleted`; port `ScopeAdminRepository`;
+- contracts: scope list/detail, transfer, revoke-all, access list, account deletion plan; grants carry `accountId`; lifecycle rows carry `ownership`;
+- db: migration `0016_scope_admin`; `PgScopeAdminStore`; saved scopes can be soft-deleted; restore keeps a saved Show non-expiring;
+- server: `/api/v1/platform/scopes…`, `/platform/devices/:id/revoke`, `/platform/access`, `/platform/accounts/:id/delete|restore`; realtime closes the connections of deleted scopes;
+- web: Shows & Events list and Show/Event page, Access page, account deletion with per-scope decisions and restore, deleted accounts in Lifecycle;
+- tests: 583 unit/component, 43 PostgreSQL integration, 20 Playwright E2E;
+- docs: V1_1_PLATFORM_ADMIN, ADMIN_PORTAL, API_CONTRACT, DATA_MODEL, SECURITY_MODEL, IDENTITY_AUTH_LIFECYCLE, OPEN_QUESTIONS.
+
 ## V1.1 slice 11b — 2026-12-10 — portal shell, dashboard, accounts
 
 - domain: `account-admin` (`checkAccountAction`, `normalizeStaffReason`, e-mail change request rules, `EMAIL_CHANGE_TTL_MS`); `Account.blockedAt/blockedReason`, `isAccountBlocked`;

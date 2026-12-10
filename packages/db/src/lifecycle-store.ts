@@ -19,6 +19,7 @@ import { and, eq, inArray, isNotNull, isNull, lt, lte, or, sql, type SQL } from 
 import { platformAuditRow } from './account-store';
 import type { Database } from './client';
 import {
+  accounts,
   accountSessions,
   platformSessions,
   devicePairings,
@@ -211,7 +212,8 @@ export class PgLifecycleStore implements LifecycleRepository {
     const fresh = {
       deletedAt: null,
       lastActiveAt: toDate(now),
-      expiresAt: sql`greatest(${shows.expiresAt}, ${toDate(minExpiry)})`,
+      // A saved Show never expires (null); an anonymous one gets a fresh lifetime.
+      expiresAt: sql`case when ${shows.ownership} = 'anonymous' then greatest(${shows.expiresAt}, ${toDate(minExpiry)}) end`,
     };
     return this.db.transaction(async (tx) => {
       if (ref.kind === 'show') {
@@ -238,6 +240,38 @@ export class PgLifecycleStore implements LifecycleRepository {
         .update(shows)
         .set(fresh)
         .where(and(eq(shows.eventId, ref.id), eq(shows.deletedAt, event.deletedAt)));
+      await tx.insert(platformAuditEvents).values(platformAuditRow(audit));
+      return true;
+    });
+  }
+
+  async findPurgeableAccounts(now: EpochMs, limit: number): Promise<readonly LifecycleScopeRef[]> {
+    const rows = await this.db
+      .select({ id: accounts.id, title: accounts.email })
+      .from(accounts)
+      .where(lte(accounts.deletedAt, toDate(purgeCutoff(now))))
+      .limit(limit);
+    // `kind` is not meaningful for an Account; the worker only uses the id.
+    return rows.map((r) => ({ kind: 'show' as const, id: r.id, title: '' }));
+  }
+
+  async purgeAccount(id: string, now: EpochMs, audit: PlatformAuditRecord): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      // Cascades: sessions, platform sessions, member grants, invitations sent, e-mail changes.
+      const done = await tx
+        .delete(accounts)
+        .where(and(eq(accounts.id, id), lte(accounts.deletedAt, toDate(purgeCutoff(now)))))
+        .returning({ id: accounts.id });
+      if (done.length === 0) return false;
+      // Keep the id, not the address (D5): erase e-mail addresses from records about it.
+      await tx
+        .update(platformAuditEvents)
+        .set({
+          details: sql`${platformAuditEvents.details} - 'email' - 'from' - 'to' - 'newEmail'`,
+        })
+        .where(
+          and(eq(platformAuditEvents.targetKind, 'account'), eq(platformAuditEvents.targetId, id)),
+        );
       await tx.insert(platformAuditEvents).values(platformAuditRow(audit));
       return true;
     });
@@ -337,9 +371,11 @@ export class PgLifecycleStore implements LifecycleRepository {
       .from(shows)
       .where(
         and(
-          eq(shows.ownership, 'anonymous'),
           isNull(shows.eventId),
-          or(isNotNull(shows.deletedAt), lte(shows.expiresAt, warnFrom)),
+          or(
+            isNotNull(shows.deletedAt),
+            and(eq(shows.ownership, 'anonymous'), lte(shows.expiresAt, warnFrom)),
+          ),
         ),
       )
       .orderBy(sql`${shows.deletedAt} desc nulls last`, shows.expiresAt)
@@ -348,9 +384,9 @@ export class PgLifecycleStore implements LifecycleRepository {
       .select(eventColumns)
       .from(events)
       .where(
-        and(
-          eq(events.ownership, 'anonymous'),
-          or(isNotNull(events.deletedAt), sql`${events.createdAt} + ${TTL} <= ${warnFrom}`),
+        or(
+          isNotNull(events.deletedAt),
+          and(eq(events.ownership, 'anonymous'), sql`${events.createdAt} + ${TTL} <= ${warnFrom}`),
         ),
       )
       .orderBy(sql`${events.deletedAt} desc nulls last`, events.createdAt)
@@ -367,15 +403,57 @@ export class PgLifecycleStore implements LifecycleRepository {
       const [row] = await this.db
         .select(showColumns)
         .from(shows)
-        .where(and(eq(shows.id, id), eq(shows.ownership, 'anonymous')));
+        .where(
+          and(eq(shows.id, id), or(eq(shows.ownership, 'anonymous'), isNotNull(shows.deletedAt))),
+        );
       return row ? showQueueRow(row) : null;
     }
     const [row] = await this.db
       .select(eventColumns)
       .from(events)
-      .where(and(eq(events.id, id), eq(events.ownership, 'anonymous')));
+      .where(
+        and(eq(events.id, id), or(eq(events.ownership, 'anonymous'), isNotNull(events.deletedAt))),
+      );
     return row ? eventQueueRow(row) : null;
   }
+}
+
+/**
+ * V1.1 slice 11c: restore a scope soft-deleted at exactly `deletedAt` (with an Account deletion);
+ * a scope deleted at another moment (cleanup, staff) stays deleted. True when restored.
+ */
+export async function restoreScopeTx(
+  tx: Tx,
+  scope: { readonly kind: 'show' | 'event'; readonly id: string },
+  now: EpochMs,
+  deletedAt: EpochMs,
+): Promise<boolean> {
+  const when = toDate(deletedAt);
+  const fresh = {
+    deletedAt: null,
+    lastActiveAt: toDate(now),
+    expiresAt: sql`case when ${shows.ownership} = 'anonymous' then greatest(${shows.expiresAt}, ${toDate(now + ANONYMOUS_SHOW_TTL_MS)}) end`,
+  };
+  if (scope.kind === 'show') {
+    const done = await tx
+      .update(shows)
+      .set(fresh)
+      .where(and(eq(shows.id, scope.id), isNull(shows.eventId), eq(shows.deletedAt, when)))
+      .returning({ id: shows.id });
+    return done.length > 0;
+  }
+  await lockEvent(tx, scope.id);
+  const done = await tx
+    .update(events)
+    .set({ deletedAt: null, lastActiveAt: toDate(now) })
+    .where(and(eq(events.id, scope.id), eq(events.deletedAt, when)))
+    .returning({ id: events.id });
+  if (done.length === 0) return false;
+  await tx
+    .update(shows)
+    .set(fresh)
+    .where(and(eq(shows.eventId, scope.id), eq(shows.deletedAt, when)));
+  return true;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -388,6 +466,7 @@ async function lockEvent(tx: Tx, eventId: string): Promise<void> {
 const showColumns = {
   id: shows.id,
   title: shows.title,
+  ownership: shows.ownership,
   createdAt: shows.createdAt,
   lastActiveAt: shows.lastActiveAt,
   expiresAt: shows.expiresAt,
@@ -397,15 +476,20 @@ const showColumns = {
 const eventColumns = {
   id: events.id,
   title: events.name,
+  ownership: events.ownership,
   createdAt: events.createdAt,
   lastActiveAt: events.lastActiveAt,
   deletedAt: events.deletedAt,
   shows: sql<number>`(select count(*)::int from ${shows} s where s.event_id = ${events.id})`,
 };
 
+const ownershipOf = (o: string) =>
+  o === 'account' ? ('account' as const) : ('anonymous' as const);
+
 function showQueueRow(r: {
   id: string;
   title: string;
+  ownership: string;
   createdAt: Date;
   lastActiveAt: Date;
   expiresAt: Date | null;
@@ -415,9 +499,10 @@ function showQueueRow(r: {
     kind: 'show',
     id: r.id,
     title: r.title,
+    ownership: ownershipOf(r.ownership),
     createdAt: r.createdAt.getTime(),
     lastActiveAt: r.lastActiveAt.getTime(),
-    expiresAt: (r.expiresAt ?? r.createdAt).getTime(),
+    expiresAt: r.ownership === 'anonymous' ? (r.expiresAt ?? r.createdAt).getTime() : null,
     deletedAt: r.deletedAt?.getTime() ?? null,
     shows: 1,
   };
@@ -426,6 +511,7 @@ function showQueueRow(r: {
 function eventQueueRow(r: {
   id: string;
   title: string;
+  ownership: string;
   createdAt: Date;
   lastActiveAt: Date;
   deletedAt: Date | null;
@@ -435,9 +521,10 @@ function eventQueueRow(r: {
     kind: 'event',
     id: r.id,
     title: r.title,
+    ownership: ownershipOf(r.ownership),
     createdAt: r.createdAt.getTime(),
     lastActiveAt: r.lastActiveAt.getTime(),
-    expiresAt: r.createdAt.getTime() + ANONYMOUS_SHOW_TTL_MS,
+    expiresAt: r.ownership === 'anonymous' ? r.createdAt.getTime() + ANONYMOUS_SHOW_TTL_MS : null,
     deletedAt: r.deletedAt?.getTime() ?? null,
     shows: r.shows,
   };

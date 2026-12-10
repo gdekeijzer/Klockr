@@ -32,9 +32,24 @@ import {
   unblockAccount,
   searchSupportShows,
   startImpersonation,
+  deleteAccount,
+  getScopeDetail,
+  listAccess,
+  listScopes,
+  restoreAccount,
+  restoreScope,
+  revokeAllAccess,
+  revokeDeviceAsSupport,
+  softDeleteScope,
+  transferOwnership,
   type AppError,
 } from '@klockr/application';
 import {
+  deleteAccountRequestSchema,
+  platformAccessQuerySchema,
+  platformScopesQuerySchema,
+  revokeAllRequestSchema,
+  transferOwnershipRequestSchema,
   changeEmailRequestSchema,
   confirmEmailChangeRequestSchema,
   staffReasonRequestSchema,
@@ -336,6 +351,120 @@ export function registerPlatformRoutes(app: FastifyInstance, options: ApiOptions
       return result.ok ? result.value : fail(reply, result.error);
     },
   );
+
+  app.post('/api/v1/platform/accounts/:accountId/delete', async (request, reply) => {
+    const params = accountParams.safeParse(request.params);
+    if (!params.success) return badRequest(reply, params.error);
+    const body = deleteAccountRequestSchema.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    const admin = await staffOf(request, reply);
+    if (!admin) return reply;
+    const result = await deleteAccount(
+      admin,
+      { accountId: params.data.accountId, ...body.data },
+      services,
+    );
+    return result.ok ? { ok: true } : fail(reply, result.error);
+  });
+
+  app.post('/api/v1/platform/accounts/:accountId/restore', async (request, reply) => {
+    const params = accountParams.safeParse(request.params);
+    if (!params.success) return badRequest(reply, params.error);
+    const body = staffReasonRequestSchema.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    const admin = await staffOf(request, reply);
+    if (!admin) return reply;
+    const result = await restoreAccount(
+      admin,
+      { accountId: params.data.accountId, reason: body.data.reason },
+      services,
+    );
+    return result.ok ? result.value : fail(reply, result.error);
+  });
+
+  // --- Shows/Events and access (V1.1 slice 11c) ------------------------------------------------
+
+  app.get('/api/v1/platform/scopes', async (request, reply) => {
+    const query = platformScopesQuerySchema.safeParse(request.query);
+    if (!query.success) return badRequest(reply, query.error);
+    const admin = await staffOf(request, reply);
+    if (!admin) return reply;
+    const result = await listScopes(admin, query.data, services);
+    return result.ok ? result.value : fail(reply, result.error);
+  });
+
+  const scopeParams = z.object({ kind: z.enum(['show', 'event']), id: idSchema });
+
+  app.get('/api/v1/platform/scopes/:kind/:id', async (request, reply) => {
+    const params = scopeParams.safeParse(request.params);
+    if (!params.success) return badRequest(reply, params.error);
+    const admin = await staffOf(request, reply);
+    if (!admin) return reply;
+    const result = await getScopeDetail(admin, params.data, services);
+    return result.ok ? result.value : fail(reply, result.error);
+  });
+
+  for (const [action, run] of [
+    ['delete', softDeleteScope],
+    ['restore', restoreScope],
+  ] as const) {
+    app.post(`/api/v1/platform/scopes/:kind/:id/${action}`, async (request, reply) => {
+      const params = scopeParams.safeParse(request.params);
+      if (!params.success) return badRequest(reply, params.error);
+      const body = staffReasonRequestSchema.safeParse(request.body);
+      if (!body.success) return badRequest(reply, body.error);
+      const admin = await staffOf(request, reply);
+      if (!admin) return reply;
+      const result = await run(admin, { ...params.data, reason: body.data.reason }, services);
+      return result.ok ? { ok: true } : fail(reply, result.error);
+    });
+  }
+
+  app.post('/api/v1/platform/scopes/:kind/:id/transfer', async (request, reply) => {
+    const params = scopeParams.safeParse(request.params);
+    if (!params.success) return badRequest(reply, params.error);
+    const body = transferOwnershipRequestSchema.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    const admin = await staffOf(request, reply);
+    if (!admin) return reply;
+    const result = await transferOwnership(admin, { ...params.data, ...body.data }, services);
+    return result.ok ? { ok: true } : fail(reply, result.error);
+  });
+
+  app.post('/api/v1/platform/scopes/:kind/:id/revoke-all', async (request, reply) => {
+    const params = scopeParams.safeParse(request.params);
+    if (!params.success) return badRequest(reply, params.error);
+    const body = revokeAllRequestSchema.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    const admin = await staffOf(request, reply);
+    if (!admin) return reply;
+    const result = await revokeAllAccess(admin, { ...params.data, ...body.data }, services);
+    return result.ok ? result.value : fail(reply, result.error);
+  });
+
+  app.post('/api/v1/platform/devices/:deviceId/revoke', async (request, reply) => {
+    const params = z.object({ deviceId: idSchema }).safeParse(request.params);
+    if (!params.success) return badRequest(reply, params.error);
+    const body = staffReasonRequestSchema.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    const admin = await staffOf(request, reply);
+    if (!admin) return reply;
+    const result = await revokeDeviceAsSupport(
+      admin,
+      { deviceId: params.data.deviceId, reason: body.data.reason },
+      services,
+    );
+    return result.ok ? { ok: true } : fail(reply, result.error);
+  });
+
+  app.get('/api/v1/platform/access', async (request, reply) => {
+    const query = platformAccessQuerySchema.safeParse(request.query);
+    if (!query.success) return badRequest(reply, query.error);
+    const admin = await staffOf(request, reply);
+    if (!admin) return reply;
+    const result = await listAccess(admin, query.data, services);
+    return result.ok ? result.value : fail(reply, result.error);
+  });
 
   app.get('/api/v1/platform/shows', async (request, reply) => {
     const query = queryParams.safeParse(request.query);

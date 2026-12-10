@@ -212,6 +212,13 @@ export class RealtimeHub implements EventPublisher, DevicePresence {
         // V1.1: signed out everywhere or blocked — the Account's own connections end.
         this.#cutOff(accessRoom({ kind: 'user', id: event.accountId }), 'access_revoked');
         return;
+      case 'scopes.deleted':
+        // V1.1 slice 11c: a soft-deleted Show/Event is unreachable; its connections end.
+        for (const id of event.effect.showIds) this.#cutOff(operatorRoom(id), 'access_revoked');
+        for (const id of event.effect.eventIds) this.#cutOff(eventRoom(id), 'access_revoked');
+        for (const id of event.effect.boardIds) this.#cutOff(boardRoom(id), 'access_revoked');
+        for (const id of event.effect.deviceIds) this.#cutOff(deviceRoom(id), 'access_revoked');
+        return;
       case 'access.changed':
         for (const accountId of event.accountIds) {
           const sockets = await io.in(accessRoom({ kind: 'user', id: accountId })).fetchSockets();

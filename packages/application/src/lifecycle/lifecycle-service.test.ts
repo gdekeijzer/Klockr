@@ -16,6 +16,7 @@ const T0 = Date.UTC(2026, 11, 1, 9, 0);
 function show(id: string, over: Partial<{ lastActiveAt: number; deletedAt: number | null }> = {}) {
   return {
     kind: 'show' as const,
+    ownership: 'anonymous' as const,
     id,
     title: `Show ${id}`,
     createdAt: T0,

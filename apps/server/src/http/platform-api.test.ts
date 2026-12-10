@@ -12,6 +12,9 @@ import {
   supportAccountDetailSchema,
   supportAccountsResponseSchema,
   confirmEmailChangeResponseSchema,
+  platformAccessResponseSchema,
+  platformScopeDetailSchema,
+  platformScopesResponseSchema,
 } from '@klockr/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { base32Decode, hotp } from '../infra/totp';
@@ -279,6 +282,7 @@ describe('M7 platform lifecycle HTTP API', () => {
     const now = server.services.clock.now();
     lifecycle.add({
       kind: 'show',
+      ownership: 'anonymous',
       id,
       title: 'Forgotten timer',
       createdAt: now - 30 * 86_400_000,
@@ -587,5 +591,91 @@ describe('V1.1 slice 11b: accounts HTTP API', () => {
         })
       ).json(),
     ).toEqual({ sessions: 0 });
+  });
+});
+
+describe('V1.1 slice 11c: Shows/Events, access and account deletion HTTP API', () => {
+  it('searches, inspects, transfers, revokes, deletes/restores Shows and deletes an account', async () => {
+    server = await startTestServer({ platformAdmins: [ADMIN] });
+    const s = server;
+    const { showId, session: jan } = await claimedShow(s);
+    const piet = await login(s, 'piet@example.com');
+    const admin = await staffLogin(s, ADMIN);
+    const call = (method: 'GET' | 'POST', url: string, payload?: object, cookie = admin) =>
+      s.app.inject({ method, url, headers: { cookie }, ...(payload ? { payload } : {}) });
+
+    const found = platformScopesResponseSchema.parse(
+      (await call('GET', '/api/v1/platform/scopes?query=jan@&kind=show&state=claimed')).json(),
+    );
+    expect(found.scopes.map((x) => x.id)).toEqual([showId]);
+    expect((await call('GET', '/api/v1/platform/scopes?state=nope')).statusCode).toBe(400);
+    const base = `/api/v1/platform/scopes/show/${showId}`;
+    const detail = platformScopeDetailSchema.parse((await call('GET', base)).json());
+    expect(detail.scope.owners).toEqual(['jan@example.com']);
+    expect(detail.counts.queues).toBe(1);
+
+    const accounts = supportAccountsResponseSchema.parse(
+      (await call('GET', '/api/v1/platform/accounts?query=jan@')).json(),
+    );
+    const janId = must(accounts.accounts[0]).id;
+    expect(
+      (
+        await call('POST', `${base}/transfer`, {
+          fromAccountId: janId,
+          toEmail: 'piet@example.com',
+          previousOwner: 'master',
+          reason: 'Customer moved 9',
+        })
+      ).statusCode,
+    ).toBe(200);
+    const after = platformScopeDetailSchema.parse((await call('GET', base)).json());
+    expect(after.scope.owners).toEqual(['piet@example.com']);
+
+    const revoked = await call('POST', `${base}/revoke-all`, {
+      type: 'role_link',
+      reason: 'Leaked links 9',
+    });
+    expect(revoked.json()).toEqual({ revoked: 0 });
+    const access = platformAccessResponseSchema.parse(
+      (await call('GET', `/api/v1/platform/access?type=member&query=${showId}`)).json(),
+    );
+    expect(access.rows.map((r) => r.role).sort()).toEqual(['master', 'owner']);
+
+    // Soft delete: the Show is unreachable for its members; restore brings it back.
+    expect((await call('POST', `${base}/delete`, { reason: 'Abuse 9 9' })).statusCode).toBe(200);
+    const operator = () =>
+      s.app.inject({
+        method: 'GET',
+        url: `/api/v1/shows/${showId}/state`,
+        headers: { cookie: jan },
+      });
+    expect((await operator()).statusCode).toBeGreaterThanOrEqual(400);
+    expect((await call('POST', `${base}/restore`, { reason: 'Mistake 9' })).statusCode).toBe(200);
+
+    // Delete piet (sole owner now): needs a decision; transfer back to jan.
+    const pietId = must(
+      supportAccountsResponseSchema.parse(
+        (await call('GET', '/api/v1/platform/accounts?query=piet@')).json(),
+      ).accounts[0],
+    ).id;
+    const del = `/api/v1/platform/accounts/${pietId}/delete`;
+    expect((await call('POST', del, { reason: 'GDPR request 9', plan: [] })).statusCode).toBe(400);
+    expect(
+      (
+        await call('POST', del, {
+          reason: 'GDPR request 9',
+          plan: [{ kind: 'show', id: showId, action: 'transfer', toEmail: 'jan@example.com' }],
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(await me(s, piet)).toBe(401);
+    const gone = supportAccountDetailSchema.parse(
+      (await call('GET', `/api/v1/platform/accounts/${pietId}`)).json(),
+    );
+    expect(gone.account.deletedAt).not.toBeNull();
+    const restored = await call('POST', `/api/v1/platform/accounts/${pietId}/restore`, {
+      reason: 'Mistake 9 9',
+    });
+    expect(restored.statusCode).toBe(200);
   });
 });

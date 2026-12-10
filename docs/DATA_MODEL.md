@@ -228,6 +228,11 @@ Additive.
 - Loaders (`getShow`, `loadShowAggregate`, `loadEvent`) and credential lookups (`findByTokenHash`, `findDeviceByCredentialHash`) ignore soft-deleted scopes.
 - Platform audit records may have no admin (`admin_account_id` null, `admin_email = 'system:worker'`) for automatic cleanup.
 
+## Implemented in V1.1 — slice 11c (migration `0016_scope_admin`)
+
+- `accounts`: `deleted_at` (staff deletion, purged by the worker after 30 days), `deletion` (jsonb: the member grants and scopes the deletion revoked/deleted, for restore).
+- `shows` / `events`: the checks `*_deleted_anonymous_check` are dropped — saved scopes can be soft-deleted by staff too (same `deleted_at`, same 30-day purge).
+
 ## Implemented in V1.1 — slice 11b (migration `0015_account_admin`)
 
 - `accounts`: `blocked_at`, `blocked_reason` (block by platform staff).

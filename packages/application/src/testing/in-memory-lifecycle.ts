@@ -20,6 +20,8 @@ import type {
 export class InMemoryLifecycle implements LifecycleRepository {
   readonly scopes = new Map<string, LifecycleQueueRow>();
   readonly audit: PlatformAuditRecord[] = [];
+  /** V1.1 slice 11c: deleted Accounts (id -> deletedAt). */
+  readonly deletedAccounts = new Map<string, EpochMs>();
   readonly activity: { showIds: string[]; eventIds: string[]; at: EpochMs }[] = [];
   /** Simulates activity committed between selection and deletion. */
   touchBeforeDelete = new Set<string>();
@@ -29,7 +31,11 @@ export class InMemoryLifecycle implements LifecycleRepository {
   }
 
   #eligible(row: LifecycleQueueRow, now: EpochMs): boolean {
-    return isCleanupEligible({ ownership: 'anonymous', ...row }, now);
+    return (
+      row.ownership === 'anonymous' &&
+      row.expiresAt !== null &&
+      isCleanupEligible({ ...row, ownership: 'anonymous', expiresAt: row.expiresAt }, now)
+    );
   }
 
   findCleanupCandidates(now: EpochMs, limit: number): Promise<readonly LifecycleScopeRef[]> {
@@ -82,8 +88,28 @@ export class InMemoryLifecycle implements LifecycleRepository {
       ...row,
       deletedAt: null,
       lastActiveAt: now,
-      expiresAt: row.kind === 'show' ? Math.max(row.expiresAt, minExpiry) : row.expiresAt,
+      expiresAt:
+        row.kind === 'show' && row.expiresAt !== null
+          ? Math.max(row.expiresAt, minExpiry)
+          : row.expiresAt,
     });
+    this.audit.push(audit);
+    return Promise.resolve(true);
+  }
+
+  findPurgeableAccounts(now: EpochMs, limit: number): Promise<readonly LifecycleScopeRef[]> {
+    return Promise.resolve(
+      [...this.deletedAccounts.entries()]
+        .filter(([, at]) => at <= purgeCutoff(now))
+        .slice(0, limit)
+        .map(([id]) => ({ kind: 'show' as const, id, title: '' })),
+    );
+  }
+
+  purgeAccount(id: string, now: EpochMs, audit: PlatformAuditRecord): Promise<boolean> {
+    const at = this.deletedAccounts.get(id);
+    if (at === undefined || at > purgeCutoff(now)) return Promise.resolve(false);
+    this.deletedAccounts.delete(id);
     this.audit.push(audit);
     return Promise.resolve(true);
   }

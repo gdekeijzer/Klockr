@@ -7,7 +7,7 @@ import type {
 } from '@klockr/contracts';
 import {
   acceptInvitation,
-  isAccountBlocked,
+  canAccountSignIn,
   AccountId,
   ACCOUNT_SESSION_TTL_MS,
   checkMemberChange,
@@ -329,7 +329,7 @@ export async function acceptMemberInvitation(
     );
   }
   const existing = await deps.accounts.findAccountByEmail(invitation.email);
-  if (existing && isAccountBlocked(existing)) return blockedAccountError();
+  if (existing && !canAccountSignIn(existing)) return blockedAccountError(existing);
   const issued = deps.tokens.issue('session');
   const scope = { showId: invitation.showId, eventId: invitation.eventId };
   const completed = await deps.invitations.completeInvitation(

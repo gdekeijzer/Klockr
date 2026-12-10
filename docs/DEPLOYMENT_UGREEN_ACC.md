@@ -227,3 +227,11 @@ No configuration change.
 1. Pull and redeploy. `migrate` applies `0015_account_admin` (additive: `blocked_at`/`blocked_reason` on accounts, `account_email_changes`, an audit index).
 2. Check: `/platform` now has a navigation rail; **Accounts** lists accounts (filters All/Blocked/Staff) and opens an account page with Sign out everywhere, Block/Unblock and Change e-mail.
 3. The address-change link goes to `/account/email#token=…` on `KLOCKR_PUBLIC_URL`; no tunnel change is needed (a normal web route).
+
+## Upgrading ACC to V1.1 slice 11c (Shows/Events, access, account deletion)
+
+No configuration change.
+
+1. Pull and redeploy. `migrate` applies `0016_scope_admin` (adds `deleted_at`/`deletion` to accounts; drops the anonymous-only check on soft-deleted Shows/Events — existing rows all satisfy the new rule).
+2. Check: the rail has **Shows & Events** and **Access**; a Show page shows owners and live impact; **Lifecycle** lists deleted accounts.
+3. The worker now also purges accounts deleted more than 30 days ago (same job as the anonymous cleanup).

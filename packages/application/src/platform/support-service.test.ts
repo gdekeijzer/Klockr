@@ -91,6 +91,7 @@ describe('M6 platform support (application)', () => {
       bootstrapAdmins: ['support@klockr.example'],
       platform: store,
       accountAdmin: store,
+      scopeAdmin: store,
       lifecycle: new InMemoryLifecycle(),
     };
   });

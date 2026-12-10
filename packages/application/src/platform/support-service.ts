@@ -13,7 +13,7 @@ import {
   checkImpersonation,
   GrantId,
   IMPERSONATION_TTL_MS,
-  isAccountBlocked,
+  canAccountSignIn,
   isGrantActive,
   lifecycleState,
   ok,
@@ -34,6 +34,7 @@ import {
 import type {
   AccountAdminRepository,
   AuditRecord,
+  ScopeAdminRepository,
   PlatformSupportRepository,
   SupportShowRow,
 } from '../ports';
@@ -55,6 +56,8 @@ export interface SupportDeps extends StaffDeps {
   readonly lifecycle: LifecycleRepository;
   /** V1.1 slice 11b: account administration. */
   readonly accountAdmin: AccountAdminRepository;
+  /** V1.1 slice 11c: Shows/Events administration and the access view. */
+  readonly scopeAdmin: ScopeAdminRepository;
 }
 
 const LIST_LIMIT = 50;
@@ -123,6 +126,7 @@ export async function getSupportShow(
       label: grant.label,
       role: grant.role,
       apiScopes: grant.apiScopes ? [...grant.apiScopes] : null,
+      accountId: grant.accountId,
       accountEmail,
       createdAt: grant.createdAt,
       expiresAt: grant.expiresAt,
@@ -212,7 +216,7 @@ export async function startImpersonation(
   const admin = ctx.account;
   const target = await deps.accounts.findAccountById(AccountId(input.accountId));
   if (!target) return appError('not_found', 'Account not found');
-  if (isAccountBlocked(target)) {
+  if (!canAccountSignIn(target)) {
     return appError('validation_failed', 'A blocked account cannot be impersonated');
   }
   const blocked = checkImpersonation({

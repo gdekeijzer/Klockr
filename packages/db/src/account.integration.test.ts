@@ -14,6 +14,17 @@ import {
   listPlatformAudit,
   revokeGrantAsSupport,
   listAccounts,
+  listScopes,
+  getScopeDetail,
+  transferOwnership,
+  revokeAllAccess,
+  listAccess,
+  softDeleteScope,
+  restoreScope,
+  deleteAccount,
+  restoreAccount,
+  getLifecycleQueue,
+  runAnonymousCleanup,
   blockAccount,
   unblockAccount,
   signOutEverywhere,
@@ -56,6 +67,7 @@ import { join } from 'node:path';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PgAccountAdminStore } from './account-admin-store';
+import { PgScopeAdminStore } from './scope-admin-store';
 import { PgAccountStore } from './account-store';
 import { PgLifecycleStore } from './lifecycle-store';
 import { PgPlatformStore } from './platform-store';
@@ -357,6 +369,7 @@ describe('M6 collaboration on PostgreSQL', () => {
       bootstrapAdmins: [],
       platform: new PgPlatformStore(handle.db),
       accountAdmin: new PgAccountAdminStore(handle.db),
+      scopeAdmin: new PgScopeAdminStore(handle.db),
       lifecycle: new PgLifecycleStore(handle.db),
     };
     clock.advance(1_000);
@@ -431,6 +444,7 @@ describe('M6 collaboration on PostgreSQL', () => {
       bootstrapAdmins: [],
       platform: new PgPlatformStore(handle.db),
       accountAdmin: new PgAccountAdminStore(handle.db),
+      scopeAdmin: new PgScopeAdminStore(handle.db),
       lifecycle: new PgLifecycleStore(handle.db),
     };
     async function signedIn(email: string) {
@@ -582,6 +596,7 @@ describe('V1.1 slice 11b: account administration on PostgreSQL', () => {
       bootstrapAdmins: [],
       platform: new PgPlatformStore(handle.db),
       accountAdmin: new PgAccountAdminStore(handle.db),
+      scopeAdmin: new PgScopeAdminStore(handle.db),
       lifecycle: new PgLifecycleStore(handle.db),
     };
     async function signedIn(email: string) {
@@ -684,6 +699,160 @@ describe('V1.1 slice 11b: account administration on PostgreSQL', () => {
         'support.account.view',
       ]),
     );
+  });
+});
+
+describe('V1.1 slice 11c: Shows/Events administration and account deletion on PostgreSQL', () => {
+  const clock = new ManualClock(Date.UTC(2026, 11, 11, 9, 0));
+
+  it('searches, transfers, bulk-revokes, soft-deletes/restores and deletes/restores an account', async () => {
+    const staff = new PgPlatformStaffStore(handle.db);
+    const lifecycle = new PgLifecycleStore(handle.db);
+    const deps = {
+      ...services(clock),
+      staff,
+      totp: new FakeTotp(),
+      secretBox: new FakeSecretBox(),
+      bootstrapAdmins: [],
+      platform: new PgPlatformStore(handle.db),
+      accountAdmin: new PgAccountAdminStore(handle.db),
+      scopeAdmin: new PgScopeAdminStore(handle.db),
+      lifecycle,
+    };
+    async function signedIn(email: string) {
+      clock.advance(1_000);
+      await requestMagicLink({ email }, deps);
+      const verified = await verifyMagicLink(await linkTokenFor(email), deps);
+      if (!verified.ok) throw new Error(verified.error.message);
+      return { token: verified.value.sessionToken, account: verified.value.account };
+    }
+    const adminEmail = uniqueEmail();
+    const adminOwn = must(await authenticateSession((await signedIn(adminEmail)).token, deps));
+    await staff.saveStaff(staffRecord(adminOwn.account.id, adminEmail, 'admin', clock.now()), null);
+    clock.advance(30_000);
+    const opened = await signInPlatform(adminOwn, FakeTotp.code('S1', clock.now()), deps);
+    if (!opened.ok) throw new Error(opened.error.message);
+    const admin = must(await authenticatePlatform(adminOwn, opened.value.token, deps));
+
+    const janEmail = uniqueEmail();
+    const pietEmail = uniqueEmail();
+    const jan = await signedIn(janEmail);
+    const piet = await signedIn(pietEmail);
+    const quick = await createQuickTimer({ durationMs: 5 * MINUTE_MS }, deps);
+    if (!quick.ok) throw new Error('setup');
+    const anon = must(await authenticateToken(quick.value.ownerToken, 'owner', deps));
+    const showId = ShowId(quick.value.showId);
+    await claimShow(showId, { actor: anon.actor }, jan.account.id, deps);
+    const api = await createApiCredential(
+      { showId, eventId: null },
+      { label: 'Companion', scopes: ['timer.control'] },
+      { actor: { kind: 'user', id: jan.account.id } },
+      deps,
+    );
+    if (!api.ok) throw new Error(api.error.message);
+    const ref = { kind: 'show' as const, id: showId };
+
+    // Search by owner e-mail; detail with live impact.
+    const found = await listScopes(
+      admin,
+      { query: janEmail, kind: 'all', state: 'claimed', offset: 0 },
+      deps,
+    );
+    expect(found.ok && found.value.scopes.map((s) => s.id)).toEqual([showId]);
+    expect(found.ok && found.value.scopes[0]?.owners).toEqual([janEmail]);
+    const detail = await getScopeDetail(admin, ref, deps);
+    if (!detail.ok) throw new Error(detail.error.message);
+    expect(detail.value.counts).toMatchObject({ queues: 1, items: 1, runningTimers: 0 });
+
+    // Transfer jan -> piet, jan stays Master.
+    const moved = await transferOwnership(
+      admin,
+      {
+        ...ref,
+        fromAccountId: jan.account.id,
+        toEmail: pietEmail,
+        previousOwner: 'master',
+        reason: 'Customer moved 1',
+      },
+      deps,
+    );
+    expect(moved.ok).toBe(true);
+    expect((await deps.scopeAdmin.listOwners('show', showId)).map((o) => o.email)).toEqual([
+      pietEmail,
+    ]);
+    const janScopes = await deps.accounts.listAccountScopes(jan.account.id, clock.now());
+    expect(janScopes.map((s) => s.grant.role)).toEqual(['master']);
+
+    // Bulk revoke the API credentials; the access view shows it revoked.
+    const revoked = await revokeAllAccess(
+      admin,
+      { ...ref, type: 'api_credential', reason: 'Leaked key 1' },
+      deps,
+    );
+    expect(revoked.ok && revoked.value.revoked).toBe(1);
+    expect(await authenticateToken(api.value.apiToken, 'api', deps)).toBeNull();
+    const access = await listAccess(
+      admin,
+      { type: 'api_credential', status: 'revoked', query: showId, offset: 0 },
+      deps,
+    );
+    expect(access.ok && access.value.rows.map((r) => r.label)).toEqual(['Companion']);
+
+    // Soft delete a saved Show (the old anonymous-only constraint is gone) and restore it.
+    expect((await softDeleteScope(admin, { ...ref, reason: 'Abuse 1 2' }, deps)).ok).toBe(true);
+    expect(await deps.shows.getShow(showId)).toBeNull();
+    const queue = await getLifecycleQueue(admin, deps);
+    expect(queue.ok && queue.value.scopes.find((s) => s.id === showId)?.ownership).toBe('account');
+    expect((await restoreScope(admin, { ...ref, reason: 'Mistake 1' }, deps)).ok).toBe(true);
+    const back = must(await deps.shows.getShow(showId));
+    expect(back.expiresAt).toBeNull();
+
+    // Delete piet (sole owner) with the Show deleted along; restore brings both back.
+    const deleted = await deleteAccount(
+      admin,
+      {
+        accountId: piet.account.id,
+        reason: 'GDPR request 1',
+        plan: [{ ...ref, action: 'delete' }],
+      },
+      deps,
+    );
+    if (!deleted.ok) throw new Error(deleted.error.message);
+    expect(await authenticateSession(piet.token, deps)).toBeNull();
+    expect(await deps.shows.getShow(showId)).toBeNull();
+    const listed = await listAccounts(
+      admin,
+      { query: pietEmail, status: 'deleted', offset: 0 },
+      deps,
+    );
+    expect(listed.ok && listed.value.total).toBe(1);
+    const restored = await restoreAccount(
+      admin,
+      { accountId: piet.account.id, reason: 'Mistake 2' },
+      deps,
+    );
+    expect(restored.ok && restored.value).toEqual({ memberships: 1, scopes: 1 });
+    expect(await deps.shows.getShow(showId)).not.toBeNull();
+
+    // Delete jan (Master only, no sole-owned scope); the worker purges after 30 days.
+    expect(
+      (
+        await deleteAccount(
+          admin,
+          { accountId: jan.account.id, reason: 'Closed 1', plan: [] },
+          deps,
+        )
+      ).ok,
+    ).toBe(true);
+    clock.advance(31 * 24 * 60 * MINUTE_MS);
+    const report = await runAnonymousCleanup({ lifecycle, clock, ids: deps.ids });
+    expect(report.purged).toBeGreaterThanOrEqual(1);
+    expect(await deps.accounts.findAccountById(jan.account.id)).toBeNull();
+    const trail = await deps.accountAdmin.listPlatformAuditFor(
+      { kind: 'account', id: jan.account.id },
+      10,
+    );
+    expect(trail.some((e) => JSON.stringify(e.details).includes(janEmail))).toBe(false);
   });
 });
 

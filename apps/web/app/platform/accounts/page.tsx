@@ -7,16 +7,16 @@ import { fetchSupportAccounts } from '../../../lib/api';
 import home from '../../home.module.css';
 import { message, sessionGone, time, usePlatform } from '../platform-context';
 import styles from '../platform.module.css';
-
-const PAGE = 50;
+import { Pager } from '../pager';
 
 const FILTERS: readonly { readonly value: AccountStatusFilter; readonly label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'blocked', label: 'Blocked' },
   { value: 'staff', label: 'Staff' },
+  { value: 'deleted', label: 'Deleted' },
 ];
 
-/** V1.1 slice 11b: Accounts (§5.2) — search by e-mail or id, filter, 50 per page. */
+/** V1.1 slices 11b–11c: Accounts (§5.2) — search by e-mail or id, filter, 50 per page. */
 export default function PlatformAccountsPage() {
   const { version, sessionEnded } = usePlatform();
   const [draft, setDraft] = useState('');
@@ -90,6 +90,7 @@ export default function PlatformAccountsPage() {
                 {a.email}
               </Link>
               {a.blockedAt !== null && <span className={styles.badgeDanger}>blocked</span>}
+              {a.deletedAt !== null && <span className={styles.badgeDanger}>deleted</span>}
               {a.platformAdmin && <span className={styles.badge}>staff</span>}
               <span className={styles.muted}>
                 {a.scopes} Shows/Events · created {time(a.createdAt)} · last sign-in{' '}
@@ -98,33 +99,7 @@ export default function PlatformAccountsPage() {
             </li>
           ))}
         </ul>
-        {total > PAGE && (
-          <div className={styles.pager}>
-            <button
-              type="button"
-              className={home.secondary}
-              disabled={offset === 0}
-              onClick={() => {
-                setOffset(Math.max(0, offset - PAGE));
-              }}
-            >
-              Previous
-            </button>
-            <span className={styles.muted}>
-              {offset + 1}–{Math.min(offset + PAGE, total)} of {total}
-            </span>
-            <button
-              type="button"
-              className={home.secondary}
-              disabled={offset + PAGE >= total}
-              onClick={() => {
-                setOffset(offset + PAGE);
-              }}
-            >
-              Next
-            </button>
-          </div>
-        )}
+        <Pager offset={offset} total={total} onChange={setOffset} />
       </section>
     </>
   );

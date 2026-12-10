@@ -54,7 +54,10 @@ export const events = pgTable(
      * mutations and the realtime server's activity heartbeat, never per second.
      */
     lastActiveAt: tstz('last_active_at').notNull().defaultNow(),
-    /** M7: soft-deleted by the anonymous lifecycle cleanup (unreachable, restorable, purged later). */
+    /**
+     * M7: soft-deleted by the anonymous lifecycle cleanup; V1.1 slice 11c: or by platform staff
+     * (any ownership). Unreachable, restorable, purged after 30 days.
+     */
     deletedAt: tstz('deleted_at'),
     detailsRevision: integer('details_revision').notNull().default(0),
     revision: integer('revision').notNull().default(0),
@@ -62,10 +65,6 @@ export const events = pgTable(
   (t) => [
     check('events_status_check', sql`${t.status} in ('draft', 'active', 'completed', 'archived')`),
     check('events_ownership_check', sql`${t.ownership} in ('anonymous', 'account')`),
-    check(
-      'events_deleted_anonymous_check',
-      sql`${t.deletedAt} is null or ${t.ownership} = 'anonymous'`,
-    ),
   ],
 );
 
@@ -127,7 +126,10 @@ export const shows = pgTable(
     expiresAt: tstz('expires_at'),
     /** M6: when an Account claimed the Show. */
     claimedAt: tstz('claimed_at'),
-    /** M7: soft-deleted by the anonymous lifecycle cleanup (unreachable, restorable, purged later). */
+    /**
+     * M7: soft-deleted by the anonymous lifecycle cleanup; V1.1 slice 11c: or by platform staff
+     * (any ownership). Unreachable, restorable, purged after 30 days.
+     */
     deletedAt: tstz('deleted_at'),
     /** Show default warning thresholds (top of the inheritance chain). */
     warningRule: jsonb('warning_rule').$type<ThresholdRuleJson>().notNull().default(DEFAULT_RULE),
@@ -159,10 +161,6 @@ export const shows = pgTable(
     check('shows_ownership_check', sql`${t.ownership} in ('anonymous', 'account')`),
     check('shows_expiry_check', sql`(${t.ownership} = 'anonymous') = (${t.expiresAt} is not null)`),
     index('shows_expires_at_idx').on(t.expiresAt),
-    check(
-      'shows_deleted_anonymous_check',
-      sql`${t.deletedAt} is null or ${t.ownership} = 'anonymous'`,
-    ),
     index('shows_deleted_at_idx').on(t.deletedAt),
   ],
 );

@@ -2,22 +2,20 @@
 
 import type {
   LifecycleScopeDto,
+  SupportAccountDto,
   SystemHealthDto,
   PlatformAuditResponse,
   PlatformOverviewDto,
-  SupportShowDetail,
-  SupportShowDto,
 } from '@klockr/contracts';
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import {
   fetchLifecycleQueue,
   fetchPlatformAudit,
   fetchPlatformOverview,
-  fetchSupportShow,
   fetchSystemHealth,
   restoreLifecycleScope,
-  searchSupportShows,
-  supportRevokeGrant,
+  fetchSupportAccounts,
 } from '../../lib/api';
 import home from '../home.module.css';
 import styles from './platform.module.css';
@@ -159,171 +157,6 @@ export function Dashboard() {
   );
 }
 
-function useSearch<T>(search: (q: string) => Promise<T[]>) {
-  const [query, setQuery] = useState('');
-  const [rows, setRows] = useState<T[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const run = (q: string) => {
-    setError(null);
-    search(q).then(setRows, (e: unknown) => {
-      setError(message(e, 'Search failed'));
-    });
-  };
-  return { query, setQuery, rows, error, run };
-}
-
-/** Shows search and read-only inspection; revoking access needs a reason (§5.3 grows in 11c). */
-export function Shows() {
-  const { can, refresh } = usePlatform();
-  const s = useSearch<SupportShowDto>((q) => searchSupportShows(q).then((r) => r.shows));
-  const [detail, setDetail] = useState<SupportShowDetail | null>(null);
-  const [revoking, setRevoking] = useState<string | null>(null);
-  const [reason, setReason] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const inspect = (id: string) => {
-    setError(null);
-    fetchSupportShow(id).then(setDetail, (e: unknown) => {
-      setError(message(e, 'Could not load the Show'));
-    });
-  };
-  return (
-    <section className={styles.panel} aria-label="Shows" data-testid="support-shows">
-      <span className="label">Shows</span>
-      <form
-        className={styles.form}
-        onSubmit={(e) => {
-          e.preventDefault();
-          s.run(s.query);
-        }}
-      >
-        <input
-          className={home.textInput}
-          value={s.query}
-          placeholder="Title contains… or Show id"
-          aria-label="Search shows"
-          onChange={(e) => {
-            s.setQuery(e.target.value);
-          }}
-        />
-        <button type="submit" className={home.secondary}>
-          Search
-        </button>
-      </form>
-      {(s.error ?? error) && <p className={home.error}>{s.error ?? error}</p>}
-      <ul className={styles.list}>
-        {s.rows.map((show) => (
-          <li key={show.id} className={styles.row} data-testid="support-show-row">
-            <strong>{show.title}</strong>
-            <span className={styles.muted}>
-              {show.ownership} · last active {time(show.lastActiveAt)}
-              {show.expiresAt !== null ? ` · expires ${time(show.expiresAt)}` : ''}
-              {show.eventId ? ' · in an Event' : ''}
-              {show.deletedAt !== null ? ` · deleted by cleanup ${time(show.deletedAt)}` : ''}
-            </span>
-            <button
-              type="button"
-              className={home.secondary}
-              aria-label={`Inspect ${show.title}`}
-              onClick={() => {
-                inspect(show.id);
-              }}
-            >
-              Inspect
-            </button>
-          </li>
-        ))}
-      </ul>
-      {detail && (
-        <div className={styles.detail} data-testid="support-show-detail">
-          <h2 className={styles.subtitle}>
-            {detail.show.title} <span className={styles.mono}>{detail.show.id}</span>
-          </h2>
-          <span className="label">Access</span>
-          <ul className={styles.list}>
-            {detail.grants.map((g) => (
-              <li
-                key={g.id}
-                className={styles.row}
-                data-testid="support-grant-row"
-                data-kind={g.kind}
-              >
-                <strong>{g.kind}</strong>
-                <span className={styles.muted}>
-                  {[g.scope, g.role, g.label, g.accountEmail, g.apiScopes?.join(' ')]
-                    .filter(Boolean)
-                    .join(' · ')}
-                  {' · '}
-                  {g.active ? 'active' : g.revokedAt !== null ? 'revoked' : 'expired'}
-                </span>
-                {g.active && can('platform.access.revoke') && (
-                  <button
-                    type="button"
-                    className={home.secondary}
-                    aria-label={`Revoke ${g.kind} ${g.label ?? g.accountEmail ?? ''}`.trim()}
-                    onClick={() => {
-                      setRevoking(g.id);
-                      setReason('');
-                    }}
-                  >
-                    Revoke…
-                  </button>
-                )}
-                {revoking === g.id && (
-                  <form
-                    className={styles.confirm}
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      supportRevokeGrant(g.id, reason).then(
-                        () => {
-                          setRevoking(null);
-                          inspect(detail.show.id);
-                          refresh();
-                        },
-                        (err: unknown) => {
-                          setError(message(err, 'Could not revoke'));
-                        },
-                      );
-                    }}
-                  >
-                    <input
-                      className={home.textInput}
-                      value={reason}
-                      minLength={5}
-                      maxLength={200}
-                      required
-                      placeholder="Reason"
-                      aria-label="Reason for revoking"
-                      onChange={(e) => {
-                        setReason(e.target.value);
-                      }}
-                    />
-                    <button type="submit" className={home.primary}>
-                      Revoke now
-                    </button>
-                  </form>
-                )}
-              </li>
-            ))}
-          </ul>
-          <span className="label">Recent audit</span>
-          <ul className={styles.list}>
-            {detail.audit.map((e) => (
-              <li key={e.id} className={styles.row}>
-                <span className={styles.mono}>{time(e.at)}</span>
-                <strong>{e.action}</strong>
-                <span className={styles.muted}>
-                  {e.actor.kind}
-                  {e.actor.impersonatedBy ? ' (support)' : ''}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </section>
-  );
-}
-
 const STATE_LABEL: Record<LifecycleScopeDto['state'], string> = {
   owned: 'saved',
   anonymous_active: 'active',
@@ -360,11 +193,11 @@ export function Lifecycle() {
       aria-label="Anonymous cleanup"
       data-testid="support-lifecycle"
     >
-      <span className="label">Anonymous cleanup</span>
+      <span className="label">Cleanup and deleted Shows/Events</span>
       <p className={styles.muted}>
         Anonymous Shows and Events expire after 7 days. They are deleted once they have been expired
-        for 7 days and unused for 7 days (open Boards and Devices count as use), and can be restored
-        for 30 days.
+        for 7 days and unused for 7 days (open Boards and Devices count as use). Shows and Events
+        deleted by staff appear here too. Everything deleted can be restored for 30 days.
       </p>
       {error && <p className={home.error}>{error}</p>}
       {scopes?.length === 0 && <p className={styles.muted}>Nothing near expiry.</p>}
@@ -379,6 +212,7 @@ export function Lifecycle() {
             <strong>{scope.title}</strong>
             <span className={styles.muted}>
               {scope.kind === 'event' ? `Event · ${String(scope.shows)} Shows` : 'Show'} ·{' '}
+              {scope.ownership === 'account' ? 'saved · ' : ''}
               {STATE_LABEL[scope.state]} · last active {time(scope.lastActiveAt)}
               {scope.deletedAt === null
                 ? ` · expires ${time(scope.expiresAt)}`
@@ -431,6 +265,43 @@ export function Lifecycle() {
                 </button>
               </form>
             )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** V1.1 slice 11c: Accounts deleted by staff, restorable on their account page for 30 days. */
+export function DeletedAccounts() {
+  const { version } = usePlatform();
+  const [rows, setRows] = useState<SupportAccountDto[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    fetchSupportAccounts('', 'deleted', 0).then(
+      (r) => {
+        setRows(r.accounts);
+      },
+      (e: unknown) => {
+        setError(message(e, 'Could not load deleted accounts'));
+      },
+    );
+  }, [version]);
+  return (
+    <section className={styles.panel} aria-label="Deleted accounts" data-testid="deleted-accounts">
+      <span className="label">Deleted accounts</span>
+      {error && <p className={home.error}>{error}</p>}
+      {rows?.length === 0 && <p className={styles.muted}>No deleted accounts.</p>}
+      <ul className={styles.list}>
+        {rows?.map((a) => (
+          <li key={a.id} className={styles.row}>
+            <Link className={styles.rowLink} href={`/platform/accounts/${a.id}`}>
+              {a.email}
+            </Link>
+            <span className={styles.muted}>
+              deleted {time(a.deletedAt)} · purged{' '}
+              {time(a.deletedAt === null ? null : a.deletedAt + 30 * 86_400_000)}
+            </span>
           </li>
         ))}
       </ul>

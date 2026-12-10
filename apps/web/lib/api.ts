@@ -15,8 +15,14 @@ import type {
   SupportAccountDetail,
   AccountStatusFilter,
   ConfirmEmailChangeResponse,
-  SupportShowDetail,
-  SupportShowsResponse,
+  AccessTypeDto,
+  AccountDeletionPlanItem,
+  PlatformAccessQuery,
+  PlatformAccessResponse,
+  PlatformScopeDetail,
+  PlatformScopesQuery,
+  PlatformScopesResponse,
+  ScopeKindDto,
   ApiScopeDto,
   CreateApiCredentialResponse,
   CreateRoleLinkResponse,
@@ -486,12 +492,95 @@ export function confirmEmailChange(token: string): Promise<ConfirmEmailChangeRes
   });
 }
 
-export function searchSupportShows(query: string): Promise<SupportShowsResponse> {
-  return request(`/platform/shows?query=${encodeURIComponent(query)}`);
+// --- V1.1 slice 11c: Shows/Events, access view, account deletion -------------------------------
+
+export function fetchPlatformScopes(query: PlatformScopesQuery): Promise<PlatformScopesResponse> {
+  const params = new URLSearchParams({
+    query: query.query,
+    kind: query.kind,
+    state: query.state,
+    offset: String(query.offset),
+  });
+  return request(`/platform/scopes?${params.toString()}`);
 }
 
-export function fetchSupportShow(showId: string): Promise<SupportShowDetail> {
-  return request(`/platform/shows/${showId}`);
+export function fetchPlatformScope(kind: ScopeKindDto, id: string): Promise<PlatformScopeDetail> {
+  return request(`/platform/scopes/${kind}/${id}`);
+}
+
+export function scopeLifecycleAction(
+  kind: ScopeKindDto,
+  id: string,
+  action: 'delete' | 'restore',
+  reason: string,
+) {
+  return request<{ ok: true }>(`/platform/scopes/${kind}/${id}/${action}`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export function transferScopeOwnership(
+  kind: ScopeKindDto,
+  id: string,
+  body: {
+    fromAccountId: string;
+    toEmail: string;
+    previousOwner: 'master' | 'remove';
+    reason: string;
+  },
+) {
+  return request<{ ok: true }>(`/platform/scopes/${kind}/${id}/transfer`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+export function revokeAllOfType(
+  kind: ScopeKindDto,
+  id: string,
+  type: AccessTypeDto,
+  reason: string,
+) {
+  return request<{ revoked: number }>(`/platform/scopes/${kind}/${id}/revoke-all`, {
+    method: 'POST',
+    body: JSON.stringify({ type, reason }),
+  });
+}
+
+export function supportRevokeDevice(deviceId: string, reason: string) {
+  return request<{ ok: true }>(`/platform/devices/${deviceId}/revoke`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export function fetchPlatformAccess(query: PlatformAccessQuery): Promise<PlatformAccessResponse> {
+  const params = new URLSearchParams({
+    type: query.type,
+    status: query.status,
+    query: query.query,
+    offset: String(query.offset),
+  });
+  return request(`/platform/access?${params.toString()}`);
+}
+
+export function deleteSupportAccount(
+  accountId: string,
+  reason: string,
+  plan: AccountDeletionPlanItem[],
+) {
+  return request<{ ok: true }>(`/platform/accounts/${accountId}/delete`, {
+    method: 'POST',
+    body: JSON.stringify({ reason, plan }),
+  });
+}
+
+export function restoreSupportAccount(accountId: string, reason: string) {
+  return request<{ memberships: number; scopes: number }>(
+    `/platform/accounts/${accountId}/restore`,
+    { method: 'POST', body: JSON.stringify({ reason }) },
+  );
 }
 
 export function supportRevokeGrant(grantId: string, reason: string) {
