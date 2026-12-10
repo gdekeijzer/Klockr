@@ -332,11 +332,16 @@ test('M6/V1.1: staff sets up two-factor sign-in, inspects, impersonates under a 
   await nav.getByRole('link', { name: 'Settings' }).click();
   await expect(page.getByTestId('anonymous-state')).toHaveAttribute('data-state', 'open');
   await page.getByLabel('Banner text').fill('E2E maintenance notice');
-  await page.getByRole('button', { name: 'Show banner…' }).click();
+  // A banner left by a failed earlier attempt (retry) reads "Replace banner…".
+  await page.getByRole('button', { name: /^(Show|Replace) banner…$/ }).click();
   await page.getByTestId('banner-confirm').getByLabel('Reason').fill('E2E planned work');
   await page.getByRole('button', { name: 'Show banner', exact: true }).click();
   await expect(page.getByTestId('banner-current')).toContainText('E2E maintenance notice');
-  await page.goto(`/show/${showId}`);
+  // The staff browser has no control access to the owner's Show: it opens its own Quick Timer.
+  const own = await page.request.post('/api/v1/shows', { data: { durationMs: 300_000 } });
+  expect(own.status()).toBe(201);
+  const { showId: ownShowId } = (await own.json()) as { showId: string };
+  await page.goto(`/show/${ownShowId}`);
   await expect(page.getByTestId('maintenance-banner')).toHaveText('E2E maintenance notice');
   await page.goto('/platform/settings');
   await page.getByRole('button', { name: 'Remove banner…' }).click();
