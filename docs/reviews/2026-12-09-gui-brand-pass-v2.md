@@ -68,8 +68,8 @@ Intentional differences:
 
 ## Remaining GUI/UX points (separate pass)
 
-- Master inspector forms and the Event "add" forms are still long vertical stacks; a denser two-column inspector would help.
-- Timeline blocks of short items truncate to a few characters; a hover/zoom affordance is worth designing.
-- `/platform` support portal and People pages only received the shared tokens/logo, not a layout pass.
+- ~~Master inspector forms and the Event "add" forms are still long vertical stacks~~ — done 2026-12-10: two-column inspector with foldable sections whose summary keeps effective value and source (inspector height at 1440×900 from ~2,570px to ~1,580px); Plan an Event uses regular form fields (it reused the 32px Quick Timer input) with Start/End side by side. The Event Dashboard add forms already sat side by side.
+- ~~Timeline blocks of short items truncate~~ — done 2026-12-10: operator zoom (4–32 px/min) and narrow blocks expand on hover/focus.
+- ~~People pages only received the shared tokens/logo~~ — done 2026-12-10: two columns (role links and members · API credentials), member and role-link rows on one line, scopes as a grid. `/platform` got its frame in 11b.
 - Event-wide room timeline (as in the Master reference) would need a product decision (new view).
 - Board corner context (room label) needs a decision on which name is public.

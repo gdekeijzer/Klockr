@@ -21,6 +21,7 @@ import { fetchAudit, type QueueCommandBody } from '../../../../lib/api';
 import { parseDurationInput } from '../../../../lib/duration-input';
 import styles from '../show.module.css';
 import editor from './editor.module.css';
+import { InspectorSection } from './inspector-section';
 
 type Run = (body: QueueCommandBody) => void;
 
@@ -534,28 +535,39 @@ export function AuditPanel(props: { showId: string; revision: number; timeZone: 
 
   return (
     <section className={styles.panel} aria-label="Audit trail" data-testid="audit-panel">
-      <span className="label">Audit trail</span>
-      {events === null ? (
-        <p className={styles.muted}>Loading…</p>
-      ) : events.length === 0 ? (
-        <p className={styles.muted}>No audited changes yet.</p>
-      ) : (
-        <ol className={editor.audit}>
-          {events.slice(0, 20).map((e) => (
-            <li key={e.id} data-testid="audit-event" data-action={e.action}>
-              <span className="mono">{formatClock(e.at, props.timeZone, true)}</span>{' '}
-              <strong data-override={e.action === 'lock.override'}>
-                {ACTION_LABEL[e.action] ?? e.action}
-              </strong>{' '}
-              <span className={styles.muted}>
-                {e.resource.kind}
-                {typeof e.details.reason === 'string' ? ` — “${e.details.reason}”` : ''}
-                {typeof e.details.command === 'string' ? ` · ${e.details.command}` : ''}
-              </span>
-            </li>
-          ))}
-        </ol>
-      )}
+      <InspectorSection
+        id="audit"
+        label="Audit trail"
+        summary={
+          events === null
+            ? 'Loading…'
+            : events[0]
+              ? `Last: ${ACTION_LABEL[events[0].action] ?? events[0].action} ${formatClock(events[0].at, props.timeZone)}`
+              : 'No changes yet'
+        }
+      >
+        {events === null ? (
+          <p className={styles.muted}>Loading…</p>
+        ) : events.length === 0 ? (
+          <p className={styles.muted}>No audited changes yet.</p>
+        ) : (
+          <ol className={editor.audit}>
+            {events.slice(0, 20).map((e) => (
+              <li key={e.id} data-testid="audit-event" data-action={e.action}>
+                <span className="mono">{formatClock(e.at, props.timeZone, true)}</span>{' '}
+                <strong data-override={e.action === 'lock.override'}>
+                  {ACTION_LABEL[e.action] ?? e.action}
+                </strong>{' '}
+                <span className={styles.muted}>
+                  {e.resource.kind}
+                  {typeof e.details.reason === 'string' ? ` — “${e.details.reason}”` : ''}
+                  {typeof e.details.command === 'string' ? ` · ${e.details.command}` : ''}
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </InspectorSection>
     </section>
   );
 }

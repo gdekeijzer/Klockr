@@ -130,6 +130,10 @@ test('M4 multi-Queue: peer Queues, independent Current, simultaneous timers, rel
   await page.reload();
   await expect(page.getByTestId('connection-status')).toHaveText('LIVE');
   await page.getByRole('button', { name: 'Edit Keynote', exact: true }).click();
+  await expect(page.getByTestId('item-relations-disclosure').locator('summary')).toContainText(
+    'None',
+  );
+  await page.getByTestId('item-relations-disclosure').locator('summary').click();
   const relations = page.getByTestId('relations-section');
   await relations.getByLabel('Relation target').selectOption({ label: 'Audio: Keynote mic' });
   await relations.getByLabel('Relation offset').fill('-00:30');
@@ -218,6 +222,14 @@ test('M4 multi-Queue: peer Queues, independent Current, simultaneous timers, rel
   const linked = await block('Keynote look').boundingBox();
   expect(current && linked && linked.x >= current.x + current.width - 1).toBe(true);
   await page.screenshot({ path: 'test-results/m4-master-timeline.png' });
+  // Operator-chosen zoom (GUI pass 2026-12-10): blocks scale with it, start order stays.
+  await expect(page.getByTestId('timeline-scale')).toHaveText('120 px / 15 min');
+  const narrow = await block('Keynote mic').boundingBox();
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await expect(page.getByTestId('timeline-scale')).toHaveText('240 px / 15 min');
+  const wide = await block('Keynote mic').boundingBox();
+  expect(narrow && wide && wide.width > narrow.width * 1.5).toBe(true);
+  await page.getByRole('button', { name: 'Zoom out' }).click();
 
   // 20-21. Reload: Currents, relations and (no longer pending) suggestions persist.
   await page.reload();

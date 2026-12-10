@@ -138,3 +138,29 @@
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--k-accent-blue) 30%, transparent);
   pointer-events: none;
 }
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--k-spacing-2);
+  font-size: 12px;
+}
+
+/*
+ * GUI pass (2026-12-10): a block too narrow for its title grows to its content on hover or
+ * keyboard focus and sits above its neighbours. Its position (start time) never changes.
+ */
+.block[data-narrow='true']:hover,
+.block[data-narrow='true']:focus-visible {
+  z-index: 3;
+  width: max-content !important;
+  min-width: 96px;
+  max-width: 320px;
+  border-color: var(--k-text-secondary);
+}
+
+.block:focus-visible {
+  outline: 2px solid var(--k-accent-blue);
+  outline-offset: 1px;
+}

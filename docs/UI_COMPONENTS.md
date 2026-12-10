@@ -182,6 +182,8 @@ Required concepts:
 
 Do not imply that a relation creates a nested parent/child Queue hierarchy.
 
+Implemented (GUI pass 2026-12-10): the operator chooses the zoom (4, 8, 16 or 32 px per minute; default 8, remembered per browser, never automatic). A block too narrow for its title (< 96px) grows to its full title on hover or keyboard focus and sits above its neighbours; its start position never changes. Every block carries its full title as accessible name.
+
 ## 11. Event Tree
 
 Master navigation/editor tree:
@@ -210,6 +212,8 @@ Must expose:
 - relevant Devices/Boards.
 
 Avoid hidden auto-save ambiguity during dangerous live edits. Live-impacting edits need clear state/feedback.
+
+Implemented layout (GUI pass 2026-12-10): short fields sit in a two-column grid (Subtitle · Timer duration, Start · Tags, Group · Active); Save and Duplicate share one row; delete stays separated. Less-used sections fold (native `<details>`): Warning thresholds, Related across Queues, Visible on Boards and the Audit trail. A folded section's summary line always shows the effective value and its source (e.g. `Warning ≤ 20 % · Critical ≤ 5 % · Show default`, `2 relations · anchor of 1`, `All audiences`, last audit entry), so folding never hides an override. Schedule and Lock stay unfolded (live-impacting). Open/closed is a per-browser preference, not Show data.
 
 ## 13. Board Renderer
 

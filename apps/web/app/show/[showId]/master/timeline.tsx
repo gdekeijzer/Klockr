@@ -4,19 +4,23 @@ import type { ShowStateSnapshot } from '@klockr/contracts';
 import { showEffectiveLock, type ShowAggregate, type ShowScheduleProjection } from '@klockr/domain';
 import { formatClock, formatOffset } from '@klockr/ui';
 import { useState } from 'react';
+import { usePreference, writePreference } from '../../../../lib/storage';
 import { LockIcon } from '../../../../components/LockIcon';
 import styles from '../show.module.css';
 import tl from './timeline.module.css';
 
-const PX_PER_MINUTE = 8;
 const MIN = 60_000;
+/** Zoom levels in px per minute; 8 is the default. Remembered per browser. */
+const SCALES = [4, 8, 16, 32] as const;
+const SCALE_KEY = 'klockr.master.timelineScale';
 
 /**
  * Multi-Queue timeline: one lane per peer Queue on a shared time axis. Planned blocks are drawn
  * as outlines, projected blocks as filled blocks; Current, fixed anchors, relation markers,
  * conflicts and locks are labelled (never colour-only). The visible window is fixed at first
  * render (no auto-centering, no scroll jumps); live shifts only move blocks within it and are
- * marked SHIFT. No animation (reduced motion friendly).
+ * marked SHIFT. No animation (reduced motion friendly). Zoom is operator-chosen (never automatic);
+ * a block too narrow for its title expands on hover or keyboard focus to show it in full.
  */
 export function Timeline(props: {
   state: ShowStateSnapshot;
@@ -27,6 +31,14 @@ export function Timeline(props: {
   onSelect: (itemId: string) => void;
 }) {
   const { state, projection, now } = props;
+  const storedScale = Number(usePreference(SCALE_KEY));
+  const found = SCALES.findIndex((v) => v === storedScale);
+  const scaleIndex = found >= 0 ? found : 1;
+  const zoom = (delta: number) => {
+    const next = Math.min(SCALES.length - 1, Math.max(0, scaleIndex + delta));
+    writePreference(SCALE_KEY, String(SCALES[next]));
+  };
+  const PX_PER_MINUTE = SCALES[scaleIndex] ?? 8;
   const tz = state.queues[0]?.showSchedule.timeZone ?? 'UTC';
   const tolerance = state.queues[0]?.showSchedule.toleranceMs ?? 30_000;
   const starts = [...projection.queues.values()]
@@ -52,6 +64,34 @@ export function Timeline(props: {
 
   return (
     <div className={tl.wrap} data-testid="timeline">
+      <div className={tl.toolbar}>
+        <span className={styles.muted}>Zoom</span>
+        <button
+          type="button"
+          className={`${styles.button} ${styles.small}`}
+          aria-label="Zoom out"
+          disabled={scaleIndex === 0}
+          onClick={() => {
+            zoom(-1);
+          }}
+        >
+          −
+        </button>
+        <span className="mono" data-testid="timeline-scale">
+          {String(PX_PER_MINUTE * 15)} px / 15 min
+        </span>
+        <button
+          type="button"
+          className={`${styles.button} ${styles.small}`}
+          aria-label="Zoom in"
+          disabled={scaleIndex === SCALES.length - 1}
+          onClick={() => {
+            zoom(1);
+          }}
+        >
+          +
+        </button>
+      </div>
       <div className={tl.lanes}>
         <div className={tl.laneLabels}>
           <div className={tl.axisLabel} />
@@ -111,6 +151,8 @@ export function Timeline(props: {
                             data-conflict={conflict}
                             data-testid="timeline-block"
                             data-title={item.title}
+                            data-narrow={x(stop) - x(start) < 96}
+                            aria-label={item.title}
                             title={`${item.title} · planned ${formatClock(s.plannedStart, tz)} · projected ${formatClock(s.projectedStart, tz)}${s.link ? ` · linked ${formatClock(s.link.desiredStart, tz)}` : ''}${conflict ? ' · CONFLICT: cannot start at the linked time' : ''}`}
                             onClick={() => {
                               props.onSelect(item.id);

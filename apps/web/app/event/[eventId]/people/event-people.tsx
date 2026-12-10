@@ -1,6 +1,7 @@
 'use client';
 
 import { PeopleManager } from '../../../../components/people/PeopleManager';
+import pm from '../../../../components/people/people.module.css';
 import { useEventRealtime } from '../../../../lib/use-realtime';
 import { useServerNow } from '../../../../lib/use-server-now';
 import styles from '../../../show/[showId]/show.module.css';
@@ -12,18 +13,16 @@ export function EventPeople({ eventId }: { eventId: string }) {
   const now = useServerNow(rt.offsetMs);
   return (
     <EventFrame eventId={eventId} view="people" rt={rt} now={now}>
-      <main className={styles.grid}>
-        <div className={styles.column}>
-          <p className={styles.muted}>
-            Access to the Event covers every Show placed in it, in every Room.
-          </p>
-          <PeopleManager
-            scope={{ kind: 'event', id: eventId }}
-            access={rt.access}
-            now={now}
-            disabled={rt.status !== 'connected'}
-          />
-        </div>
+      <main className={pm.page}>
+        <p className={styles.muted}>
+          Access to the Event covers every Show placed in it, in every Room.
+        </p>
+        <PeopleManager
+          scope={{ kind: 'event', id: eventId }}
+          access={rt.access}
+          now={now}
+          disabled={rt.status !== 'connected'}
+        />
       </main>
     </EventFrame>
   );

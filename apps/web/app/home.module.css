@@ -172,3 +172,35 @@
 .card a {
   color: var(--k-accent-blue-strong);
 }
+
+/*
+ * GUI pass (2026-12-10): regular form fields (Plan an Event). `.input` above is the oversized
+ * Quick Timer duration field and is not meant for ordinary forms.
+ */
+.formField {
+  display: grid;
+  gap: var(--k-spacing-1);
+  min-width: 0;
+}
+
+.field {
+  min-height: 40px;
+  min-width: 0;
+  padding: 0 var(--k-spacing-3);
+  font-size: 15px;
+  background: var(--k-background-control);
+  border: 1px solid var(--k-border-strong);
+  border-radius: var(--k-radius-control);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--k-spacing-3);
+}
+
+@media (max-width: 480px) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

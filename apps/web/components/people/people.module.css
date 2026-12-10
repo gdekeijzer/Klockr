@@ -1,0 +1,97 @@
+/*
+ * GUI pass (2026-12-10): People of a Show or Event. Two columns on wide screens — who has access
+ * (role links, members) and what has access (API credentials) — one column below 1100px.
+ */
+.page {
+  flex: 1;
+  display: grid;
+  gap: var(--k-spacing-4);
+  align-content: start;
+  width: 100%;
+  max-width: 1440px;
+  padding: var(--k-spacing-4);
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--k-spacing-4);
+  align-items: start;
+}
+
+.layout[data-columns='1'] {
+  grid-template-columns: minmax(0, 880px);
+}
+
+.column {
+  display: grid;
+  gap: var(--k-spacing-4);
+  align-content: start;
+  min-width: 0;
+}
+
+/* Member row: address | role | remove on one line. */
+.memberRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 140px auto;
+  align-items: center;
+  gap: var(--k-spacing-3);
+}
+
+.email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.apiForm {
+  display: grid;
+  gap: var(--k-spacing-3);
+}
+
+.scopes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--k-spacing-2) var(--k-spacing-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.scope {
+  display: flex;
+  align-items: center;
+  gap: var(--k-spacing-2);
+  min-height: 32px;
+  color: var(--k-text-secondary);
+  font-size: 13px;
+}
+
+.submitRow {
+  display: flex;
+  justify-content: flex-end;
+}
+
+@media (max-width: 1100px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .memberRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .memberRow > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Role link row: details | regenerate | revoke, actions right-aligned. */
+.actionRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--k-spacing-2);
+}

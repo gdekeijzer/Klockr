@@ -225,6 +225,10 @@ test('groups: add, fill, duplicate with children, move as a whole; inactive is s
 
   // Warning override on the item, with visible source and reset to inherited.
   await page.getByRole('button', { name: 'Edit Timer' }).click();
+  // Folded, the summary still shows the effective value and its source (GUI pass 2026-12-10).
+  const warningSection = page.getByTestId('item-warning-disclosure');
+  await expect(warningSection.locator('summary')).toContainText('Show default');
+  await warningSection.locator('summary').click();
   const warning = page.getByTestId('item-warning');
   await expect(page.getByTestId('item-warning-source')).toHaveText('Show default');
   await warning.getByLabel('Type').selectOption('absolute');

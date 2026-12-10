@@ -59,53 +59,63 @@ export function NewEvent() {
           Group Shows into Rooms / Areas with one dashboard. Optional — a Quick Timer works without
           it.
         </p>
-        <label className="label" htmlFor="event-name">
-          Event name
-        </label>
-        <input
-          id="event-name"
-          className={styles.input}
-          value={name}
-          maxLength={120}
-          onChange={(e) => {
-            setName(e.target.value);
-          }}
-        />
-        <label className="label" htmlFor="event-tz">
-          Timezone
-        </label>
-        <input
-          id="event-tz"
-          className={`${styles.input} mono`}
-          value={timeZone}
-          onChange={(e) => {
-            setTimeZone(e.target.value);
-          }}
-        />
-        <label className="label" htmlFor="event-start">
-          Starts ({timeZone})
-        </label>
-        <input
-          id="event-start"
-          type="datetime-local"
-          className={styles.input}
-          value={startsAt}
-          onChange={(e) => {
-            setStartsAt(e.target.value);
-          }}
-        />
-        <label className="label" htmlFor="event-end">
-          Ends ({timeZone})
-        </label>
-        <input
-          id="event-end"
-          type="datetime-local"
-          className={styles.input}
-          value={endsAt}
-          onChange={(e) => {
-            setEndsAt(e.target.value);
-          }}
-        />
+        <div className={styles.formField}>
+          <label className="label" htmlFor="event-name">
+            Event name
+          </label>
+          <input
+            id="event-name"
+            className={styles.field}
+            value={name}
+            maxLength={120}
+            onChange={(e) => {
+              setName(e.target.value);
+            }}
+          />
+        </div>
+        <div className={styles.formField}>
+          <label className="label" htmlFor="event-tz">
+            Timezone
+          </label>
+          <input
+            id="event-tz"
+            className={`${styles.field} mono`}
+            value={timeZone}
+            onChange={(e) => {
+              setTimeZone(e.target.value);
+            }}
+          />
+        </div>
+        <div className={styles.pair}>
+          <div className={styles.formField}>
+            <label className="label" htmlFor="event-start">
+              Starts ({timeZone})
+            </label>
+            <input
+              id="event-start"
+              type="datetime-local"
+              className={styles.field}
+              value={startsAt}
+              onChange={(e) => {
+                setStartsAt(e.target.value);
+              }}
+            />
+          </div>
+          <div className={styles.formField}>
+            <label className="label" htmlFor="event-end">
+              Ends ({timeZone})
+            </label>
+            <input
+              id="event-end"
+              type="datetime-local"
+              className={styles.field}
+              value={endsAt}
+              onChange={(e) => {
+                setEndsAt(e.target.value);
+              }}
+            />
+          </div>
+        </div>
         <button type="submit" className={styles.primary} disabled={busy || !name.trim()}>
           Create Event
         </button>

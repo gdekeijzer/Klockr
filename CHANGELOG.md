@@ -1,5 +1,13 @@
 # Changelog
 
+## GUI pass — 2026-12-10 — Master inspector, timeline, People
+
+- web: Master inspector in a two-column grid; Warning thresholds, Related across Queues, Visible on Boards and Audit trail fold (`InspectorSection`, native `<details>`) with a summary that keeps the effective value and its source; per-browser preferences via `usePreference` / `writePreference` (`lib/storage`);
+- web: Multi-Queue timeline zoom (4/8/16/32 px per minute, remembered per browser); narrow blocks expand to their full title on hover/focus, full title as accessible name;
+- web: People (Show and Event) in two columns, one-line member and role-link rows, API scopes as a grid; Plan an Event uses regular form fields with Start/End side by side;
+- tests: E2E checks the folded warning summary (source visible) and timeline zoom;
+- docs: UI_COMPONENTS (§10, §12), GUI review V2, V1_1_PLATFORM_ADMIN, PROJECT_STATUS.
+
 ## V1.1 slice 11f — 2026-12-10 — V1.0 MVP details and security review
 
 - decisions: OPEN_QUESTIONS #38 (earlier `HH:MM` = next day), #48 (Room's current Show stays derived), #49 (Event dates in the Event timezone), #50 (Show Devices stay Show-scoped, listed in the Event's Device list);

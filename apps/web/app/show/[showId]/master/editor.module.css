@@ -459,3 +459,99 @@
   color: var(--k-text-secondary);
   font-size: 0.85em;
 }
+
+/*
+ * GUI pass (2026-12-10): denser inspector. Short fields sit side by side; less-used sections
+ * fold, but their summary line keeps the effective value and source visible.
+ */
+.formGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--k-spacing-3) var(--k-spacing-3);
+  align-items: end;
+}
+
+.formGrid > .wide {
+  grid-column: 1 / -1;
+}
+
+.actionsRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--k-spacing-2);
+}
+
+.actionsRow > .push {
+  margin-left: auto;
+}
+
+.disclosure {
+  border-top: 1px solid var(--k-border-subtle);
+}
+
+.disclosureSummary {
+  display: flex;
+  align-items: baseline;
+  gap: var(--k-spacing-3);
+  min-height: 40px;
+  padding: var(--k-spacing-2) 0;
+  list-style: none;
+  cursor: pointer;
+}
+
+.disclosureSummary::-webkit-details-marker {
+  display: none;
+}
+
+.disclosureSummary::before {
+  content: '';
+  flex: none;
+  align-self: center;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid var(--k-text-secondary);
+  border-bottom: 1.5px solid var(--k-text-secondary);
+  transform: rotate(-45deg);
+}
+
+.disclosure[open] > .disclosureSummary::before {
+  transform: rotate(45deg);
+}
+
+.disclosureSummary:focus-visible {
+  outline: 2px solid var(--k-accent-blue);
+  outline-offset: 2px;
+  border-radius: var(--k-radius-control);
+}
+
+.disclosureValue {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--k-text-secondary);
+  font-size: 13px;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.disclosureBody {
+  display: grid;
+  gap: var(--k-spacing-3);
+  padding-bottom: var(--k-spacing-3);
+}
+
+/* Inside a disclosure the section's own divider and label are redundant. */
+.disclosureBody > .section {
+  padding-top: 0;
+  border-top: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .disclosureSummary::before {
+    transition: transform 120ms ease-out;
+  }
+}
+
+.disclosureBody > .section > :global(.label):first-child {
+  display: none;
+}

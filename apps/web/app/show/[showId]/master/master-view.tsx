@@ -13,7 +13,16 @@ import {
   type ItemSchedule,
   type QueueAggregate,
 } from '@klockr/domain';
-import { dayOffset, formatClock, formatDuration, formatOffset, formatSpan } from '@klockr/ui';
+import {
+  dayOffset,
+  formatClock,
+  formatDuration,
+  formatOffset,
+  formatSpan,
+  formatThresholds,
+  thresholdSourceLabel,
+} from '@klockr/ui';
+import { InspectorSection } from './inspector-section';
 import { useState, type DragEvent } from 'react';
 import { ApiError, sendQueueCommand, type QueueCommandBody } from '../../../../lib/api';
 import { parseDurationInput } from '../../../../lib/duration-input';
@@ -663,15 +672,37 @@ export function MasterView({ showId }: { showId: string }) {
               </section>
               {rt.state && (
                 <section className={styles.panel} aria-label="Relations and visibility">
-                  <RelationsSection
-                    key={`relations:${selectedItem.id}`}
-                    item={selectedItem}
-                    state={rt.state}
-                    projection={showSchedule?.show}
-                    disabled={disabled}
-                    onCommand={command}
-                  />
-                  <VisibilitySection item={selectedItem} disabled={disabled} onCommand={command} />
+                  <InspectorSection
+                    id="item-relations"
+                    testId="item-relations-disclosure"
+                    label="Related across Queues"
+                    summary={relationSummary(rt.state, selectedItem.id)}
+                  >
+                    <RelationsSection
+                      key={`relations:${selectedItem.id}`}
+                      item={selectedItem}
+                      state={rt.state}
+                      projection={showSchedule?.show}
+                      disabled={disabled}
+                      onCommand={command}
+                    />
+                  </InspectorSection>
+                  <InspectorSection
+                    id="item-visibility"
+                    testId="item-visibility-disclosure"
+                    label="Visible on Boards"
+                    summary={
+                      selectedItem.visibility === null
+                        ? 'All audiences'
+                        : selectedItem.visibility.join(', ') || 'Hidden'
+                    }
+                  >
+                    <VisibilitySection
+                      item={selectedItem}
+                      disabled={disabled}
+                      onCommand={command}
+                    />
+                  </InspectorSection>
                   <MoveToQueue
                     item={selectedItem}
                     queue={queue}
@@ -756,6 +787,16 @@ export function MasterView({ showId }: { showId: string }) {
   );
 }
 
+/** Folded summary of an item's cross-Queue relations (count, and whether it is the anchor). */
+function relationSummary(state: ShowStateSnapshot, itemId: string): string {
+  const linked = state.relations.filter(
+    (r) => r.sourceItemId === itemId || r.targetItemId === itemId,
+  );
+  if (linked.length === 0) return 'None';
+  const anchors = linked.filter((r) => r.sourceItemId === itemId).length;
+  return `${String(linked.length)} relation${linked.length > 1 ? 's' : ''}${anchors > 0 ? ` · anchor of ${String(anchors)}` : ''}`;
+}
+
 function ItemInspector(props: {
   item: QueueItemSnapshot;
   queue: QueueSnapshot;
@@ -804,7 +845,7 @@ function ItemInspector(props: {
         </button>
       </div>
       <form
-        className={editor.form}
+        className={editor.formGrid}
         onSubmit={(e) => {
           e.preventDefault();
           if (dirty && title.trim() && durationValid) {
@@ -812,7 +853,7 @@ function ItemInspector(props: {
           }
         }}
       >
-        <label className={editor.field}>
+        <label className={`${editor.field} ${editor.wide}`}>
           <span className="label">Title</span>
           <input
             className={styles.input}
@@ -835,11 +876,14 @@ function ItemInspector(props: {
           />
         </label>
         <label className={editor.field}>
-          <span className="label">Timer duration (empty = no timer)</span>
+          <span className="label" title="Empty = no timer">
+            Timer duration
+          </span>
           <input
             className={`${styles.input} mono`}
             value={duration}
             placeholder="mm:ss"
+            aria-label="Timer duration (empty = no timer)"
             aria-invalid={!durationValid}
             disabled={live}
             title={live ? 'Stop the timer to change its duration' : undefined}
@@ -863,7 +907,7 @@ function ItemInspector(props: {
             <option value="scheduled">Scheduled (soft: warn when late, never auto-start)</option>
           </select>
         </label>
-        <label className={editor.field}>
+        <label className={`${editor.field} ${editor.wide}`}>
           <span className="label">Notes (operator only, never on boards)</span>
           <textarea
             className={`${styles.input} ${editor.textarea}`}
@@ -875,7 +919,7 @@ function ItemInspector(props: {
           />
         </label>
         <label className={editor.field}>
-          <span className="label">Tags (comma separated)</span>
+          <span className="label">Tags (comma sep.)</span>
           <input
             className={styles.input}
             value={tags}
@@ -884,16 +928,28 @@ function ItemInspector(props: {
             }}
           />
         </label>
-        <button
-          type="submit"
-          className={styles.button}
-          disabled={disabled || !dirty || !title.trim() || !durationValid}
-        >
-          Save item
-        </button>
+        <div className={`${editor.actionsRow} ${editor.wide}`}>
+          <button
+            type="submit"
+            className={styles.button}
+            disabled={disabled || !dirty || !title.trim() || !durationValid}
+          >
+            Save item
+          </button>
+          <button
+            type="button"
+            className={`${styles.button} ${editor.push}`}
+            disabled={disabled}
+            onClick={() => {
+              onCommand({ type: 'item.duplicate', payload: { queueItemId: item.id } });
+            }}
+          >
+            Duplicate item
+          </button>
+        </div>
       </form>
 
-      <div className={editor.inline}>
+      <div className={editor.formGrid}>
         <label className={editor.field}>
           <span className="label">Group</span>
           <select
@@ -934,8 +990,12 @@ function ItemInspector(props: {
       </div>
 
       {item.timer && (
-        <div className={editor.section}>
-          <span className="label">Warning thresholds</span>
+        <InspectorSection
+          id="item-warning"
+          testId="item-warning-disclosure"
+          label="Warning thresholds"
+          summary={`${formatThresholds(item.effectiveWarning.rule)} · ${thresholdSourceLabel(item.effectiveWarning.source)}`}
+        >
           <ThresholdEditor
             key={JSON.stringify(item.effectiveWarning)}
             level="item"
@@ -953,21 +1013,8 @@ function ItemInspector(props: {
               });
             }}
           />
-        </div>
+        </InspectorSection>
       )}
-
-      <div className={editor.section}>
-        <button
-          type="button"
-          className={styles.button}
-          disabled={disabled}
-          onClick={() => {
-            onCommand({ type: 'item.duplicate', payload: { queueItemId: item.id } });
-          }}
-        >
-          Duplicate item
-        </button>
-      </div>
 
       {/* Destructive actions are separated and need an explicit second step. */}
       <div className={editor.danger}>

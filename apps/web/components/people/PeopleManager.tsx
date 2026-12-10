@@ -31,6 +31,7 @@ import {
 import { formatRemaining } from '../../lib/format-remaining';
 import styles from '../../app/show/[showId]/show.module.css';
 import m5 from '../devices/devices.module.css';
+import pm from './people.module.css';
 
 const HOUR = 60 * 60 * 1000;
 const LINK_ROLES = [
@@ -72,29 +73,34 @@ export function PeopleManager(props: {
   now: number;
   disabled?: boolean;
 }) {
+  const api = can(props.access, 'api.manage');
   return (
-    <>
-      {can(props.access, 'role_link.manage') && (
-        <RoleLinks scope={props.scope} now={props.now} disabled={props.disabled ?? false} />
+    <div className={pm.layout} data-columns={api ? 2 : 1}>
+      <div className={pm.column}>
+        {can(props.access, 'role_link.manage') && (
+          <RoleLinks scope={props.scope} now={props.now} disabled={props.disabled ?? false} />
+        )}
+        {can(props.access, 'member.manage') ? (
+          <Members scope={props.scope} disabled={props.disabled ?? false} />
+        ) : (
+          props.access?.via === 'anonymous' && (
+            <section className={styles.panel} aria-label="Members">
+              <span className="label">Members</span>
+              <p className={styles.muted}>
+                To invite people with their own login, first save this{' '}
+                {props.scope.kind === 'show' ? 'Show' : 'Event'} to your account (see the notice in
+                Master). Role links work right away.
+              </p>
+            </section>
+          )
+        )}
+      </div>
+      {api && (
+        <div className={pm.column}>
+          <ApiCredentials scope={props.scope} disabled={props.disabled ?? false} />
+        </div>
       )}
-      {can(props.access, 'member.manage') ? (
-        <Members scope={props.scope} disabled={props.disabled ?? false} />
-      ) : (
-        props.access?.via === 'anonymous' && (
-          <section className={styles.panel} aria-label="Members">
-            <span className="label">Members</span>
-            <p className={styles.muted}>
-              To invite people with their own login, first save this{' '}
-              {props.scope.kind === 'show' ? 'Show' : 'Event'} to your account (see the notice in
-              Master). Role links work right away.
-            </p>
-          </section>
-        )
-      )}
-      {can(props.access, 'api.manage') && (
-        <ApiCredentials scope={props.scope} disabled={props.disabled ?? false} />
-      )}
-    </>
+    </div>
   );
 }
 
@@ -227,7 +233,12 @@ function RoleLinks(props: { scope: Scope; now: number; disabled: boolean }) {
       )}
       <ul className={styles.list}>
         {links.map((l) => (
-          <li key={l.id} className={m5.deviceRow} data-testid="role-link-row" data-role={l.role}>
+          <li
+            key={l.id}
+            className={`${m5.deviceRow} ${pm.actionRow}`}
+            data-testid="role-link-row"
+            data-role={l.role}
+          >
             <div className={m5.deviceMain}>
               <strong>{l.label ?? 'Unlabeled link'}</strong>
               <span className={styles.rowSub}>
@@ -367,9 +378,14 @@ function Members(props: { scope: Scope; disabled: boolean }) {
       )}
       <ul className={styles.list}>
         {data?.members.map((m) => (
-          <li key={m.grantId} className={m5.deviceRow} data-testid="member-row" data-role={m.role}>
+          <li
+            key={m.grantId}
+            className={`${m5.deviceRow} ${pm.memberRow}`}
+            data-testid="member-row"
+            data-role={m.role}
+          >
             <div className={m5.deviceMain}>
-              <strong>
+              <strong className={pm.email} title={m.email}>
                 {m.email}
                 {m.isYou ? ' (you)' : ''}
               </strong>
@@ -473,7 +489,7 @@ function ApiCredentials(props: { scope: Scope; disabled: boolean }) {
         manage access. The secret is shown once; revoke it when the integration is retired.
       </p>
       <form
-        className={m5.form}
+        className={pm.apiForm}
         onSubmit={(e) => {
           e.preventDefault();
           setError(null);
@@ -499,27 +515,31 @@ function ApiCredentials(props: { scope: Scope; disabled: boolean }) {
             setLabel(e.target.value);
           }}
         />
-        {API_SCOPES.map((s) => (
-          <label key={s.value} className={styles.rowSub}>
-            <input
-              type="checkbox"
-              checked={scopes.includes(s.value)}
-              onChange={(e) => {
-                setScopes((current) =>
-                  e.target.checked ? [...current, s.value] : current.filter((x) => x !== s.value),
-                );
-              }}
-            />{' '}
-            {s.label}
-          </label>
-        ))}
-        <button
-          type="submit"
-          className={styles.button}
-          disabled={props.disabled || scopes.length === 0 || !label.trim()}
-        >
-          New API credential
-        </button>
+        <fieldset className={pm.scopes} aria-label="Scopes">
+          {API_SCOPES.map((s) => (
+            <label key={s.value} className={pm.scope}>
+              <input
+                type="checkbox"
+                checked={scopes.includes(s.value)}
+                onChange={(e) => {
+                  setScopes((current) =>
+                    e.target.checked ? [...current, s.value] : current.filter((x) => x !== s.value),
+                  );
+                }}
+              />{' '}
+              {s.label}
+            </label>
+          ))}
+        </fieldset>
+        <div className={pm.submitRow}>
+          <button
+            type="submit"
+            className={styles.button}
+            disabled={props.disabled || scopes.length === 0 || !label.trim()}
+          >
+            New API credential
+          </button>
+        </div>
       </form>
       {created && (
         <div className={styles.column}>
