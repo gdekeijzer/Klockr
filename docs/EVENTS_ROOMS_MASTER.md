@@ -85,7 +85,7 @@ Potential status sources:
 ## Implementation (M5)
 
 - **Optional hierarchy:** `Event → Room / Area → Show`, never forced. A Show is standalone, in an Event without Room, or in exactly one Room (composite FK). Quick Timer is unchanged and never needs an Event. Existing Shows stayed standalone on migration.
-- **Event** (`packages/domain/src/event/event.ts`): name, description, start/end, one IANA timezone, status `draft | active | completed | archived`, revision. Shows created inside an Event inherit its timezone; an attached standalone Show keeps its own (shown as `TZ …` on its card, never silently rewritten).
+- **Event** (`packages/domain/src/event/event.ts`): name, description, start/end (entered in the Event's own timezone, OPEN_QUESTIONS #49), one IANA timezone, status `draft | active | completed | archived`, revision. Shows created inside an Event inherit its timezone; an attached standalone Show keeps its own (shown as `TZ …` on its card, never silently rewritten).
 - **Room**: name, description, display order, status `active | inactive`, revision. Flat; only an empty Room can be deleted.
 - **Planning** (Event commands, one Event revision for CAS): add/update/move/delete Room; `show.place` (into a Room, between Rooms, out of a Room, reorder); `show.detach`; new Show in the Event; attach an existing Show (owner of both); duplicate (clean copy). No structural action starts timers, changes Current or touches the Show aggregate.
 - **Locks**: Event lock (all structure) and Room locks, plus the Show's own lock when moving that Show; never block live transport. Override explicit and audited.

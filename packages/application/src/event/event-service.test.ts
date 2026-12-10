@@ -480,6 +480,41 @@ describe('M5 Events, Rooms, Shows, Devices and share links (application)', () =>
       ]);
     });
 
+    it('#50: Devices of a Show that joins the Event stay Show-scoped and are listed per Show', async () => {
+      const { showId, owner } = await standalone();
+      const showScope = { showId: ShowId(showId), eventId: null };
+      const pairing = await startPairing(deps);
+      const paired = await executeDeviceCommand(
+        showScope,
+        {
+          commandId: cid(),
+          type: 'device.pair',
+          payload: { code: pairing.code, name: 'Lectern' },
+        },
+        owner,
+        deps,
+      );
+      if (!paired.ok) throw new Error(paired.error.message);
+      const attached = await attachShowToEvent(
+        eventId,
+        { showId },
+        { event: eventOwner, show: owner },
+        deps,
+      );
+      expect(attached.ok).toBe(true);
+
+      const list = await listDevices(scope(), eventOwner, deps);
+      if (!list.ok) throw new Error('list');
+      expect(list.value.devices).toEqual([]);
+      expect(list.value.showDevices).toMatchObject([
+        { showId, devices: [{ name: 'Lectern', status: 'never_connected' }] },
+      ]);
+      // Still managed on the Show, never moved.
+      const own = await listDevices(showScope, owner, deps);
+      expect(own.ok && own.value.devices.map((d) => d.name)).toEqual(['Lectern']);
+      expect(own.ok && own.value.showDevices).toEqual([]);
+    });
+
     it('expired pairing code; Boards outside the scope cannot be assigned; Show owners cannot manage Event devices', async () => {
       await boards();
       const pairing = await startPairing(deps);

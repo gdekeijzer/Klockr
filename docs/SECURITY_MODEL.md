@@ -170,9 +170,16 @@ Anonymous cleanup verifies expiry, active-use protection and grace/safety policy
 - A persistent `SUPPORT · IMPERSONATING` banner names the target, the admin and the end time on every page.
 - Support inspection never returns secrets or token hashes; viewing a Show is itself audited.
 
+## Implemented in V1.1 — slice 11f (security review)
+
+- Review: `docs/reviews/2026-12-10-v1-1-security-review.md`.
+- Per-member second-factor lockout: five wrong codes in a row lock sign-in and step-up for 15 minutes (on top of the per-client limit), audited `staff.code.locked`, persisted, cleared by a 2FA reset.
+- Settings changes need step-up (ADR-0014); every step-up is audited (`staff.step_up`).
+- Dev-only advisories (`esbuild`, `minimatch`) patched by overrides; `pnpm audit` clean.
+
 ## Implemented in V1.1 — slice 11e (System, Settings)
 
-- Operational switches and outbox retry need `platform.settings` (Admin+) and a reason, and are audited. Pausing anonymous creation never touches existing Shows, grants or connections; signed-in users can still create.
+- Operational switches and outbox retry need `platform.settings` (Admin+) and a reason, and are audited (switches also need step-up since 11f). Pausing anonymous creation never touches existing Shows, grants or connections; signed-in users can still create.
 - The maintenance banner is plain text (control characters removed, max 200), rendered as text — never HTML — and never on Speaker/Public Boards. The public notice endpoint exposes only the active banner and the pause flag.
 - Given-up e-mails cannot be resent: their body (a sign-in secret) is erased after the last attempt. The outbox view shows recipients and subjects, never bodies.
 - The backup service writes its status with the database credentials it already has; values go in as psql variables (no string interpolation into SQL).

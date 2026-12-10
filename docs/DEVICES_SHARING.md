@@ -67,3 +67,7 @@ Anonymous management uses a secret management grant separate from Board shares, 
 - **Display**: the same `BoardView` renderer as share links. On reassignment the server moves the Device's sockets to the new Board and resends its projection; on revocation it sends `access.revoked` and disconnects — the display shows `DEVICE UNPAIRED`. Short outages keep the last projection and local timers with a subtle RECONNECTING.
 - **Share links** (separate from Devices): labelled, listed with Board and creation time, revocable; a revoked link is refused immediately (HTTP 401, realtime disconnect, the open display shows "This board link has been revoked").
 - **Audit**: `device.pair`, `device.assign/reassign`, `device.rename`, `device.revoke`, `device.remove`, `board.share.create`, `board.share.revoke`.
+
+## Devices of a Show that joins an Event (V1.1 slice 11f, OPEN_QUESTIONS #50)
+
+A standalone Show's Devices stay Show-scoped when the Show is attached to an Event: they keep working and are managed on the Show's Boards page; nothing moves them automatically. The Event's Device list (`GET /api/v1/events/:id/devices`, field `showDevices`) also lists them read-only per Show, with a link to manage them there.

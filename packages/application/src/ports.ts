@@ -868,6 +868,9 @@ export interface StaffRecord extends PlatformStaff {
   readonly totpLastStep: number | null;
   /** Hashes of the unused recovery codes. */
   readonly recoveryCodeHashes: readonly string[];
+  /** 11f: wrong codes in a row, and the end of a lock after too many (see `afterCodeFailure`). */
+  readonly codeFailures: number;
+  readonly codeLockedUntil: EpochMs | null;
 }
 
 export interface PlatformStaffRepository {

@@ -447,3 +447,15 @@
   grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--k-spacing-1);
 }
+
+/* OPEN_QUESTIONS #38: a planned time on a later day than the Show date. */
+.nextDay {
+  margin-left: 2px;
+  color: var(--k-text-secondary);
+  font-size: 0.7em;
+}
+
+.nextDayNote {
+  color: var(--k-text-secondary);
+  font-size: 0.85em;
+}

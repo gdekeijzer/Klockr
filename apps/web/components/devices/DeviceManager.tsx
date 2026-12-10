@@ -1,6 +1,7 @@
 'use client';
 
 import type { DeviceListResponse, DeviceSnapshot } from '@klockr/contracts';
+import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ApiError,
@@ -259,6 +260,41 @@ export function DeviceManager(props: {
         ))}
       </ul>
       {list && devices.length === 0 && <p className={styles.muted}>No Devices paired yet.</p>}
+      {(list?.showDevices.length ?? 0) > 0 && (
+        <div data-testid="show-devices">
+          <span className="label">Devices of Shows in this Event</span>
+          <p className={styles.muted}>
+            These Devices were paired to a Show before it joined the Event. They keep working and
+            are managed on that Show&apos;s Boards page.
+          </p>
+          <ul className={styles.list}>
+            {list?.showDevices.flatMap((group) =>
+              group.devices.map((d) => (
+                <li
+                  key={d.id}
+                  className={m5.deviceRow}
+                  data-testid="show-device-row"
+                  data-name={d.name}
+                >
+                  <div className={m5.deviceMain}>
+                    <strong>{d.name}</strong>
+                    <span className={styles.tag} data-status={d.status}>
+                      {STATUS_LABEL[d.status]}
+                    </span>
+                    <span className={styles.rowSub}>
+                      {group.showTitle}
+                      {d.assignedBoardName ? ` · ${d.assignedBoardName}` : ''}
+                    </span>
+                  </div>
+                  <Link className={styles.link} href={`/show/${group.showId}/boards`}>
+                    Manage on the Show
+                  </Link>
+                </li>
+              )),
+            )}
+          </ul>
+        </div>
+      )}
     </section>
   );
 }

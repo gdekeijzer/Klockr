@@ -1,5 +1,13 @@
 # Changelog
 
+## V1.1 slice 11f — 2026-12-10 — V1.0 MVP details and security review
+
+- decisions: OPEN_QUESTIONS #38 (earlier `HH:MM` = next day), #48 (Room's current Show stays derived), #49 (Event dates in the Event timezone), #50 (Show Devices stay Show-scoped, listed in the Event's Device list);
+- ui: `resolvePlannedTime`, `dayOffset`, `addDays`; web: Master reads past-midnight times and shows `+1`, New Event form in the Event timezone (`lib/event-time`), Event Device list shows Show Devices;
+- application/contracts: `showDevices` in the Event Device list;
+- security review (`docs/reviews/2026-12-10-v1-1-security-review.md`): per-member second-factor lockout (domain `afterCodeFailure`, migration `0019_staff_code_lock`), step-up for settings, every step-up audited, dev-dependency overrides (`esbuild`, `minimatch`);
+- docs: OPEN_QUESTIONS, V1_1_PLATFORM_ADMIN, QUEUES_SCHEDULING, DEVICES_SHARING, EVENTS_ROOMS_MASTER, ADMIN_PORTAL, API_CONTRACT, DATA_MODEL, SECURITY_MODEL, DEPLOYMENT_UGREEN_ACC.
+
 ## V1.1 slice 11e — 2026-12-10 — System (backups, outbox, warnings) and Settings
 
 - domain: `platform-settings` (`normalizeBannerText`, `activeBanner`, `canCreateShows`, `backupHealth`, backup/restore-test staleness);

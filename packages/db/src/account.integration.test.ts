@@ -112,6 +112,8 @@ function staffRecord(
     totpPendingSecret: null,
     totpLastStep: null,
     recoveryCodeHashes: ['h1', 'h2'],
+    codeFailures: 0,
+    codeLockedUntil: null,
   };
 }
 
@@ -470,6 +472,8 @@ describe('M6 collaboration on PostgreSQL', () => {
       status: 'active',
       totpSecret: 'sealed:S1',
       recoveryCodeHashes: ['h1', 'h2'],
+      codeFailures: 0,
+      codeLockedUntil: null,
       addedBy: ownerOwn.account.id,
     });
     expect(await staff.countActiveOwners()).toBeGreaterThanOrEqual(1);

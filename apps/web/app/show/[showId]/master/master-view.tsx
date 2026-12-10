@@ -13,7 +13,7 @@ import {
   type ItemSchedule,
   type QueueAggregate,
 } from '@klockr/domain';
-import { formatClock, formatDuration, formatOffset, formatSpan } from '@klockr/ui';
+import { dayOffset, formatClock, formatDuration, formatOffset, formatSpan } from '@klockr/ui';
 import { useState, type DragEvent } from 'react';
 import { ApiError, sendQueueCommand, type QueueCommandBody } from '../../../../lib/api';
 import { parseDurationInput } from '../../../../lib/duration-input';
@@ -42,6 +42,7 @@ import {
   LockedNotice,
   LockSection,
   ScheduleSection,
+  showDate,
   ShowSchedulePanel,
 } from './schedule-panels';
 import { ThresholdEditor } from './threshold-editor';
@@ -165,6 +166,27 @@ export function MasterView({ showId }: { showId: string }) {
     schedule?.projection.items.map((i) => [i.id, i]) ?? [],
   );
   const tz = queue?.showSchedule.timeZone ?? 'UTC';
+  const scheduleDate = queue ? showDate(queue, now) : null;
+  /** "+1" when a planned time falls on a later day than the Show date (rundown past midnight). */
+  const nextDay = (epoch: number | null | undefined) => {
+    if (epoch === null || epoch === undefined || scheduleDate === null) return null;
+    const days = dayOffset(epoch, scheduleDate, tz);
+    return days > 0 ? (
+      <sup className={editor.nextDay} title={`${String(days)} day(s) after the Show date`}>
+        +{days}
+      </sup>
+    ) : null;
+  };
+  /** Planned start of the nearest earlier item (reference for times past midnight). */
+  const previousPlannedStart = (itemId: string): number | null => {
+    const items = queue?.items ?? [];
+    const index = items.findIndex((i) => i.id === itemId);
+    for (let i = index - 1; i >= 0; i--) {
+      const start = scheduleOf.get(items[i]?.id ?? '')?.plannedStart;
+      if (start !== null && start !== undefined) return start;
+    }
+    return null;
+  };
   const tolerance = queue?.showSchedule.toleranceMs ?? 30_000;
   const lockedTarget = (target: LockTargetDto) =>
     aggregate ? effectiveLock(aggregate, target) : null;
@@ -225,6 +247,7 @@ export function MasterView({ showId }: { showId: string }) {
           }
         >
           {plan?.skipped ? '—' : formatClock(plan?.plannedStart ?? null, tz)}
+          {!plan?.skipped && nextDay(plan?.plannedStart)}
         </span>
         <span className={`${editor.cell} ${editor.projected} mono`} title="Projected start">
           {plan?.skipped || item.lifecycle === 'completed'
@@ -625,6 +648,7 @@ export function MasterView({ showId }: { showId: string }) {
                   item={selectedItem}
                   queue={queue}
                   schedule={scheduleOf.get(selectedItem.id)}
+                  previousPlannedStart={previousPlannedStart(selectedItem.id)}
                   now={now}
                   disabled={disabled}
                   onCommand={command}

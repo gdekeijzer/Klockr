@@ -7,6 +7,7 @@ import home from '../../home.module.css';
 import { message, sessionGone, time, usePlatform } from '../platform-context';
 import styles from '../platform.module.css';
 import { ReasonForm } from '../reason-form';
+import { useStepUp } from '../step-up';
 
 /** A datetime-local value (local time) as epoch ms; null when empty. */
 const fromLocal = (value: string) => (value === '' ? null : new Date(value).getTime());
@@ -23,6 +24,7 @@ export default function PlatformSettingsPage() {
   const [text, setText] = useState('');
   const [endsAt, setEndsAt] = useState('');
   const [confirming, setConfirming] = useState<'banner' | 'clear' | 'pause' | null>(null);
+  const { withStepUp, dialog } = useStepUp();
 
   useEffect(() => {
     fetchPlatformSettings().then(setSettings, (e: unknown) => {
@@ -31,8 +33,9 @@ export default function PlatformSettingsPage() {
     });
   }, [version, sessionEnded]);
 
-  const done = (p: Promise<PlatformSettingsDto>) => {
-    p.then(
+  /** Changing a switch needs a fresh second factor (ADR-0014): the dialog asks when needed. */
+  const done = (action: () => Promise<PlatformSettingsDto>) => {
+    withStepUp(action).then(
       (next) => {
         setSettings(next);
         setConfirming(null);
@@ -59,6 +62,7 @@ export default function PlatformSettingsPage() {
     <>
       <h1 className={styles.title}>Settings</h1>
       {error && <p className={home.error}>{error}</p>}
+      {dialog}
       <section
         className={styles.panel}
         aria-label="Maintenance banner"
@@ -126,8 +130,9 @@ export default function PlatformSettingsPage() {
             testId="banner-confirm"
             submitLabel={confirming === 'clear' ? 'Remove banner' : 'Show banner'}
             onSubmit={(reason) => {
-              done(
-                confirming === 'clear'
+              const clear = confirming === 'clear';
+              done(() =>
+                clear
                   ? updateMaintenance('', null, reason)
                   : updateMaintenance(text, fromLocal(endsAt), reason),
               );
@@ -175,7 +180,7 @@ export default function PlatformSettingsPage() {
             testId="anonymous-confirm"
             submitLabel={paused ? 'Resume' : 'Pause now'}
             onSubmit={(reason) => {
-              done(setAnonymousCreation(!paused, reason));
+              done(() => setAnonymousCreation(!paused, reason));
             }}
             onCancel={() => {
               setConfirming(null);

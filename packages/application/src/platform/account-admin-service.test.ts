@@ -220,6 +220,8 @@ describe('V1.1 slice 11b: account administration (application)', () => {
       totpPendingSecret: null,
       totpLastStep: null,
       recoveryCodeHashes: [],
+      codeFailures: 0,
+      codeLockedUntil: null,
     });
     const input = { accountId: staffMember.account.id, reason: 'Testing staff' };
     expect(code(await blockAccount(own, input, deps))).toBe('forbidden');

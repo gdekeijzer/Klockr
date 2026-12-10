@@ -11,7 +11,10 @@ import {
   formatRecoveryCode,
   hasPlatformCapability,
   isPlatformSessionActive,
+  afterCodeFailure,
+  isCodeLocked,
   isStepUpFresh,
+  MAX_CODE_FAILURES,
   normalizeEmail,
   normalizeRecoveryCode,
   normalizeTotpCode,
@@ -134,6 +137,51 @@ function verifySecondFactor(
 }
 
 const isError = (v: object): v is AppError => 'code' in v && 'message' in v;
+
+/**
+ * 11f security review: `verifySecondFactor` behind a per-member lockout. A wrong code is counted
+ * (and saved); the fifth in a row locks code entry for 15 minutes, audited as
+ * `staff.code.locked`. A correct code resets the count (saved by the caller with the record).
+ */
+async function checkCode(
+  record: StaffRecord,
+  code: string,
+  now: EpochMs,
+  account: Account,
+  deps: StaffDeps,
+): Promise<{ readonly record: StaffRecord; readonly method: 'totp' | 'recovery_code' } | AppError> {
+  if (isCodeLocked(record, now)) {
+    const minutes = Math.ceil(((record.codeLockedUntil ?? now) - now) / 60_000);
+    return {
+      code: 'rate_limited',
+      message: `Too many wrong codes. Try again in ${String(minutes)} minute(s).`,
+    };
+  }
+  const verified = verifySecondFactor(record, code, now, deps);
+  if (!isError(verified)) {
+    return { ...verified, record: { ...verified.record, codeFailures: 0, codeLockedUntil: null } };
+  }
+  if (verified.code !== 'validation_failed') return verified;
+  const next = afterCodeFailure(record, now);
+  await deps.staff.saveStaff(
+    {
+      ...record,
+      codeFailures: next.codeFailures,
+      codeLockedUntil: next.codeLockedUntil,
+      updatedAt: now,
+    },
+    next.locked
+      ? platformAuditRecord(
+          deps,
+          actorOf(account),
+          'staff.code.locked',
+          { kind: 'account', id: account.id },
+          { lockedUntil: next.codeLockedUntil, failures: MAX_CODE_FAILURES },
+        )
+      : null,
+  );
+  return verified;
+}
 
 async function openSession(
   own: AuthenticatedAccount,
@@ -300,6 +348,8 @@ export async function startEnrolment(
       totpPendingSecret: null,
       totpLastStep: null,
       recoveryCodeHashes: [],
+      codeFailures: 0,
+      codeLockedUntil: null,
     };
   }
   const secret = deps.totp.generateSecret();
@@ -368,7 +418,7 @@ export async function signInPlatform(
     return appError('forbidden', NOT_STAFF);
   }
   const now = deps.clock.now();
-  const verified = verifySecondFactor(record, code, now, deps);
+  const verified = await checkCode(record, code, now, own.account, deps);
   if (isError(verified)) return appError(verified.code, verified.message);
   await deps.staff.saveStaff(
     { ...verified.record, lastSignInAt: now, updatedAt: now },
@@ -392,8 +442,9 @@ export async function stepUpPlatform(
   const record = await deps.staff.findStaff(ctx.account.id);
   if (!record) return appError('forbidden', NOT_STAFF);
   const now = deps.clock.now();
-  const verified = verifySecondFactor(record, code, now, deps);
+  const verified = await checkCode(record, code, now, ctx.account, deps);
   if (isError(verified)) return appError(verified.code, verified.message);
+  // ADR-0014 §8: a step-up authorises the dangerous actions of the next ten minutes; audited.
   const audit =
     verified.method === 'recovery_code'
       ? platformAuditRecord(
@@ -403,7 +454,13 @@ export async function stepUpPlatform(
           { kind: 'account', id: ctx.account.id },
           { recoveryCodesLeft: verified.record.recoveryCodeHashes.length },
         )
-      : null;
+      : platformAuditRecord(
+          deps,
+          actorOf(ctx.account),
+          'staff.step_up',
+          { kind: 'account', id: ctx.account.id },
+          { method: 'totp' },
+        );
   await deps.staff.saveStaff(verified.record, audit);
   await deps.staff.touchPlatformSession(ctx.session.id, { stepUpAt: now, lastUsedAt: now });
   return ok(null);
@@ -506,6 +563,8 @@ export async function inviteStaff(
       totpPendingSecret: null,
       totpLastStep: null,
       recoveryCodeHashes: [],
+      codeFailures: 0,
+      codeLockedUntil: null,
     },
     platformAuditRecord(
       deps,
@@ -652,6 +711,8 @@ function resetRecord(target: StaffRecord, now: EpochMs): StaffRecord {
     totpEnrolledAt: null,
     totpLastStep: null,
     recoveryCodeHashes: [],
+    codeFailures: 0,
+    codeLockedUntil: null,
     updatedAt: now,
   };
 }

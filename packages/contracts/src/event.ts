@@ -283,6 +283,16 @@ export const deviceListResponseSchema = z.object({
   assignableBoards: z.array(
     z.object({ id: idSchema, name: z.string(), owner: z.string(), preset: boardPresetSchema }),
   ),
+  /**
+   * Event scope only (OPEN_QUESTIONS #50, decided 2026-12-10): Devices that stayed scoped to a
+   * Show inside this Event, listed read-only per Show. They are managed on that Show's Boards
+   * page; nothing moves them automatically. Empty for a standalone Show.
+   */
+  showDevices: z
+    .array(
+      z.object({ showId: idSchema, showTitle: z.string(), devices: z.array(deviceSnapshotSchema) }),
+    )
+    .default([]),
 });
 export type DeviceListResponse = z.infer<typeof deviceListResponseSchema>;
 export const deviceCommandResponseSchema = deviceListResponseSchema.extend({

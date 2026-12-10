@@ -1,6 +1,6 @@
 # V1.1 — Platform Admin & Support Portal (design)
 
-Status: **Accepted design** (decisions D1–D10 taken 2026-12-09). Slices **11a–11e implemented** (2026-12-10); 11f open. Decisions are tracked in §10 and OPEN_QUESTIONS #51–#60 (D1–D9 = #52–#60, D10 = #54/#51); the login/roles decision is recorded in `docs/adr/ADR-0014-platform-staff-login-roles.md`.
+Status: **Accepted design** (decisions D1–D10 taken 2026-12-09). Slices **11a–11f implemented** (2026-12-10). Decisions are tracked in §10 and OPEN_QUESTIONS #51–#60 (D1–D9 = #52–#60, D10 = #54/#51); the login/roles decision is recorded in `docs/adr/ADR-0014-platform-staff-login-roles.md`.
 
 Builds on: `docs/ADMIN_PORTAL.md` (principles, what V1 delivered), `docs/SECURITY_MODEL.md` (platform support), ADR-0007 (grant families), ADR-0012 (accounts, V1 admin bootstrap), ADR-0013 (lifecycle). Product source: `FUNCTIONAL_DESIGN.md` §45 ("De precieze invulling wordt later ontworpen" — this document is that design).
 
@@ -110,7 +110,7 @@ Today's System panel, plus: **backups** (last successful backup and restore test
 - **Maintenance banner:** a short text shown in Operator/Master/Event views (never on Speaker/Public Boards), with optional end time.
 - **Pause anonymous creation:** temporarily refuse new anonymous Quick Timers/Events (abuse emergency); existing Shows keep working; signed-in users can still create.
 
-**As implemented (11e):** both live in `platform_settings` with who changed them and when; every change needs `platform.settings` (Admin+) and a reason and is audited (`settings.maintenance.set|clear`, `settings.anonymous_creation.pause|resume`); no step-up, these are emergency levers. Banner text is 1–200 characters, control characters removed, rendered as plain text; the end time must lie in the future. The public `GET /api/v1/notice` serves the active banner; the Show and Event frames fetch it on load and every 5 minutes (Boards never do). While creation is paused `POST /shows` and `POST /events` answer `503 creation_paused` unless the request carries a valid Account session.
+**As implemented (11e, step-up added in 11f):** both live in `platform_settings` with who changed them and when; every change needs `platform.settings` (Admin+), a reason and a fresh second factor (ADR-0014), and is audited (`settings.maintenance.set|clear`, `settings.anonymous_creation.pause|resume`). Banner text is 1–200 characters, control characters removed, rendered as plain text; the end time must lie in the future. The public `GET /api/v1/notice` serves the active banner; the Show and Event frames fetch it on load and every 5 minutes (Boards never do). While creation is paused `POST /shows` and `POST /events` answer `503 creation_paused` unless the request carries a valid Account session.
 
 ### 5.10 Staff (Owner only)
 
@@ -153,7 +153,7 @@ All migrations additive; the worker gets purge jobs for deleted accounts and abu
 | **11c** ✓ | Shows/Events search + detail, ownership transfer, manual soft-delete/restore, **account deletion** (moved from 11b: it needs transfer and soft-delete per owned scope), Devices & access view, bulk revoke |
 | **11d** ✓ | Abuse signals, audit search/export, retention job                                             |
 | **11e** ✓ | System (backups, outbox, warnings), Settings (maintenance banner, pause anonymous creation)   |
-| **11f**  | "MVP details" from V1.0 (§11), security review, E2E/a11y, docs                                |
+| **11f** ✓ | "MVP details" from V1.0 (§11), security review, E2E/a11y, docs                                |
 
 Each slice: domain/application first, tests, docs, ACC acceptance — same working pattern as M0–M7.
 
@@ -181,3 +181,5 @@ The product owner considers V1.0 not yet MVP-ready because of small details. Col
 - three moderate dev-dependency advisories.
 
 _(Product owner: add the details you have in mind.)_
+
+**Done in 11f (2026-12-10):** #38 rundowns past midnight (an earlier `HH:MM` reads as the next day, `+1` in Master), #49 Event dates in the Event timezone, #50 Show Devices listed (read-only) in the Event's Device list, #48 kept derived; the dev-dependency advisories are patched. Security review: `docs/reviews/2026-12-10-v1-1-security-review.md` (per-member second-factor lockout, step-up for settings, every step-up audited). Still open from this list: the GUI points (denser Master inspector, short timeline blocks, layout pass for People pages) — a separate design pass.

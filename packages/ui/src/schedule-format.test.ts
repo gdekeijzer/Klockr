@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addDays,
   anchorChip,
+  dayOffset,
   epochToZoned,
   formatClock,
   formatOffset,
   offsetChip,
+  resolvePlannedTime,
   zonedToEpoch,
 } from './schedule-format';
 
@@ -40,5 +43,29 @@ describe('zoned schedule times', () => {
       variant: 'warning',
     });
     expect(anchorChip('missed', 60_000).variant).toBe('critical');
+  });
+});
+
+describe('rundowns past midnight (OPEN_QUESTIONS #38)', () => {
+  const tz = 'Europe/Amsterdam';
+  it('reads a time earlier than the previous planned start as the next day', () => {
+    const prev = zonedToEpoch('2026-12-31', '23:30', tz);
+    const next = resolvePlannedTime('2026-12-31', '00:15', tz, prev);
+    expect(next).toBe(zonedToEpoch('2027-01-01', '00:15', tz));
+    expect(dayOffset(next ?? 0, '2026-12-31', tz)).toBe(1);
+    expect(resolvePlannedTime('2026-12-31', '23:45', tz, prev)).toBe(
+      zonedToEpoch('2026-12-31', '23:45', tz),
+    );
+    expect(resolvePlannedTime('2026-12-31', '09:00', tz, null)).toBe(
+      zonedToEpoch('2026-12-31', '09:00', tz),
+    );
+    expect(addDays('2027-02-28', 1)).toBe('2027-03-01');
+  });
+
+  it('stays DST-safe across the autumn change', () => {
+    const prev = zonedToEpoch('2026-10-24', '23:00', tz);
+    expect(resolvePlannedTime('2026-10-24', '01:00', tz, prev)).toBe(
+      zonedToEpoch('2026-10-25', '01:00', tz),
+    );
   });
 });

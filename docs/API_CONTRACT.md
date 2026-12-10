@@ -289,6 +289,12 @@ Behind the platform session; every action needs a `reason` (5–200 characters) 
 - `POST /api/v1/platform/accounts/:accountId/restore` `{ reason }` → `{ memberships, scopes }`.
 - `GET /api/v1/platform/accounts?status=deleted`; account detail gains `account.deletedAt`, `account.purgeAt` and `scopes[].soleOwner`. The lifecycle queue gains `ownership` (saved scopes deleted by staff) and a nullable `expiresAt`.
 
+## Implemented in V1.1 — slice 11f
+
+- `POST /api/v1/platform/session` and `/platform/step-up`: after five wrong codes in a row → `429 rate_limited` for 15 minutes (also for a correct code).
+- `PUT /api/v1/platform/settings/maintenance` and `/anonymous-creation` now need a fresh step-up (`403 step_up_required`).
+- `GET /api/v1/events/:id/devices` (and Device command responses) gain `showDevices: [{ showId, showTitle, devices }]` — Show-scoped Devices of the Event's Shows, read-only; always `[]` for a Show scope.
+
 ## Implemented in V1.1 — slice 11e (System, Settings, notice)
 
 - `GET /api/v1/notice` (public) → `{ banner: { text, endsAt } | null, anonymousCreationPaused }`.

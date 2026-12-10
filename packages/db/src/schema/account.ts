@@ -200,6 +200,9 @@ export const platformStaff = pgTable(
     totpEnrolledAt: tstz('totp_enrolled_at'),
     totpLastStep: bigint('totp_last_step', { mode: 'number' }),
     recoveryCodeHashes: jsonb('recovery_code_hashes').$type<string[]>().notNull().default([]),
+    /** V1.1 slice 11f: wrong second-factor codes in a row, and the end of the lock after five. */
+    codeFailures: integer('code_failures').notNull().default(0),
+    codeLockedUntil: tstz('code_locked_until'),
     addedBy: uuid('added_by').references(() => accounts.id, { onDelete: 'set null' }),
     createdAt: tstz('created_at').notNull(),
     updatedAt: tstz('updated_at').notNull(),

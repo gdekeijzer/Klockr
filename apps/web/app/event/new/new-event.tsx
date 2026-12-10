@@ -4,12 +4,14 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { ApiError, createEvent } from '../../../lib/api';
+import { eventTime } from '../../../lib/event-time';
 import styles from '../../home.module.css';
 import { Logo } from '../../../components/brand/Logo';
 
 /**
  * Optional: plan an Event (multiple Rooms / Areas and Shows). A Quick Timer never needs one.
- * Dates are entered in this browser's local time; the Event keeps one IANA timezone.
+ * Dates are entered in the Event's own IANA timezone (OPEN_QUESTIONS #49, decided 2026-12-10),
+ * so planning from another timezone gives the same wall-clock times as on site.
  */
 export function NewEvent() {
   const router = useRouter();
@@ -27,8 +29,8 @@ export function NewEvent() {
       const created = await createEvent({
         name: name.trim(),
         timeZone,
-        startsAt: startsAt ? new Date(startsAt).getTime() : null,
-        endsAt: endsAt ? new Date(endsAt).getTime() : null,
+        startsAt: eventTime(startsAt, timeZone),
+        endsAt: eventTime(endsAt, timeZone),
       });
       router.push(`/event/${created.eventId}`);
     } catch (e) {
@@ -69,8 +71,19 @@ export function NewEvent() {
             setName(e.target.value);
           }}
         />
+        <label className="label" htmlFor="event-tz">
+          Timezone
+        </label>
+        <input
+          id="event-tz"
+          className={`${styles.input} mono`}
+          value={timeZone}
+          onChange={(e) => {
+            setTimeZone(e.target.value);
+          }}
+        />
         <label className="label" htmlFor="event-start">
-          Starts
+          Starts ({timeZone})
         </label>
         <input
           id="event-start"
@@ -82,7 +95,7 @@ export function NewEvent() {
           }}
         />
         <label className="label" htmlFor="event-end">
-          Ends
+          Ends ({timeZone})
         </label>
         <input
           id="event-end"
@@ -91,17 +104,6 @@ export function NewEvent() {
           value={endsAt}
           onChange={(e) => {
             setEndsAt(e.target.value);
-          }}
-        />
-        <label className="label" htmlFor="event-tz">
-          Timezone
-        </label>
-        <input
-          id="event-tz"
-          className={`${styles.input} mono`}
-          value={timeZone}
-          onChange={(e) => {
-            setTimeZone(e.target.value);
           }}
         />
         <button type="submit" className={styles.primary} disabled={busy || !name.trim()}>

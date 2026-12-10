@@ -6,7 +6,12 @@ import {
   formatRecoveryCode,
   hasPlatformCapability,
   isPlatformSessionActive,
+  afterCodeFailure,
+  CODE_LOCK_MS,
+  isCodeLocked,
   isStepUpFresh,
+  MAX_CODE_FAILURES,
+  type CodeFailureState,
   normalizeRecoveryCode,
   normalizeTotpCode,
   parseBootstrapAdmins,
@@ -145,5 +150,20 @@ describe('codes', () => {
     expect(normalizeTotpCode('123 456')).toBe('123456');
     expect(normalizeTotpCode('12345')).toBeNull();
     expect(normalizeTotpCode('abcdef')).toBeNull();
+  });
+});
+
+describe('second-factor lockout (11f security review)', () => {
+  it('locks after five wrong codes in a row, for fifteen minutes', () => {
+    let state: CodeFailureState = { codeFailures: 0, codeLockedUntil: null };
+    for (let i = 1; i < MAX_CODE_FAILURES; i++) {
+      const next = afterCodeFailure(state, 1000);
+      expect(next.locked).toBe(false);
+      state = next;
+    }
+    const locked = afterCodeFailure(state, 1000);
+    expect(locked).toEqual({ codeFailures: 0, codeLockedUntil: 1000 + CODE_LOCK_MS, locked: true });
+    expect(isCodeLocked(locked, 1000 + CODE_LOCK_MS - 1)).toBe(true);
+    expect(isCodeLocked(locked, 1000 + CODE_LOCK_MS)).toBe(false);
   });
 });

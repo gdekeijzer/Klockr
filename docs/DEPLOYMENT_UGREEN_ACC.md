@@ -252,3 +252,10 @@ No new environment variable, but the **backup service's script changed** in `dep
 2. Run a backup with restore test once so the page has data: `docker compose exec backup klockr-backup --restore-test`.
 3. Check: **System** shows the daily backup and the restore test as OK, plus the e-mail outbox; **Settings** shows the maintenance banner and anonymous creation (Open). Setting a banner shows it at the top of an Operator view after a reload; remove it again.
 4. If System shows "mail not sent": the worker's `MAIL_TRANSPORT` is not `smtp` while ACC runs on HTTPS.
+
+## Upgrading ACC to V1.1 slice 11f (MVP details, security review)
+
+No configuration change.
+
+1. Pull and redeploy. `migrate` applies `0019_staff_code_lock` (two columns on `platform_staff`).
+2. Check: in Master, a planned start earlier than the item before it shows `+1`; a new Event's start/end fields name the Event timezone; changing a Setting asks for an authenticator code when the last one is older than 10 minutes.

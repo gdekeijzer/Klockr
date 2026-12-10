@@ -224,7 +224,22 @@ export async function deviceList(
   ]);
   const names = new Map(boards.map(({ board, owner }) => [board.id, `${owner}: ${board.name}`]));
   const now = deps.clock.now();
+  // #50: Show-scoped Devices of the Event's Shows stay where they are; list them read-only.
+  const showDevices: DeviceListResponse['showDevices'] = [];
+  if (scope.showId === null && scope.eventId !== null) {
+    const view = await loadEventView(scope.eventId, deps);
+    for (const show of view?.shows.values() ?? []) {
+      const own = await deps.deviceStore.listDevices({ showId: show.showId, eventId: null });
+      if (own.length === 0) continue;
+      showDevices.push({
+        showId: show.showId,
+        showTitle: show.title,
+        devices: own.map((d) => deviceSnapshot(d, deps.presence, names, now)),
+      });
+    }
+  }
   return {
+    showDevices,
     devices: devices.map((d) => deviceSnapshot(d, deps.presence, names, now)),
     assignableBoards: boards.map(({ board, owner }) => ({
       id: board.id,

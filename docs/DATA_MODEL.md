@@ -228,6 +228,10 @@ Additive.
 - Loaders (`getShow`, `loadShowAggregate`, `loadEvent`) and credential lookups (`findByTokenHash`, `findDeviceByCredentialHash`) ignore soft-deleted scopes.
 - Platform audit records may have no admin (`admin_account_id` null, `admin_email = 'system:worker'`) for automatic cleanup.
 
+## Implemented in V1.1 — slice 11f (migration `0019_staff_code_lock`)
+
+- `platform_staff.code_failures` (int, default 0) and `code_locked_until` (nullable): wrong second-factor codes in a row and the end of the 15-minute lock after five. Additive.
+
 ## Implemented in V1.1 — slice 11e (migration `0018_system_settings`)
 
 - `platform_settings` (key PK, value jsonb, updated_by, updated_at): keys `maintenance` (`{ text, endsAt }` or `{}`) and `anonymous_creation` (`{ paused }`).

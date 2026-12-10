@@ -20,7 +20,8 @@ import { requirePlatform, type StaffContext, type StaffDeps } from './staff-serv
  * V1.1 slice 11e (docs/V1_1_PLATFORM_ADMIN.md §5.8–5.9): the System page's backups and e-mail
  * outbox, and the two operational switches — a maintenance banner and "pause anonymous
  * creation". Reading is `platform.read`; changing a switch or retrying e-mail is
- * `platform.settings` (Admin+) with a reason, audited. No step-up: these are emergency levers.
+ * `platform.settings` (Admin+) with a reason, audited. Changing a switch also needs a fresh
+ * second factor (ADR-0014 step-up for settings); retrying e-mail does not.
  */
 
 const REASON_ERROR = appError('validation_failed', 'State a reason (5–200 characters)');
@@ -58,7 +59,7 @@ export async function updateMaintenanceBanner(
   input: { readonly text: string; readonly endsAt: number | null; readonly reason: string },
   deps: SettingsDeps,
 ): Promise<CommandResult<PlatformSettingsDto>> {
-  const refused = requirePlatform(ctx, 'platform.settings', deps);
+  const refused = requirePlatform(ctx, 'platform.settings', deps, { stepUp: true });
   if (refused) return appError(refused.code, refused.message);
   const reason = normalizeStaffReason(input.reason);
   if (!reason) return REASON_ERROR;
@@ -91,7 +92,7 @@ export async function setAnonymousCreationPaused(
   input: { readonly paused: boolean; readonly reason: string },
   deps: SettingsDeps,
 ): Promise<CommandResult<PlatformSettingsDto>> {
-  const refused = requirePlatform(ctx, 'platform.settings', deps);
+  const refused = requirePlatform(ctx, 'platform.settings', deps, { stepUp: true });
   if (refused) return appError(refused.code, refused.message);
   const reason = normalizeStaffReason(input.reason);
   if (!reason) return REASON_ERROR;

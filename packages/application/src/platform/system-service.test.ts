@@ -101,6 +101,20 @@ describe('V1.1 slice 11e: System and operational switches (application)', () => 
     ]);
   });
 
+  it('changing a switch needs a fresh second factor (ADR-0014), retrying e-mail does not', async () => {
+    const ctx = admin();
+    clock.advance(11 * 60_000);
+    expect(
+      code(await setAnonymousCreationPaused(ctx, { paused: true, reason: 'Spam wave' }, deps)),
+    ).toBe('step_up_required');
+    expect(
+      code(
+        await updateMaintenanceBanner(ctx, { text: 'Hi', endsAt: null, reason: 'Planned' }, deps),
+      ),
+    ).toBe('step_up_required');
+    expect(code(await retryEmails(ctx, { reason: 'SMTP fixed' }, deps))).toBe('ok');
+  });
+
   it('pausing anonymous creation refuses anonymous requesters only', async () => {
     expect(code(await guardShowCreation(false, deps))).toBe('ok');
     value(await setAnonymousCreationPaused(admin(), { paused: true, reason: 'Spam wave' }, deps));

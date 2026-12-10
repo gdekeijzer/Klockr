@@ -7,7 +7,14 @@ import type {
   QueueSnapshot,
 } from '@klockr/contracts';
 import { effectiveLock, type ItemSchedule, type QueueAggregate } from '@klockr/domain';
-import { epochToZoned, formatClock, formatDuration, formatOffset, zonedToEpoch } from '@klockr/ui';
+import {
+  dayOffset,
+  epochToZoned,
+  formatClock,
+  formatDuration,
+  formatOffset,
+  resolvePlannedTime,
+} from '@klockr/ui';
 import { useEffect, useState } from 'react';
 import { LockIcon } from '../../../../components/LockIcon';
 import { fetchAudit, type QueueCommandBody } from '../../../../lib/api';
@@ -30,6 +37,8 @@ export function ScheduleSection(props: {
   item: QueueItemSnapshot;
   queue: QueueSnapshot;
   schedule: ItemSchedule | undefined;
+  /** Planned start of the nearest earlier item: an earlier HH:MM is read as the next day (#38). */
+  previousPlannedStart: number | null;
   now: number;
   disabled: boolean;
   onCommand: Run;
@@ -44,7 +53,9 @@ export function ScheduleSection(props: {
     item.plannedDurationMs === null ? '' : formatDuration(item.plannedDurationMs),
   );
   const date = showDate(queue, props.now);
-  const plannedStartAt = time.trim() === '' ? null : zonedToEpoch(date, time, tz);
+  const plannedStartAt =
+    time.trim() === '' ? null : resolvePlannedTime(date, time, tz, props.previousPlannedStart);
+  const days = plannedStartAt === null ? 0 : dayOffset(plannedStartAt, date, tz);
   const timeValid = time.trim() === '' || plannedStartAt !== null;
   const durationMs =
     item.timer !== null || plannedDuration.trim() === ''
@@ -120,7 +131,8 @@ export function ScheduleSection(props: {
       >
         <label className={editor.field}>
           <span className="label">
-            Planned start ({tz}, {date}) — empty = after previous item
+            Planned start ({tz}, {date}) — empty = after previous item; earlier than the previous
+            item = next day
           </span>
           <input
             type="time"
@@ -132,6 +144,11 @@ export function ScheduleSection(props: {
               setTime(e.target.value);
             }}
           />
+          {days > 0 && (
+            <span className={editor.nextDayNote} data-testid="planned-next-day">
+              +{days} day{days > 1 ? 's' : ''} ({epochToZoned(plannedStartAt ?? 0, tz).date})
+            </span>
+          )}
         </label>
         {item.timer === null && (
           <label className={editor.field}>

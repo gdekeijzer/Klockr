@@ -1,4 +1,5 @@
 import {
+  CODE_LOCK_MS,
   ManualClock,
   MINUTE_MS,
   PLATFORM_SESSION_IDLE_MS,
@@ -168,6 +169,27 @@ describe('V1.1 platform staff (ADR-0014)', () => {
       action: 'staff.signin',
       details: { method: 'recovery_code', recoveryCodesLeft: 9 },
     });
+  });
+
+  it('locks code entry for 15 minutes after five wrong codes in a row (11f)', async () => {
+    const own = await signIn(OWNER);
+    const { secret } = await enrol(own);
+    clock.advance(30_000);
+    for (let i = 0; i < 4; i++) {
+      expect(code(await signInPlatform(own, '000000', deps))).toBe('validation_failed');
+    }
+    // A correct code resets the count.
+    expect(code(await signInPlatform(own, FakeTotp.code(secret, clock.now()), deps))).toBe('ok');
+    expect(must(store.staff.get(own.account.id)).codeFailures).toBe(0);
+    for (let i = 0; i < 5; i++) await signInPlatform(own, 'wrong-code', deps);
+    expect(store.platformAudit.at(-1)).toMatchObject({ action: 'staff.code.locked' });
+    clock.advance(30_000);
+    // Even the right code is refused while locked.
+    expect(code(await signInPlatform(own, FakeTotp.code(secret, clock.now()), deps))).toBe(
+      'rate_limited',
+    );
+    clock.advance(CODE_LOCK_MS);
+    expect(code(await signInPlatform(own, FakeTotp.code(secret, clock.now()), deps))).toBe('ok');
   });
 
   it('binds the platform session to the Account session and ends it when idle', async () => {

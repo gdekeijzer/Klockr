@@ -38,6 +38,8 @@ function staffFromRow(row: typeof platformStaff.$inferSelect, email: string): St
     totpPendingSecret: row.totpPendingSecret,
     totpLastStep: row.totpLastStep,
     recoveryCodeHashes: row.recoveryCodeHashes,
+    codeFailures: row.codeFailures,
+    codeLockedUntil: toMsOrNull(row.codeLockedUntil),
   };
 }
 
@@ -114,6 +116,8 @@ export class PgPlatformStaffStore implements PlatformStaffRepository {
       totpEnrolledAt: record.totpEnrolledAt === null ? null : toDate(record.totpEnrolledAt),
       totpLastStep: record.totpLastStep,
       recoveryCodeHashes: [...record.recoveryCodeHashes],
+      codeFailures: record.codeFailures,
+      codeLockedUntil: record.codeLockedUntil === null ? null : toDate(record.codeLockedUntil),
       addedBy: record.addedBy,
       createdAt: toDate(record.createdAt),
       updatedAt: toDate(record.updatedAt),

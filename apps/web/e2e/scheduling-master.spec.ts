@@ -249,3 +249,26 @@ test('soft scheduled start: SHOULD HAVE STARTED, never auto-started, gone once c
   await open(page, masterUrl);
   await expect(row(page, 'Keynote').getByTestId('should-have-started')).toHaveCount(0);
 });
+
+test('V1.1 11f: a planned start earlier than the item before it is the next day (+1)', async ({
+  page,
+}) => {
+  const { masterUrl } = await createShow(page, '30:00');
+  await open(page, masterUrl);
+  const settings = page.getByTestId('schedule-settings');
+  await settings.getByLabel('Show date').fill('2027-03-10');
+  await settings.getByRole('button', { name: 'Save schedule settings' }).click();
+  await add(page, 'Speaker', 'Late talk', '20:00');
+  // Amsterdam is UTC+1 on 2027-03-10.
+  await plan(page, 'Timer', Date.UTC(2027, 2, 10, 22, 30));
+  await select(page, 'Late talk');
+  const section = page.getByTestId('schedule-section');
+  await section.getByLabel('Planned start').fill('00:15');
+  await expect(section.getByTestId('planned-next-day')).toContainText('+1 day (2027-03-11)');
+  await section.getByRole('button', { name: 'Save schedule' }).click();
+  await expect(row(page, 'Late talk')).toHaveAttribute(
+    'data-planned-start',
+    String(Date.UTC(2027, 2, 10, 23, 15)),
+  );
+  await expect(row(page, 'Late talk')).toContainText('00:15+1');
+});

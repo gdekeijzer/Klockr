@@ -197,3 +197,31 @@ export function normalizeTotpCode(input: string): string | null {
   const digits = input.replace(/\s/g, '');
   return /^\d{6}$/.test(digits) ? digits : null;
 }
+
+/**
+ * V1.1 slice 11f (security review): wrong second-factor codes per staff member. After
+ * `MAX_CODE_FAILURES` wrong codes in a row, sign-in and step-up are refused for `CODE_LOCK_MS`
+ * (on top of the per-client rate limit); a correct code resets the count.
+ */
+export const MAX_CODE_FAILURES = 5;
+export const CODE_LOCK_MS = 15 * MINUTE_MS;
+
+export interface CodeFailureState {
+  readonly codeFailures: number;
+  readonly codeLockedUntil: EpochMs | null;
+}
+
+export function isCodeLocked(state: CodeFailureState, now: EpochMs): boolean {
+  return state.codeLockedUntil !== null && state.codeLockedUntil > now;
+}
+
+/** The state after one wrong code; `locked` is true when this failure starts a lock. */
+export function afterCodeFailure(
+  state: CodeFailureState,
+  now: EpochMs,
+): CodeFailureState & { readonly locked: boolean } {
+  const failures = state.codeFailures + 1;
+  return failures >= MAX_CODE_FAILURES
+    ? { codeFailures: 0, codeLockedUntil: now + CODE_LOCK_MS, locked: true }
+    : { codeFailures: failures, codeLockedUntil: state.codeLockedUntil, locked: false };
+}

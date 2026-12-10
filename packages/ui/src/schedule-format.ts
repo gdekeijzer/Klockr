@@ -51,6 +51,40 @@ export function zonedToEpoch(date: string, time: string, timeZone: string): numb
   return second === first ? epoch : guess - second;
 }
 
+/** `YYYY-MM-DD` plus `days` calendar days (no timezone involved). */
+export function addDays(date: string, days: number): string {
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!d) return date;
+  const t = new Date(Date.UTC(Number(d[1]), Number(d[2]) - 1, Number(d[3]) + days));
+  return `${String(t.getUTCFullYear())}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`;
+}
+
+/**
+ * Rundowns past midnight (OPEN_QUESTIONS #38, decided 2026-12-10): an `HH:MM` entered for an
+ * item that is earlier than the planned start of the item before it is read as the next day
+ * (and so on). `notBefore` is that previous planned start; null = the Show date as is.
+ */
+export function resolvePlannedTime(
+  date: string,
+  time: string,
+  timeZone: string,
+  notBefore: number | null,
+): number | null {
+  for (let day = 0; day < 7; day++) {
+    const epoch = zonedToEpoch(addDays(date, day), time, timeZone);
+    if (epoch === null) return null;
+    if (notBefore === null || epoch >= notBefore) return epoch;
+  }
+  return null;
+}
+
+/** Calendar days `epoch` lies after the Show date in `timeZone` (0 on the Show date). */
+export function dayOffset(epoch: number, date: string, timeZone: string): number {
+  const zoned = epochToZoned(epoch, timeZone).date;
+  const [a, b] = [Date.parse(`${zoned}T00:00:00Z`), Date.parse(`${date}T00:00:00Z`)];
+  return Number.isNaN(a) || Number.isNaN(b) ? 0 : Math.round((a - b) / 86_400_000);
+}
+
 /** epoch -> `{ date: YYYY-MM-DD, time: HH:MM }` in `timeZone`. */
 export function epochToZoned(epoch: number, timeZone: string): { date: string; time: string } {
   const p = parts(epoch, timeZone);
