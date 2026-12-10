@@ -23,12 +23,22 @@ import {
   type OpenedPlatformSession,
   type StaffContext,
   revokeGrantAsSupport,
-  searchSupportAccounts,
+  blockAccount,
+  confirmEmailChange,
+  getAccountDetail,
+  listAccounts,
+  requestEmailChange,
+  signOutEverywhere,
+  unblockAccount,
   searchSupportShows,
   startImpersonation,
   type AppError,
 } from '@klockr/application';
 import {
+  changeEmailRequestSchema,
+  confirmEmailChangeRequestSchema,
+  staffReasonRequestSchema,
+  supportAccountsQuerySchema,
   changeStaffRoleRequestSchema,
   idSchema,
   inviteStaffRequestSchema,
@@ -257,14 +267,75 @@ export function registerPlatformRoutes(app: FastifyInstance, options: ApiOptions
     return result.ok ? result.value : fail(reply, result.error);
   });
 
+  // --- Accounts (V1.1 slice 11b) ---------------------------------------------------------------
+
   app.get('/api/v1/platform/accounts', async (request, reply) => {
-    const query = queryParams.safeParse(request.query);
+    const query = supportAccountsQuerySchema.safeParse(request.query);
     if (!query.success) return badRequest(reply, query.error);
     const admin = await staffOf(request, reply);
     if (!admin) return reply;
-    const result = await searchSupportAccounts(admin, query.data.query, services);
+    const result = await listAccounts(admin, query.data, services);
     return result.ok ? result.value : fail(reply, result.error);
   });
+
+  const accountParams = z.object({ accountId: idSchema });
+
+  app.get('/api/v1/platform/accounts/:accountId', async (request, reply) => {
+    const params = accountParams.safeParse(request.params);
+    if (!params.success) return badRequest(reply, params.error);
+    const admin = await staffOf(request, reply);
+    if (!admin) return reply;
+    const result = await getAccountDetail(admin, params.data.accountId, services);
+    return result.ok ? result.value : fail(reply, result.error);
+  });
+
+  for (const [action, run] of [
+    ['sign-out-everywhere', signOutEverywhere],
+    ['block', blockAccount],
+    ['unblock', unblockAccount],
+  ] as const) {
+    app.post(`/api/v1/platform/accounts/:accountId/${action}`, async (request, reply) => {
+      const params = accountParams.safeParse(request.params);
+      if (!params.success) return badRequest(reply, params.error);
+      const body = staffReasonRequestSchema.safeParse(request.body);
+      if (!body.success) return badRequest(reply, body.error);
+      const admin = await staffOf(request, reply);
+      if (!admin) return reply;
+      const result = await run(
+        admin,
+        { accountId: params.data.accountId, reason: body.data.reason },
+        services,
+      );
+      return result.ok ? (result.value ?? { ok: true }) : fail(reply, result.error);
+    });
+  }
+
+  app.post('/api/v1/platform/accounts/:accountId/email', async (request, reply) => {
+    const params = accountParams.safeParse(request.params);
+    if (!params.success) return badRequest(reply, params.error);
+    const body = changeEmailRequestSchema.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    const admin = await staffOf(request, reply);
+    if (!admin) return reply;
+    const result = await requestEmailChange(
+      admin,
+      { accountId: params.data.accountId, ...body.data },
+      services,
+    );
+    return result.ok ? reply.code(202).send({ ok: true }) : fail(reply, result.error);
+  });
+
+  /** Public: the link sent to the new address is the credential (single use, 24 h). */
+  app.post(
+    '/api/v1/account/email-change/confirm',
+    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const body = confirmEmailChangeRequestSchema.safeParse(request.body);
+      if (!body.success) return badRequest(reply, body.error);
+      const result = await confirmEmailChange(body.data.token, services);
+      return result.ok ? result.value : fail(reply, result.error);
+    },
+  );
 
   app.get('/api/v1/platform/shows', async (request, reply) => {
     const query = queryParams.safeParse(request.query);

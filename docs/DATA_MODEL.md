@@ -228,6 +228,12 @@ Additive.
 - Loaders (`getShow`, `loadShowAggregate`, `loadEvent`) and credential lookups (`findByTokenHash`, `findDeviceByCredentialHash`) ignore soft-deleted scopes.
 - Platform audit records may have no admin (`admin_account_id` null, `admin_email = 'system:worker'`) for automatic cleanup.
 
+## Implemented in V1.1 — slice 11b (migration `0015_account_admin`)
+
+- `accounts`: `blocked_at`, `blocked_reason` (block by platform staff).
+- `account_email_changes`: `account_id` (cascade), `new_email`, `token_hash` (unique), `requested_by` (→ accounts, set null), `created_at`, `expires_at`, `confirmed_at`, `cancelled_at`. A newer request or a block cancels pending ones.
+- Index `platform_audit_events (target_kind, target_id)` for the per-account audit.
+
 ## Implemented in V1.1 — slice 11a (migration `0014_platform_staff`)
 
 - `platform_staff` (PK `account_id` → accounts, cascade): `role`, `status` (checks), `totp_secret` / `totp_pending_secret` (sealed), `totp_enrolled_at`, `totp_last_step`, `recovery_code_hashes` (jsonb), `added_by` (→ accounts, set null), timestamps, `last_sign_in_at`.

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { accountSummarySchema } from './account';
+import { accountSummarySchema, roleKeySchema } from './account';
 import { apiScopeSchema } from './collaboration';
 import { epochMsSchema, idSchema } from './common';
 import { auditEventSchema } from './queue';
@@ -28,12 +28,25 @@ export const supportAccountSchema = z.object({
   scopes: z.number().int(),
   /** V1.1: the Account is platform staff (cannot be impersonated). */
   platformAdmin: z.boolean(),
+  /** V1.1 slice 11b: blocked by platform staff (null = not blocked). */
+  blockedAt: epochMsSchema.nullable(),
 });
 export type SupportAccountDto = z.infer<typeof supportAccountSchema>;
 
-/** GET /api/v1/platform/accounts?query= */
+/** V1.1 slice 11b: account list filters. */
+export const accountStatusFilterSchema = z.enum(['all', 'blocked', 'staff']);
+export type AccountStatusFilter = z.infer<typeof accountStatusFilterSchema>;
+
+/** GET /api/v1/platform/accounts?query=&status=&offset= (e-mail contains, or an exact id) */
+export const supportAccountsQuerySchema = z.object({
+  query: z.string().trim().max(254).default(''),
+  status: accountStatusFilterSchema.default('all'),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+});
 export const supportAccountsResponseSchema = z.object({
   accounts: z.array(supportAccountSchema),
+  /** V1.1: number of matching Accounts (paging: 50 per page). */
+  total: z.number().int(),
 });
 export type SupportAccountsResponse = z.infer<typeof supportAccountsResponseSchema>;
 
@@ -106,6 +119,71 @@ export const platformAuditResponseSchema = z.object({
   events: z.array(platformAuditEventSchema),
 });
 export type PlatformAuditResponse = z.infer<typeof platformAuditResponseSchema>;
+
+// --- V1.1 slice 11b: account detail and account actions ---------------------------------------
+
+/** GET /api/v1/platform/accounts/:accountId (the view itself is audited) */
+export const supportAccountDetailSchema = z.object({
+  account: z.object({
+    id: idSchema,
+    email: z.string(),
+    displayName: z.string().nullable(),
+    createdAt: epochMsSchema,
+    lastLoginAt: epochMsSchema.nullable(),
+    blockedAt: epochMsSchema.nullable(),
+    blockedReason: z.string().nullable(),
+  }),
+  staff: z.object({ role: z.string(), status: z.string() }).nullable(),
+  /** Shows / Events the Account is a member of (owner or another role). */
+  scopes: z.array(
+    z.object({
+      kind: z.enum(['show', 'event']),
+      id: idSchema,
+      title: z.string(),
+      role: roleKeySchema,
+      eventName: z.string().nullable(),
+    }),
+  ),
+  /** Active Account sessions (browsers); impersonations name the staff member. */
+  sessions: z.array(
+    z.object({
+      id: idSchema,
+      createdAt: epochMsSchema,
+      expiresAt: epochMsSchema,
+      impersonatedByEmail: z.string().nullable(),
+    }),
+  ),
+  /** API credentials of the Shows / Events the Account owns (never the secret). */
+  apiCredentials: z.array(
+    z.object({
+      id: idSchema,
+      label: z.string().nullable(),
+      scopeTitle: z.string(),
+      apiScopes: z.array(apiScopeSchema),
+      createdAt: epochMsSchema,
+      active: z.boolean(),
+    }),
+  ),
+  pendingEmailChange: z.object({ newEmail: z.string(), expiresAt: epochMsSchema }).nullable(),
+  /** Platform audit records about this Account, newest first. */
+  audit: z.array(platformAuditEventSchema),
+});
+export type SupportAccountDetail = z.infer<typeof supportAccountDetailSchema>;
+
+/** POST …/accounts/:accountId/sign-out-everywhere | block | unblock */
+export const staffReasonRequestSchema = z.object({ reason: z.string().trim().min(5).max(200) });
+export const signOutEverywhereResponseSchema = z.object({ sessions: z.number().int() });
+
+/** POST …/accounts/:accountId/email — the new address confirms with a link (24 h). */
+export const changeEmailRequestSchema = z.object({
+  email: z.string().trim().min(3).max(254),
+  reason: z.string().trim().min(5).max(200),
+});
+
+/** POST /api/v1/account/email-change/confirm (public: the token is the credential) */
+export const confirmEmailChangeRequestSchema = z.object({ token: z.string().min(10).max(200) });
+export const confirmEmailChangeResponseSchema = z.object({ email: z.string() });
+export type ConfirmEmailChangeResponse = z.infer<typeof confirmEmailChangeResponseSchema>;
 
 /** M7: lifecycle state of an anonymous scope (domain `lifecycleState`). */
 export const lifecycleStateSchema = z.enum([

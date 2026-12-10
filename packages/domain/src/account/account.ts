@@ -13,6 +13,17 @@ export interface Account {
   readonly displayName: string | null;
   readonly createdAt: EpochMs;
   readonly lastLoginAt: EpochMs | null;
+  /**
+   * V1.1: blocked by platform staff (D4). A blocked Account cannot sign in and has no sessions;
+   * its Shows/Events keep running (Boards, Devices, role links). Absent = not blocked.
+   */
+  readonly blockedAt?: EpochMs | null | undefined;
+  readonly blockedReason?: string | null | undefined;
+}
+
+/** V1.1: blocked by platform staff. */
+export function isAccountBlocked(account: Pick<Account, 'blockedAt'>): boolean {
+  return account.blockedAt !== null && account.blockedAt !== undefined;
 }
 
 /** Magic link validity. Short by design (docs/SECURITY_MODEL.md). */

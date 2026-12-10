@@ -2,13 +2,12 @@ import type {
   AuditRecord,
   PlatformOverview,
   PlatformSupportRepository,
-  SupportAccountRow,
   SupportGrantRow,
   SupportShowRow,
   WorkerHeartbeat,
 } from '@klockr/application';
 import { AccountId, type EpochMs, type GrantId, type PlatformAuditRecord } from '@klockr/domain';
-import { and, count, desc, eq, gt, ilike, isNull, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gt, ilike, isNull, or } from 'drizzle-orm';
 import { platformAuditRow } from './account-store';
 import type { Database } from './client';
 import { auditRows, grantFromRow } from './repositories';
@@ -118,35 +117,6 @@ export class PgPlatformStore implements PlatformSupportRepository {
           lastCycle: row.lastCycle,
         }
       : null;
-  }
-
-  async searchAccounts(query: string, limit: number): Promise<readonly SupportAccountRow[]> {
-    const scopes = this.db
-      .select({ accountId: accessGrants.accountId, n: count().as('n') })
-      .from(accessGrants)
-      .where(and(eq(accessGrants.kind, 'member'), isNull(accessGrants.revokedAt)))
-      .groupBy(accessGrants.accountId)
-      .as('scopes');
-    const rows = await this.db
-      .select({
-        id: accounts.id,
-        email: accounts.email,
-        createdAt: accounts.createdAt,
-        lastLoginAt: accounts.lastLoginAt,
-        scopes: sql<number>`coalesce(${scopes.n}, 0)::int`,
-      })
-      .from(accounts)
-      .leftJoin(scopes, eq(scopes.accountId, accounts.id))
-      .where(query ? ilike(accounts.email, like(query)) : undefined)
-      .orderBy(desc(accounts.createdAt))
-      .limit(limit);
-    return rows.map((r) => ({
-      id: r.id,
-      email: r.email,
-      createdAt: toMs(r.createdAt),
-      lastLoginAt: toMsOrNull(r.lastLoginAt),
-      scopes: r.scopes,
-    }));
   }
 
   async searchShows(query: string, limit: number): Promise<readonly SupportShowRow[]> {

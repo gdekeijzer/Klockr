@@ -3,6 +3,7 @@ import {
   PgAccountStore,
   PgIdempotencyStore,
   PgLifecycleStore,
+  PgAccountAdminStore,
   PgPlatformStaffStore,
   PgPlatformStore,
   PgShowStore,
@@ -20,6 +21,7 @@ const persistence = () => ({
   platform: new PgPlatformStore(handle.db),
   lifecycle: new PgLifecycleStore(handle.db),
   staff: new PgPlatformStaffStore(handle.db),
+  accountAdmin: new PgAccountAdminStore(handle.db),
 });
 
 beforeAll(async () => {

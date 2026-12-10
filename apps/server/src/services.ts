@@ -4,6 +4,8 @@ import {
   type PlatformSupportRepository,
   type SecretBox,
   type SupportDeps,
+  type AccountAdminDeps,
+  type AccountAdminRepository,
   type AccountRepository,
   type ClaimRepository,
   type InvitationRepository,
@@ -41,6 +43,8 @@ export interface Persistence {
   readonly lifecycle: LifecycleRepository;
   /** V1.1: platform staff and platform sessions (ADR-0014). */
   readonly staff: PlatformStaffRepository;
+  /** V1.1 slice 11b: account administration (block, sign out everywhere, e-mail change). */
+  readonly accountAdmin: AccountAdminRepository;
 }
 
 /** Composition root for the application layer. Adapters in, use-case dependencies out. */
@@ -57,8 +61,9 @@ export function createServices(options: {
   readonly bootstrapAdmins?: readonly string[];
   /** V1.1: seals staff TOTP secrets (`KLOCKR_SECRET_KEY`); null = platform login unavailable. */
   readonly secretBox?: SecretBox | null;
-}): SupportDeps {
-  const { store, idempotency, accounts, platform, lifecycle, staff } = options.persistence;
+}): SupportDeps & AccountAdminDeps {
+  const { store, idempotency, accounts, platform, lifecycle, staff, accountAdmin } =
+    options.persistence;
   return {
     clock: options.clock,
     shows: store,
@@ -82,6 +87,7 @@ export function createServices(options: {
     platform,
     lifecycle,
     staff,
+    accountAdmin,
     totp: new NodeTotpService(),
     secretBox: options.secretBox ?? null,
     bootstrapAdmins: options.bootstrapAdmins ?? [],

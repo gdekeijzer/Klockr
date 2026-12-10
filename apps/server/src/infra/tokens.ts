@@ -13,6 +13,7 @@ const PREFIX: Readonly<Record<TokenKind, string>> = {
   invite: 'kli_',
   api: 'kla_',
   platform: 'klx_',
+  email: 'klc_',
 };
 
 /**

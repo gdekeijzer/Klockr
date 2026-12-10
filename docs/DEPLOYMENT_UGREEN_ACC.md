@@ -219,3 +219,11 @@ Slice 7c (backups) — the Compose file gains a service:
 6. Add colleagues on the **Platform staff** panel (role Support, Admin or Owner); they set up their authenticator on their first visit.
 7. Break-glass (every Owner lost their authenticator and recovery codes): `docker compose exec server node dist/platform-cli.js reset-2fa <email>`; that person sets up two-factor sign-in again at `/platform`. Recorded in the audit trail as `system:cli`.
 
+
+## Upgrading ACC to V1.1 slice 11b (accounts in the portal)
+
+No configuration change.
+
+1. Pull and redeploy. `migrate` applies `0015_account_admin` (additive: `blocked_at`/`blocked_reason` on accounts, `account_email_changes`, an audit index).
+2. Check: `/platform` now has a navigation rail; **Accounts** lists accounts (filters All/Blocked/Staff) and opens an account page with Sign out everywhere, Block/Unblock and Change e-mail.
+3. The address-change link goes to `/account/email#token=…` on `KLOCKR_PUBLIC_URL`; no tunnel change is needed (a normal web route).

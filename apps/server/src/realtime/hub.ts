@@ -208,6 +208,10 @@ export class RealtimeHub implements EventPublisher, DevicePresence {
       case 'impersonation.ended':
         this.#cutOff(impersonationRoom(event.adminAccountId), 'access_revoked');
         return;
+      case 'account.signed_out':
+        // V1.1: signed out everywhere or blocked — the Account's own connections end.
+        this.#cutOff(accessRoom({ kind: 'user', id: event.accountId }), 'access_revoked');
+        return;
       case 'access.changed':
         for (const accountId of event.accountIds) {
           const sockets = await io.in(accessRoom({ kind: 'user', id: accountId })).fetchSockets();

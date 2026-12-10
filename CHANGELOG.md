@@ -1,5 +1,17 @@
 # Changelog
 
+## V1.1 slice 11b — 2026-12-10 — portal shell, dashboard, accounts
+
+- domain: `account-admin` (`checkAccountAction`, `normalizeStaffReason`, e-mail change request rules, `EMAIL_CHANGE_TTL_MS`); `Account.blockedAt/blockedReason`, `isAccountBlocked`;
+- application: account-admin service (`listAccounts`, `getAccountDetail`, `signOutEverywhere`, `blockAccount`, `unblockAccount`, `requestEmailChange`, `confirmEmailChange`); blocked Accounts refused at magic link, sign-in, invitation, session and impersonation; API credentials paused while every owner is blocked (`GrantRepository.allOwnersBlocked`); event `account.signed_out`; port `AccountAdminRepository`; token kind `email`;
+- contracts: account list query/response with `total` and `blockedAt`, account detail, reason/e-mail-change/confirm schemas;
+- db: migration `0015_account_admin`; `PgAccountAdminStore`;
+- server: `/api/v1/platform/accounts` (list, detail, sign-out-everywhere, block, unblock, email), public `/api/v1/account/email-change/confirm`; realtime closes a signed-out Account's connections;
+- web: `/platform` frame with navigation rail and a page per section; Dashboard; Accounts list and account page with actions; `/account/email` confirmation page;
+- decisions: API credentials pause only while every owner is blocked (OPEN_QUESTIONS #55 refined); account deletion moved to 11c;
+- tests: 569 unit/component, 42 PostgreSQL integration, 20 Playwright E2E;
+- docs: V1_1_PLATFORM_ADMIN, ADMIN_PORTAL, API_CONTRACT, DATA_MODEL, SECURITY_MODEL, IDENTITY_AUTH_LIFECYCLE, OPEN_QUESTIONS.
+
 ## V1.1 slice 11a — 2026-12-10 — platform staff login, roles, second factor
 
 - domain: `platform-staff` (roles Support/Admin/Owner as capability bundles, `hasPlatformCapability`, platform session idle/TTL/step-up rules, `canBootstrap`, `checkStaffChange`, recovery/TOTP code formats); `checkImpersonation` now refuses staff targets; `parsePlatformAdmins`/`isPlatformAdmin` replaced by `parseBootstrapAdmins`;

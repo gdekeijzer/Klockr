@@ -25,7 +25,32 @@ export const accounts = pgTable('accounts', {
   displayName: text('display_name'),
   createdAt: tstz('created_at').notNull(),
   lastLoginAt: tstz('last_login_at'),
+  /** V1.1 slice 11b: blocked by platform staff (D4), with the stated reason. */
+  blockedAt: tstz('blocked_at'),
+  blockedReason: text('blocked_reason'),
 });
+
+/**
+ * V1.1 slice 11b: sign-in address changes asked for by platform staff. Only the hash of the
+ * confirmation token (sent to the new address) is stored; single use, 24 hours.
+ */
+export const accountEmailChanges = pgTable(
+  'account_email_changes',
+  {
+    id: uuid('id').primaryKey(),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    newEmail: text('new_email').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    requestedBy: uuid('requested_by').references(() => accounts.id, { onDelete: 'set null' }),
+    createdAt: tstz('created_at').notNull(),
+    expiresAt: tstz('expires_at').notNull(),
+    confirmedAt: tstz('confirmed_at'),
+    cancelledAt: tstz('cancelled_at'),
+  },
+  (t) => [index('account_email_changes_account_idx').on(t.accountId)],
+);
 
 /** Account sessions (HttpOnly cookie). Only the SHA-256 hash of the secret is stored. */
 export const accountSessions = pgTable(
@@ -139,7 +164,11 @@ export const platformAuditEvents = pgTable(
     targetId: text('target_id').notNull(),
     details: jsonb('details').$type<Record<string, unknown>>().notNull(),
   },
-  (t) => [index('platform_audit_events_at_idx').on(t.at)],
+  (t) => [
+    index('platform_audit_events_at_idx').on(t.at),
+    // V1.1: audit per target (account detail).
+    index('platform_audit_events_target_idx').on(t.targetKind, t.targetId),
+  ],
 );
 
 /**

@@ -31,6 +31,10 @@ export async function authenticateToken(
     return { grant, actor: { kind: 'role_link', id: grant.id } };
   }
   if (expected === 'api' && grant.kind === 'api_credential') {
+    // V1.1 (D4): paused while every owner of its Show/Event is blocked.
+    if (await deps.grants.allOwnersBlocked({ showId: grant.showId, eventId: grant.eventId })) {
+      return null;
+    }
     return { grant, actor: { kind: 'api_token', id: grant.id } };
   }
   if (expected === 'board' && grant.kind === 'board_share') {

@@ -232,26 +232,45 @@ test('M6/V1.1: staff sets up two-factor sign-in, inspects, impersonates under a 
   await page.getByRole('button', { name: 'Continue to the portal' }).click();
   await expect(page.getByTestId('overview')).toBeVisible();
   await expect(page.getByTestId('staff-role')).toHaveText('owner');
-  await expect(page.getByTestId('staff-panel')).toBeVisible();
   await expect(page.getByTestId('support-banner')).toHaveCount(0);
+  const rail = page.getByRole('navigation', { name: 'Platform sections' });
+  await rail.getByRole('link', { name: 'Staff' }).click();
+  await expect(page.getByTestId('staff-panel')).toBeVisible();
   // M7 System panel: live server facts (the E2E run has no worker, so no heartbeat check).
+  await rail.getByRole('link', { name: 'System' }).click();
   await expect(page.getByTestId('support-system')).toBeVisible();
   await expect(page.getByTestId('system-database')).toHaveAttribute('data-state', 'ok');
 
   // Read-only inspection first.
+  await rail.getByRole('link', { name: 'Shows' }).click();
   await page.getByLabel('Search shows').fill(showId);
-  await page.getByRole('button', { name: 'Search' }).nth(1).click();
+  await page.getByRole('button', { name: 'Search' }).click();
   await page
     .getByTestId('support-show-row')
     .getByRole('button', { name: /Inspect/ })
     .click();
   await expect(page.getByTestId('support-show-detail')).toContainText(owner);
 
-  // Explicit impersonation with a reason.
+  // V1.1 slice 11b: the account page; block and unblock with a reason (Owner, fresh 2FA).
+  await rail.getByRole('link', { name: 'Accounts' }).click();
   await page.getByLabel('Search accounts').fill(owner);
-  await page.getByRole('button', { name: 'Search' }).first().click();
-  await page.getByRole('button', { name: `Impersonate ${owner}` }).click();
-  await page.getByLabel('Reason for impersonation').fill('E2E ticket 42');
+  await page.getByRole('button', { name: 'Search' }).click();
+  await page.getByTestId('support-account-row').getByRole('link', { name: owner }).click();
+  await expect(page.getByTestId('account-detail-email')).toContainText(owner);
+  await expect(page.getByTestId('account-scope-row')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Block…' }).click();
+  await page.getByLabel('Reason').fill('E2E abuse check');
+  await page.getByRole('button', { name: 'Block account' }).click();
+  await expect(page.getByTestId('account-blocked')).toBeVisible();
+  await page.getByRole('button', { name: 'Unblock…' }).click();
+  await page.getByLabel('Reason').fill('E2E resolved');
+  await page.getByRole('button', { name: 'Unblock account' }).click();
+  await expect(page.getByTestId('account-blocked')).toHaveCount(0);
+  await expect(page.getByTestId('account-audit')).toContainText('account.unblock');
+
+  // Explicit impersonation with a reason.
+  await page.getByRole('button', { name: 'Impersonate…' }).click();
+  await page.getByLabel('Reason').fill('E2E ticket 42');
   await page.getByRole('button', { name: 'Start impersonation' }).click();
   await expect(page).toHaveURL(/\/account$/);
   await expect(page.getByTestId('support-banner')).toBeVisible();

@@ -7,6 +7,7 @@ import type {
 } from '@klockr/contracts';
 import {
   acceptInvitation,
+  isAccountBlocked,
   AccountId,
   ACCOUNT_SESSION_TTL_MS,
   checkMemberChange,
@@ -33,7 +34,7 @@ import { appError, type CommandResult } from '../errors';
 import type { ApplicationEvent, AuditRecord, OwnerScope, ResourceRef } from '../ports';
 import { actorRef } from '../queue/mutate';
 import { authenticateToken } from '../auth/authenticate';
-import type { AccountDeps } from './account-service';
+import { blockedAccountError, type AccountDeps } from './account-service';
 
 /**
  * M6 collaboration (ADR-0012): members and invitations of a claimed Show/Event, and temporary
@@ -327,6 +328,8 @@ export async function acceptMemberInvitation(
           : 'This invitation has expired. Ask for a new one.',
     );
   }
+  const existing = await deps.accounts.findAccountByEmail(invitation.email);
+  if (existing && isAccountBlocked(existing)) return blockedAccountError();
   const issued = deps.tokens.issue('session');
   const scope = { showId: invitation.showId, eventId: invitation.eventId };
   const completed = await deps.invitations.completeInvitation(

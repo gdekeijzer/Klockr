@@ -4,7 +4,6 @@ import type {
   PlatformAuditResponse,
   PlatformOverviewDto,
   StartImpersonationResponse,
-  SupportAccountsResponse,
   SupportGrantDto,
   SupportShowDetail,
   SupportShowsResponse,
@@ -14,6 +13,7 @@ import {
   checkImpersonation,
   GrantId,
   IMPERSONATION_TTL_MS,
+  isAccountBlocked,
   isGrantActive,
   lifecycleState,
   ok,
@@ -31,7 +31,12 @@ import {
   type LifecycleRepository,
   type LifecycleScopeKind,
 } from '../lifecycle/lifecycle-service';
-import type { AuditRecord, PlatformSupportRepository, SupportShowRow } from '../ports';
+import type {
+  AccountAdminRepository,
+  AuditRecord,
+  PlatformSupportRepository,
+  SupportShowRow,
+} from '../ports';
 import { actorRef } from '../queue/mutate';
 import { platformAuditRecord } from './platform-audit';
 import { requirePlatform, type StaffContext, type StaffDeps } from './staff-service';
@@ -48,6 +53,8 @@ export interface SupportDeps extends StaffDeps {
   readonly platform: PlatformSupportRepository;
   /** M7: anonymous lifecycle (cleanup queue, restore). */
   readonly lifecycle: LifecycleRepository;
+  /** V1.1 slice 11b: account administration. */
+  readonly accountAdmin: AccountAdminRepository;
 }
 
 const LIST_LIMIT = 50;
@@ -80,20 +87,6 @@ export async function getSupportOverview(
   if (refused) return refused;
   const o = await deps.platform.platformOverview(deps.clock.now());
   return ok({ ...o, activeGrants: { ...o.activeGrants } });
-}
-
-export async function searchSupportAccounts(
-  ctx: StaffContext,
-  query: string,
-  deps: SupportDeps,
-): Promise<CommandResult<SupportAccountsResponse>> {
-  const refused = guard(ctx, 'platform.read', deps);
-  if (refused) return refused;
-  const rows = await deps.platform.searchAccounts(query.trim().toLowerCase(), LIST_LIMIT);
-  const staff = new Set((await deps.staff.listStaff()).map((s) => s.accountId as string));
-  return ok({
-    accounts: rows.map((r) => ({ ...r, platformAdmin: staff.has(r.id) })),
-  });
 }
 
 export async function searchSupportShows(
@@ -219,6 +212,9 @@ export async function startImpersonation(
   const admin = ctx.account;
   const target = await deps.accounts.findAccountById(AccountId(input.accountId));
   if (!target) return appError('not_found', 'Account not found');
+  if (isAccountBlocked(target)) {
+    return appError('validation_failed', 'A blocked account cannot be impersonated');
+  }
   const blocked = checkImpersonation({
     adminId: admin.id,
     target,

@@ -71,8 +71,10 @@ Even if the polished Admin Portal is staged later, services/data must allow auth
 - M7 slice 7b: **System** panel — server version/uptime, database readiness, worker heartbeat (`ok`/`stale`), realtime connections per role, rejected handshakes, command results per HTTP status and p50/p95 latency.
 - Not yet: Device revocation in the portal, abuse/rate-limit investigation, licensing/feature flags.
 
-## V1.1 (designed; slice 11a implemented)
+## V1.1 (designed; slices 11a–11b implemented)
 
 The V1.1 design — staff login with mandatory second factor, staff roles, full account/Show/Event/Device/access management, abuse signals, audit search, system/backup/outbox view and operational switches — is in `docs/V1_1_PLATFORM_ADMIN.md` and ADR-0014 (decisions accepted 2026-12-09: OPEN_QUESTIONS #51–#60).
 
 Slice 11a (2026-12-10): staff Accounts with roles Support / Admin / Owner, mandatory TOTP with recovery codes, platform session bound to the Account session, step-up for staff management, bootstrap via `KLOCKR_PLATFORM_ADMINS` only while no Owner exists, Platform staff panel, break-glass CLI. The existing panels now follow the staff role (e.g. Restore needs Admin).
+
+Slice 11b (2026-12-10): portal frame with a navigation rail (Dashboard, Accounts, Shows, Lifecycle, Audit, System, Staff — each its own page under `/platform/…`); Dashboard with counts, "needs attention" (database, worker, configuration warnings) and the latest platform actions; Accounts list (search by e-mail or id, filter all/blocked/staff, 50 per page) and an account page (profile, Shows/Events, active sessions, API credentials of owned scopes, pending address change, audit; viewing it is audited) with the actions sign out everywhere (Support+), block/unblock and change e-mail (Admin+, fresh second factor) and impersonate. Account deletion moved to 11c.

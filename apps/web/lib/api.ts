@@ -12,6 +12,9 @@ import type {
   PlatformOverviewDto,
   StartImpersonationResponse,
   SupportAccountsResponse,
+  SupportAccountDetail,
+  AccountStatusFilter,
+  ConfirmEmailChangeResponse,
   SupportShowDetail,
   SupportShowsResponse,
   ApiScopeDto,
@@ -443,8 +446,44 @@ export function fetchPlatformOverview(): Promise<PlatformOverviewDto> {
   return request('/platform/overview');
 }
 
-export function searchSupportAccounts(query: string): Promise<SupportAccountsResponse> {
-  return request(`/platform/accounts?query=${encodeURIComponent(query)}`);
+/** V1.1 slice 11b: accounts list (e-mail contains, or an exact id), 50 per page. */
+export function fetchSupportAccounts(
+  query: string,
+  status: AccountStatusFilter,
+  offset: number,
+): Promise<SupportAccountsResponse> {
+  const params = new URLSearchParams({ query, status, offset: String(offset) });
+  return request(`/platform/accounts?${params.toString()}`);
+}
+
+export function fetchSupportAccount(accountId: string): Promise<SupportAccountDetail> {
+  return request(`/platform/accounts/${accountId}`);
+}
+
+export function accountAction(
+  accountId: string,
+  action: 'sign-out-everywhere' | 'block' | 'unblock',
+  reason: string,
+) {
+  return request<{ ok: true } | { sessions: number }>(`/platform/accounts/${accountId}/${action}`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export function requestAccountEmailChange(accountId: string, email: string, reason: string) {
+  return request<{ ok: true }>(`/platform/accounts/${accountId}/email`, {
+    method: 'POST',
+    body: JSON.stringify({ email, reason }),
+  });
+}
+
+/** Public: confirm a new sign-in address with the token from the e-mailed link. */
+export function confirmEmailChange(token: string): Promise<ConfirmEmailChangeResponse> {
+  return request('/account/email-change/confirm', {
+    method: 'POST',
+    body: JSON.stringify({ token }),
+  });
 }
 
 export function searchSupportShows(query: string): Promise<SupportShowsResponse> {

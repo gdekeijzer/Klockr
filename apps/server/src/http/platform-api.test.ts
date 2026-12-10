@@ -9,6 +9,9 @@ import {
   meResponseSchema,
   platformAuditResponseSchema,
   supportShowDetailSchema,
+  supportAccountDetailSchema,
+  supportAccountsResponseSchema,
+  confirmEmailChangeResponseSchema,
 } from '@klockr/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { base32Decode, hotp } from '../infra/totp';
@@ -522,5 +525,67 @@ describe('V1.1 platform staff login HTTP API (ADR-0014)', () => {
       headers: { cookie: session },
     });
     expect(started.statusCode).toBe(503);
+  });
+});
+
+describe('V1.1 slice 11b: accounts HTTP API', () => {
+  it('lists and inspects accounts; blocks (sessions end), unblocks and changes the address', async () => {
+    server = await startTestServer({ platformAdmins: [ADMIN] });
+    const s = server;
+    const { session: jan } = await claimedShow(s);
+    const admin = await staffLogin(s, ADMIN);
+    const call = (method: 'GET' | 'POST', url: string, payload?: object, cookie = admin) =>
+      s.app.inject({ method, url, headers: { cookie }, ...(payload ? { payload } : {}) });
+
+    const list = supportAccountsResponseSchema.parse(
+      (await call('GET', '/api/v1/platform/accounts?query=jan@&status=all')).json(),
+    );
+    expect(list.total).toBe(1);
+    const janId = must(list.accounts[0]).id;
+    const detail = supportAccountDetailSchema.parse(
+      (await call('GET', `/api/v1/platform/accounts/${janId}`)).json(),
+    );
+    expect(detail.scopes.map((x) => x.role)).toEqual(['owner']);
+    expect(detail.sessions).toHaveLength(1);
+    expect((await call('GET', '/api/v1/platform/accounts?status=nope')).statusCode).toBe(400);
+
+    const block = `/api/v1/platform/accounts/${janId}/block`;
+    expect((await call('POST', block, { reason: 'x' })).statusCode).toBe(400);
+    expect((await call('POST', block, { reason: 'Abuse report 9' })).statusCode).toBe(200);
+    expect(await me(s, jan)).toBe(401);
+    const blocked = supportAccountsResponseSchema.parse(
+      (await call('GET', '/api/v1/platform/accounts?status=blocked')).json(),
+    );
+    expect(blocked.accounts.map((a) => a.email)).toEqual(['jan@example.com']);
+    expect(
+      (await call('POST', `/api/v1/platform/accounts/${janId}/unblock`, { reason: 'Resolved 9' }))
+        .statusCode,
+    ).toBe(200);
+
+    const changed = await call('POST', `/api/v1/platform/accounts/${janId}/email`, {
+      email: 'jan.new@example.com',
+      reason: 'Customer request 9',
+    });
+    expect(changed.statusCode).toBe(202);
+    expect(s.store.outbox.at(-1)?.email.to).toBe('jan.new@example.com');
+    const confirm = await s.app.inject({
+      method: 'POST',
+      url: '/api/v1/account/email-change/confirm',
+      payload: { token: lastToken(s) },
+    });
+    expect(confirm.statusCode).toBe(200);
+    expect(confirmEmailChangeResponseSchema.parse(confirm.json()).email).toBe(
+      'jan.new@example.com',
+    );
+    expect(s.store.outbox.at(-1)?.email.to).toBe('jan@example.com');
+
+    // Signing out everywhere ends nothing more: the block already ended every session.
+    expect(
+      (
+        await call('POST', `/api/v1/platform/accounts/${janId}/sign-out-everywhere`, {
+          reason: 'Lost laptop 9',
+        })
+      ).json(),
+    ).toEqual({ sessions: 0 });
   });
 });

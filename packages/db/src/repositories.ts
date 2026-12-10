@@ -72,6 +72,7 @@ import { and, asc, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-or
 import type { Database } from './client';
 import {
   accessGrants,
+  accounts,
   auditEvents,
   boardSources,
   boards,
@@ -720,6 +721,28 @@ export class PgShowStore
 
   listApiCredentials(scope: OwnerScope): Promise<readonly AccessGrant[]> {
     return this.#grantsOfKind('api_credential', scope);
+  }
+
+  /** V1.1 (D4): the scope has owners and every one of them is blocked. */
+  async allOwnersBlocked(scope: OwnerScope): Promise<boolean> {
+    const [row] = await this.db
+      .select({
+        owners: sql<number>`count(*)::int`,
+        blocked: sql<number>`count(${accounts.blockedAt})::int`,
+      })
+      .from(accessGrants)
+      .innerJoin(accounts, eq(accounts.id, accessGrants.accountId))
+      .where(
+        and(
+          eq(accessGrants.kind, 'member'),
+          eq(accessGrants.role, 'owner'),
+          isNull(accessGrants.revokedAt),
+          scope.showId !== null
+            ? eq(accessGrants.showId, scope.showId)
+            : eq(accessGrants.eventId, scope.eventId ?? ''),
+        ),
+      );
+    return row !== undefined && row.owners > 0 && row.owners === row.blocked;
   }
 
   async #grantsOfKind(kind: GrantKind, scope: OwnerScope): Promise<readonly AccessGrant[]> {

@@ -28,11 +28,11 @@ import {
   getSupportShow,
   listPlatformAudit,
   revokeGrantAsSupport,
-  searchSupportAccounts,
   searchSupportShows,
   startImpersonation,
   type SupportDeps,
 } from './support-service';
+import { listAccounts, type AccountAdminDeps } from './account-admin-service';
 import {
   authenticatePlatform,
   confirmEnrolment,
@@ -59,7 +59,7 @@ describe('M6 platform support (application)', () => {
   let clock: ManualClock;
   let store: InMemoryStore;
   let events: RecordingEventPublisher;
-  let deps: SupportDeps;
+  let deps: SupportDeps & AccountAdminDeps;
 
   beforeEach(() => {
     clock = new ManualClock(Date.UTC(2026, 11, 8, 9, 0));
@@ -90,6 +90,7 @@ describe('M6 platform support (application)', () => {
       secretBox: new FakeSecretBox(),
       bootstrapAdmins: ['support@klockr.example'],
       platform: store,
+      accountAdmin: store,
       lifecycle: new InMemoryLifecycle(),
     };
   });
@@ -148,7 +149,7 @@ describe('M6 platform support (application)', () => {
     ).toBe(false);
     // A suspended member gets nothing from the support use cases.
     const suspended = { ...admin, staff: { ...admin.staff, status: 'suspended' as const } };
-    const refused = await searchSupportAccounts(suspended, '', deps);
+    const refused = await listAccounts(suspended, { query: '', status: 'all', offset: 0 }, deps);
     expect(refused.ok ? null : refused.error.code).toBe('forbidden');
   });
 
@@ -156,7 +157,9 @@ describe('M6 platform support (application)', () => {
     const admin = await support();
     const { showId, scope, owner } = await claimedShow();
     value(await createRoleLink(scope, { role: 'operator', label: 'Stage left' }, owner, deps));
-    const accounts = value(await searchSupportAccounts(admin, 'JAN@', deps)).accounts;
+    const accounts = value(
+      await listAccounts(admin, { query: 'JAN@', status: 'all', offset: 0 }, deps),
+    ).accounts;
     expect(accounts.map((a) => a.email)).toEqual(['jan@example.com']);
     expect(accounts[0]?.platformAdmin).toBe(false);
     const shows = value(await searchSupportShows(admin, showId, deps)).shows;

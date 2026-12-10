@@ -1,8 +1,7 @@
-import type { Metadata } from 'next';
-import { PlatformGate } from './platform-gate';
+'use client';
 
-export const metadata: Metadata = { title: 'Platform — KLOCKR' };
+import { Dashboard } from './support-portal';
 
-export default function PlatformPage() {
-  return <PlatformGate />;
+export default function PlatformDashboardPage() {
+  return <Dashboard />;
 }

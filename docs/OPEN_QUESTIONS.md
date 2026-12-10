@@ -112,7 +112,7 @@ Remaining:
 52. ~~Staff second factor (D1).~~ — **Resolved (2026-12-09):** TOTP mandatory for all platform staff in V1.1, with recovery codes; passkeys later (#14).
 53. ~~Staff roles (D2).~~ — **Resolved (2026-12-09):** Support / Admin / Owner as capability bundles (design §3).
 54. ~~One portal or separate Admin and Support (D3).~~ — **Resolved (2026-12-09):** one `/platform` portal, sections gated by capability. Bootstrap via `KLOCKR_PLATFORM_ADMINS` only while no Owner exists (D10).
-55. ~~Blocking an account and live Shows (D4).~~ — **Resolved (2026-12-09):** sign-in, sessions and API credentials stop; Board shares, Devices and role links of its Shows/Events keep working.
+55. ~~Blocking an account and live Shows (D4).~~ — **Resolved (2026-12-09):** sign-in, sessions and API credentials stop; Board shares, Devices and role links of its Shows/Events keep working. **Refined (2026-12-10, slice 11b):** API credentials belong to a Show/Event, not to a person; one stops authenticating while _every_ owner of its Show/Event is blocked and works again on unblock (a co-owned Show keeps its integrations).
 56. ~~Account deletion and owned scopes (D5).~~ — **Resolved (2026-12-09):** soft delete for 30 days; per owned Show/Event staff choose transfer or delete; no orphaned scopes.
 57. ~~Ownership transfer by staff (D6).~~ — **Resolved (2026-12-09):** allowed for Admin/Owner, both parties notified, audited.
 58. ~~Abuse tooling depth (D7).~~ — **Resolved (2026-12-09):** signals (top creators, rejections, sign-in floods) with hashed client ids kept 14 days, account actions and a "pause anonymous creation" switch; no IP blocking in KLOCKR.

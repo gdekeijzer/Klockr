@@ -164,3 +164,9 @@ Rules:
 
 - `/platform` walks: sign in (magic link) → set up two-factor sign-in (invited staff, or the bootstrap Owner) → recovery codes (shown once) → portal; later visits ask for an authenticator or recovery code. "Leave platform" ends the platform session only; signing out of the Account ends both.
 - Owners add staff by e-mail on the Platform staff panel (the Account is created when needed; an e-mail points to `/platform`), change roles, suspend/reactivate, reset a lost second factor and remove staff.
+
+## Implemented in V1.1 — slice 11b
+
+- Blocked Account (staff action, D4): cannot sign in (no magic link is sent, a pending link is refused, invitations cannot be accepted), all its sessions end; its Shows/Events keep running. Unblocking restores sign-in.
+- Sign-in address change by staff: the new address confirms at `/account/email#token=…`; only then the Account's address changes and the old address is told. A block or a newer request cancels a pending change.
+- Account deletion follows in slice 11c (with ownership transfer).

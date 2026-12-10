@@ -43,6 +43,7 @@ export async function startTestServer(
     platform: store,
     lifecycle: new InMemoryLifecycle(),
     staff: store,
+    accountAdmin: store,
   };
   const hub = new RealtimeHub(clock);
   const services = createServices({

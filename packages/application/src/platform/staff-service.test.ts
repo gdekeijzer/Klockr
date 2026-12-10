@@ -89,6 +89,7 @@ describe('V1.1 platform staff (ADR-0014)', () => {
       secretBox: new FakeSecretBox(),
       bootstrapAdmins: [OWNER],
       platform: store,
+      accountAdmin: store,
       lifecycle: new InMemoryLifecycle(),
     };
   });

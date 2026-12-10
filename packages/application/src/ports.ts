@@ -16,6 +16,7 @@ import type {
   PairingSession,
   Permission,
   PlatformAuditRecord,
+  EmailChangeRequest,
   PlatformSession,
   PlatformStaff,
   ShowAggregate,
@@ -207,6 +208,11 @@ export interface GrantRepository {
   listApiCredentials(scope: OwnerScope): Promise<readonly AccessGrant[]>;
   /** M6: change the role of a member grant; audited in the same transaction. */
   updateMemberRole(id: GrantId, role: RoleKey, audit: readonly AuditRecord[]): Promise<void>;
+  /**
+   * V1.1 (D4): true when the scope has owner member grants and every one of their Accounts is
+   * blocked. Its API credentials stop authenticating meanwhile (and work again on unblock).
+   */
+  allOwnersBlocked(scope: OwnerScope): Promise<boolean>;
 }
 
 /**
@@ -226,8 +232,9 @@ export type TokenKind =
   | 'role'
   | 'invite'
   | 'api'
-  // V1.1: platform staff session (ADR-0014).
-  | 'platform';
+  // V1.1: platform staff session (ADR-0014); e-mail change confirmation link (slice 11b).
+  | 'platform'
+  | 'email';
 
 /**
  * Issues and hashes opaque high-entropy credentials. Implementations must use a CSPRNG and a
@@ -320,9 +327,17 @@ export type ApplicationEvent =
   | DevicesChangedEvent
   | AccessRevokedEvent
   | AccessChangedEvent
-  | ImpersonationEndedEvent;
+  | ImpersonationEndedEvent
+  | AccountSignedOutEvent;
 
 /** M6 support: a Platform Admin's impersonation ended; its open connections are closed. */
+/** V1.1: every session of this Account ended (signed out everywhere, blocked). */
+export interface AccountSignedOutEvent {
+  readonly type: 'account.signed_out';
+  readonly accountId: AccountId;
+  readonly occurredAt: EpochMs;
+}
+
 export interface ImpersonationEndedEvent {
   readonly type: 'impersonation.ended';
   readonly adminAccountId: string;
@@ -487,6 +502,8 @@ export interface SupportAccountRow {
   readonly lastLoginAt: EpochMs | null;
   /** Active member grants (Shows and Events the Account can open). */
   readonly scopes: number;
+  /** V1.1: blocked by platform staff. */
+  readonly blockedAt: EpochMs | null;
 }
 
 export interface SupportShowRow {
@@ -525,7 +542,6 @@ export interface PlatformSupportRepository {
   /** M7: the most recent worker heartbeat (null when no worker ever ran). */
   latestWorkerHeartbeat(): Promise<WorkerHeartbeat | null>;
   platformOverview(now: EpochMs): Promise<PlatformOverview>;
-  searchAccounts(query: string, limit: number): Promise<readonly SupportAccountRow[]>;
   searchShows(query: string, limit: number): Promise<readonly SupportShowRow[]>;
   findSupportShow(showId: string): Promise<SupportShowRow | null>;
   /** Every grant on the Show (and, for a placed Show, on its Event), including revoked ones. */
@@ -539,6 +555,71 @@ export interface PlatformSupportRepository {
   ): Promise<void>;
   appendPlatformAudit(record: PlatformAuditRecord): Promise<void>;
   listPlatformAudit(limit: number): Promise<readonly PlatformAuditRecord[]>;
+}
+
+// --- V1.1 slice 11b: account administration ----------------------------------------------------
+
+export interface AccountListQuery {
+  /** Lower-case; matches e-mail contains, or the exact Account id. Empty = all. */
+  readonly query: string;
+  readonly status: 'all' | 'blocked' | 'staff';
+  readonly limit: number;
+  readonly offset: number;
+}
+
+export interface AccountSessionRow {
+  readonly id: string;
+  readonly createdAt: EpochMs;
+  readonly expiresAt: EpochMs;
+  readonly impersonatedByEmail: string | null;
+}
+
+/** Account actions of platform staff. Every write carries its platform audit record (one tx). */
+export interface AccountAdminRepository {
+  /** Newest Accounts first. */
+  listAccounts(
+    query: AccountListQuery,
+  ): Promise<{ readonly rows: readonly SupportAccountRow[]; readonly total: number }>;
+  /** Active (not revoked, not expired) Account sessions of the Account, impersonations included. */
+  listActiveSessions(accountId: AccountId, now: EpochMs): Promise<readonly AccountSessionRow[]>;
+  /**
+   * End every Account session of the Account (impersonations of it included), its platform
+   * sessions and the impersonations it started. Returns the number of Account sessions ended.
+   */
+  endAllSessions(accountId: AccountId, at: EpochMs, audit: PlatformAuditRecord): Promise<number>;
+  /**
+   * Block (with `endAllSessions` and cancelling a pending e-mail change) or unblock (`block` null)
+   * the Account.
+   */
+  setBlocked(
+    accountId: AccountId,
+    block: { readonly at: EpochMs; readonly reason: string } | null,
+    audit: PlatformAuditRecord,
+  ): Promise<void>;
+  /** Platform audit records about one target, newest first. */
+  listPlatformAuditFor(
+    target: { readonly kind: string; readonly id: string },
+    limit: number,
+  ): Promise<readonly PlatformAuditRecord[]>;
+  /** Store the request (cancelling earlier pending ones of the Account) with its e-mail. */
+  createEmailChange(
+    request: EmailChangeRequest,
+    tokenHash: string,
+    email: OutgoingEmail,
+    audit: PlatformAuditRecord,
+  ): Promise<void>;
+  findEmailChangeByTokenHash(tokenHash: string): Promise<EmailChangeRequest | null>;
+  findPendingEmailChange(accountId: AccountId, now: EpochMs): Promise<EmailChangeRequest | null>;
+  /**
+   * Apply a confirmed change atomically: compare-and-set on the request (still pending), the new
+   * address still free, the Account's address updated, the notice to the old address queued.
+   * `revision_conflict` when it was used concurrently, `validation_failed` when the address is taken.
+   */
+  completeEmailChange(
+    confirmed: EmailChangeRequest,
+    notice: OutgoingEmail,
+    audit: PlatformAuditRecord,
+  ): Promise<Result<Account, AppError>>;
 }
 
 // --- V1.1 platform staff (ADR-0014) -------------------------------------------------------------

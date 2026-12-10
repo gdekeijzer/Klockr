@@ -1,216 +1,161 @@
 'use client';
 
 import type {
-  PlatformCapabilityDto,
-  PlatformMeResponse,
   LifecycleScopeDto,
   SystemHealthDto,
   PlatformAuditResponse,
   PlatformOverviewDto,
-  SupportAccountDto,
   SupportShowDetail,
   SupportShowDto,
 } from '@klockr/contracts';
-import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import {
-  ApiError,
-  platformSignOut,
-  regenerateRecoveryCodes,
   fetchLifecycleQueue,
   fetchPlatformAudit,
   fetchPlatformOverview,
   fetchSupportShow,
   fetchSystemHealth,
-  searchSupportAccounts,
   restoreLifecycleScope,
   searchSupportShows,
-  startImpersonation,
   supportRevokeGrant,
 } from '../../lib/api';
 import home from '../home.module.css';
 import styles from './platform.module.css';
-import { Logo } from '../../components/brand/Logo';
-import { StaffPanel } from './staff-panel';
-import { useStepUp } from './step-up';
+import { message, sessionGone, time, usePlatform } from './platform-context';
 
-const time = (ms: number | null) => (ms === null ? '—' : new Date(ms).toLocaleString());
-const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
+/** One line of the platform audit trail. */
+function AuditLine(props: { readonly e: PlatformAuditResponse['events'][number] }) {
+  const { e } = props;
+  return (
+    <li className={styles.row}>
+      <span className={styles.mono}>{time(e.at)}</span>
+      <strong>{e.action}</strong>
+      <span className={styles.muted}>
+        {e.adminEmail === 'system:worker' ? 'automatic cleanup' : e.adminEmail} → {e.target.kind}{' '}
+        {e.target.id.slice(0, 8)}
+        {typeof e.details.title === 'string' ? ` “${e.details.title}”` : ''}
+        {typeof e.details.email === 'string' ? ` ${e.details.email}` : ''}
+        {typeof e.details.reason === 'string' ? ` · “${e.details.reason}”` : ''}
+      </span>
+    </li>
+  );
+}
 
-/** Capabilities of the signed-in staff member (the server checks every call regardless). */
-type Can = (capability: PlatformCapabilityDto) => boolean;
-
-/**
- * Platform portal (docs/ADMIN_PORTAL.md, V1.1 ADR-0014). Opens only inside a platform session.
- * Read-only by default; revoking access, restoring and impersonating are explicit, need a reason
- * and are recorded in the platform audit trail. Sections follow the staff member's role.
- */
-export function SupportPortal(props: {
-  readonly me: PlatformMeResponse;
-  /** The platform session ended (signed out, idle or revoked): back to the gate. */
-  readonly onSessionEnded: () => void;
-}) {
-  const { onSessionEnded } = props;
-  const capabilities = props.me.staff?.capabilities ?? [];
-  const can: Can = (c) => capabilities.includes(c);
-  const [overview, setOverview] = useState<PlatformOverviewDto | null>(null);
-  const [audit, setAudit] = useState<PlatformAuditResponse['events']>([]);
-  const [version, setVersion] = useState(0);
-  const [codes, setCodes] = useState<readonly string[] | null>(null);
-  const { withStepUp, dialog } = useStepUp();
-  const refresh = useCallback(() => {
-    setVersion((v) => v + 1);
-  }, []);
-
+/** Platform audit trail, newest first (`limit` lines). */
+export function AuditPanel(props: { readonly limit?: number; readonly title?: string }) {
+  const { version, sessionEnded } = usePlatform();
+  const [audit, setAudit] = useState<PlatformAuditResponse['events'] | null>(null);
+  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    fetchPlatformOverview().then(setOverview, (e: unknown) => {
-      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) onSessionEnded();
-    });
-  }, [onSessionEnded, version]);
-
-  useEffect(() => {
-    if (!overview) return;
     fetchPlatformAudit().then(
       (r) => {
         setAudit(r.events);
       },
-      () => undefined,
+      (e: unknown) => {
+        if (sessionGone(e)) sessionEnded();
+        else setError(message(e, 'Could not load the audit trail'));
+      },
     );
-  }, [overview, version]);
-
-  if (!overview) return <main className={home.page} aria-busy="true" />;
-
-  const grants = Object.entries(overview.activeGrants).sort(([a], [b]) => a.localeCompare(b));
+  }, [version, sessionEnded]);
+  const title = props.title ?? 'Platform audit trail';
   return (
-    <main className={styles.page}>
-      <header className={styles.header}>
-        <Link href="/" className={`${home.brand} ${styles.brand}`}>
-          <Logo height={22} />
-        </Link>
-        <h1 className={styles.title}>Platform</h1>
-        <span className={styles.roleChip} data-testid="staff-role">
-          {props.me.staff?.role}
-        </span>
-        <span className={styles.muted}>
-          {props.me.account?.email} · read-only by default; every change is audited
-        </span>
-        <span className={styles.headerActions}>
-          <button
-            type="button"
-            className={home.secondary}
-            onClick={() => {
-              withStepUp(regenerateRecoveryCodes).then(
-                (r) => {
-                  setCodes(r.recoveryCodes);
-                },
-                () => undefined,
-              );
-            }}
-          >
-            New recovery codes
-          </button>
-          <button
-            type="button"
-            className={home.secondary}
-            data-testid="platform-sign-out"
-            onClick={() => {
-              void platformSignOut().finally(onSessionEnded);
-            }}
-          >
-            Leave platform
-          </button>
-        </span>
-      </header>
-      {dialog}
-      {codes && (
-        <section className={styles.confirm} aria-label="New recovery codes">
-          <p>
-            <strong>Your new recovery codes</strong> (the old ones no longer work). They are shown
-            only now: store them in your password manager.
-          </p>
-          <ul className={styles.codes} data-testid="recovery-codes">
-            {codes.map((c) => (
-              <li key={c}>
-                <code>{c}</code>
-              </li>
-            ))}
-          </ul>
-          <button
-            type="button"
-            className={home.secondary}
-            onClick={() => {
-              setCodes(null);
-            }}
-          >
-            I have stored them
-          </button>
+    <section className={styles.panel} aria-label={title}>
+      <span className="label">{title}</span>
+      {error && <p className={home.error}>{error}</p>}
+      <ul className={styles.list} data-testid="platform-audit">
+        {audit?.slice(0, props.limit ?? audit.length).map((e) => (
+          <AuditLine key={e.id} e={e} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * V1.1 slice 11b: dashboard (§5.1) — platform counts, what needs attention, latest staff actions.
+ */
+export function Dashboard() {
+  const { version, sessionEnded } = usePlatform();
+  const [overview, setOverview] = useState<PlatformOverviewDto | null>(null);
+  const [system, setSystem] = useState<SystemHealthDto | null>(null);
+  useEffect(() => {
+    fetchPlatformOverview().then(setOverview, (e: unknown) => {
+      if (sessionGone(e)) sessionEnded();
+    });
+    fetchSystemHealth().then(setSystem, () => undefined);
+  }, [version, sessionEnded]);
+
+  const attention: string[] = [];
+  if (system) {
+    if (system.server.database !== 'ok') attention.push('The database is not ready.');
+    if (!system.worker) attention.push('No worker heartbeat: cleanup and e-mail are not running.');
+    else if (system.worker.status !== 'ok') attention.push('The worker is stale.');
+    else if (system.worker.lastCycle.some((c) => !c.ok)) attention.push('A worker job failed.');
+    for (const w of system.warnings) attention.push(WARNINGS[w]);
+  }
+  const grants = overview
+    ? Object.entries(overview.activeGrants).sort(([a], [b]) => a.localeCompare(b))
+    : [];
+  return (
+    <>
+      <h1 className={styles.title}>Dashboard</h1>
+      {overview && (
+        <section className={styles.panel} aria-label="Platform overview" data-testid="overview">
+          <span className="label">Overview</span>
+          <dl className={styles.stats}>
+            <div>
+              <dt>Accounts</dt>
+              <dd>{overview.accounts}</dd>
+            </div>
+            <div>
+              <dt>Shows</dt>
+              <dd>
+                {overview.shows.account} saved · {overview.shows.anonymous} anonymous
+              </dd>
+            </div>
+            <div>
+              <dt>Events</dt>
+              <dd>
+                {overview.events.account} saved · {overview.events.anonymous} anonymous
+              </dd>
+            </div>
+            <div>
+              <dt>Devices</dt>
+              <dd>{overview.devices}</dd>
+            </div>
+            <div className={styles.wideStat}>
+              <dt>Active grants</dt>
+              <dd className={styles.chips}>
+                {grants.length === 0
+                  ? '—'
+                  : grants.map(([kind, n]) => (
+                      <span key={kind} className={styles.chip}>
+                        {kind} <strong>{n}</strong>
+                      </span>
+                    ))}
+              </dd>
+            </div>
+          </dl>
         </section>
       )}
-
-      <section className={styles.panel} aria-label="Platform overview" data-testid="overview">
-        <span className="label">Overview</span>
-        <dl className={styles.stats}>
-          <div>
-            <dt>Accounts</dt>
-            <dd>{overview.accounts}</dd>
-          </div>
-          <div>
-            <dt>Shows</dt>
-            <dd>
-              {overview.shows.account} saved · {overview.shows.anonymous} anonymous
-            </dd>
-          </div>
-          <div>
-            <dt>Events</dt>
-            <dd>
-              {overview.events.account} saved · {overview.events.anonymous} anonymous
-            </dd>
-          </div>
-          <div>
-            <dt>Devices</dt>
-            <dd>{overview.devices}</dd>
-          </div>
-          <div className={styles.wideStat}>
-            <dt>Active grants</dt>
-            <dd className={styles.chips}>
-              {grants.length === 0
-                ? '—'
-                : grants.map(([kind, n]) => (
-                    <span key={kind} className={styles.chip}>
-                      {kind} <strong>{n}</strong>
-                    </span>
-                  ))}
-            </dd>
-          </div>
-        </dl>
-      </section>
-
-      <SystemPanel version={version} />
-      <Accounts can={can} />
-      <Shows can={can} onChange={refresh} />
-      <Lifecycle can={can} onChange={refresh} version={version} />
-      {can('platform.staff.manage') && props.me.account && (
-        <StaffPanel selfId={props.me.account.id} onChange={refresh} />
+      {system && (
+        <section className={styles.panel} aria-label="Needs attention" data-testid="attention">
+          <span className="label">Needs attention</span>
+          {attention.length === 0 ? (
+            <p className={styles.muted}>Nothing right now.</p>
+          ) : (
+            <ul className={styles.list}>
+              {attention.map((a) => (
+                <li key={a} className={`${styles.row} ${styles.warning}`}>
+                  {a}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       )}
-
-      <section className={styles.panel} aria-label="Support audit trail">
-        <span className="label">Support audit trail</span>
-        <ul className={styles.list} data-testid="platform-audit">
-          {audit.map((e) => (
-            <li key={e.id} className={styles.row}>
-              <span className={styles.mono}>{time(e.at)}</span>
-              <strong>{e.action}</strong>
-              <span className={styles.muted}>
-                {e.adminEmail === 'system:worker' ? 'automatic cleanup' : e.adminEmail} →{' '}
-                {e.target.kind} {e.target.id.slice(0, 8)}
-                {typeof e.details.title === 'string' ? ` “${e.details.title}”` : ''}
-                {typeof e.details.reason === 'string' ? ` · “${e.details.reason}”` : ''}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </main>
+      <AuditPanel limit={10} title="Latest platform actions" />
+    </>
   );
 }
 
@@ -227,117 +172,9 @@ function useSearch<T>(search: (q: string) => Promise<T[]>) {
   return { query, setQuery, rows, error, run };
 }
 
-function Accounts(props: { readonly can: Can }) {
-  const s = useSearch<SupportAccountDto>((q) => searchSupportAccounts(q).then((r) => r.accounts));
-  const [target, setTarget] = useState<SupportAccountDto | null>(null);
-  const [reason, setReason] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  return (
-    <section className={styles.panel} aria-label="Accounts" data-testid="support-accounts">
-      <span className="label">Accounts</span>
-      <form
-        className={styles.form}
-        onSubmit={(e) => {
-          e.preventDefault();
-          s.run(s.query);
-        }}
-      >
-        <input
-          className={home.textInput}
-          value={s.query}
-          placeholder="E-mail contains…"
-          aria-label="Search accounts"
-          onChange={(e) => {
-            s.setQuery(e.target.value);
-          }}
-        />
-        <button type="submit" className={home.secondary}>
-          Search
-        </button>
-      </form>
-      {s.error && <p className={home.error}>{s.error}</p>}
-      <ul className={styles.list}>
-        {s.rows.map((a) => (
-          <li key={a.id} className={styles.row} data-testid="support-account-row">
-            <strong>{a.email}</strong>
-            <span className={styles.muted}>
-              {a.scopes} Shows/Events · created {time(a.createdAt)} · last sign-in{' '}
-              {time(a.lastLoginAt)}
-            </span>
-            {a.platformAdmin ? (
-              <span className={styles.muted}>Platform staff</span>
-            ) : !props.can('platform.impersonate') ? null : (
-              <button
-                type="button"
-                className={home.secondary}
-                aria-label={`Impersonate ${a.email}`}
-                onClick={() => {
-                  setTarget(a);
-                  setReason('');
-                  setError(null);
-                }}
-              >
-                Impersonate…
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-      {target && (
-        <form
-          className={styles.confirm}
-          data-testid="impersonate-confirm"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setError(null);
-            startImpersonation(target.id, reason).then(
-              () => {
-                // Full page load: start the impersonated context from a clean client state.
-                // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-                window.location.assign('/account');
-              },
-              (err: unknown) => {
-                setError(message(err, 'Could not start impersonation'));
-              },
-            );
-          }}
-        >
-          <p>
-            Act as <strong>{target.email}</strong> for at most one hour. Everything you do is
-            recorded as yours. A banner stays visible until you exit.
-          </p>
-          <input
-            className={home.textInput}
-            value={reason}
-            minLength={5}
-            maxLength={200}
-            required
-            placeholder="Reason, e.g. ticket number"
-            aria-label="Reason for impersonation"
-            onChange={(e) => {
-              setReason(e.target.value);
-            }}
-          />
-          <button type="submit" className={home.primary}>
-            Start impersonation
-          </button>
-          <button
-            type="button"
-            className={home.secondary}
-            onClick={() => {
-              setTarget(null);
-            }}
-          >
-            Cancel
-          </button>
-          {error && <p className={home.error}>{error}</p>}
-        </form>
-      )}
-    </section>
-  );
-}
-
-function Shows(props: { readonly can: Can; readonly onChange: () => void }) {
+/** Shows search and read-only inspection; revoking access needs a reason (§5.3 grows in 11c). */
+export function Shows() {
+  const { can, refresh } = usePlatform();
   const s = useSearch<SupportShowDto>((q) => searchSupportShows(q).then((r) => r.shows));
   const [detail, setDetail] = useState<SupportShowDetail | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
@@ -418,7 +255,7 @@ function Shows(props: { readonly can: Can; readonly onChange: () => void }) {
                   {' · '}
                   {g.active ? 'active' : g.revokedAt !== null ? 'revoked' : 'expired'}
                 </span>
-                {g.active && props.can('platform.access.revoke') && (
+                {g.active && can('platform.access.revoke') && (
                   <button
                     type="button"
                     className={home.secondary}
@@ -440,7 +277,7 @@ function Shows(props: { readonly can: Can; readonly onChange: () => void }) {
                         () => {
                           setRevoking(null);
                           inspect(detail.show.id);
-                          props.onChange();
+                          refresh();
                         },
                         (err: unknown) => {
                           setError(message(err, 'Could not revoke'));
@@ -500,11 +337,8 @@ const STATE_LABEL: Record<LifecycleScopeDto['state'], string> = {
  * M7: anonymous cleanup queue. Anonymous Shows/Events near or past expiry and soft-deleted ones
  * with their purge date. Restoring a soft delete is explicit, needs a reason and is audited.
  */
-function Lifecycle(props: {
-  readonly can: Can;
-  readonly onChange: () => void;
-  readonly version: number;
-}) {
+export function Lifecycle() {
+  const { can, refresh, version } = usePlatform();
   const [scopes, setScopes] = useState<LifecycleScopeDto[] | null>(null);
   const [restoring, setRestoring] = useState<string | null>(null);
   const [reason, setReason] = useState('');
@@ -519,7 +353,7 @@ function Lifecycle(props: {
       },
     );
   }, []);
-  useEffect(load, [load, props.version]);
+  useEffect(load, [load, version]);
   return (
     <section
       className={styles.panel}
@@ -550,7 +384,7 @@ function Lifecycle(props: {
                 ? ` · expires ${time(scope.expiresAt)}`
                 : ` · deleted ${time(scope.deletedAt)} · purged ${time(scope.purgeAt)}`}
             </span>
-            {scope.state === 'deleted' && props.can('platform.lifecycle') && (
+            {scope.state === 'deleted' && can('platform.lifecycle') && (
               <button
                 type="button"
                 className={home.secondary}
@@ -572,7 +406,7 @@ function Lifecycle(props: {
                     () => {
                       setRestoring(null);
                       load();
-                      props.onChange();
+                      refresh();
                     },
                     (err: unknown) => {
                       setError(message(err, 'Could not restore'));
@@ -619,14 +453,15 @@ const counts = (record: Record<string, number>) => {
  * M7 observability: database readiness, realtime connections and command outcomes of the server
  * since its start, and the worker heartbeat. Counts only, no user data.
  */
-function SystemPanel(props: { version: number }) {
+export function SystemPanel() {
+  const { version } = usePlatform();
   const [system, setSystem] = useState<SystemHealthDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     fetchSystemHealth().then(setSystem, (e: unknown) => {
       setError(message(e, 'Could not load system health'));
     });
-  }, [props.version]);
+  }, [version]);
   if (error) {
     return (
       <section className={styles.panel} aria-label="System">

@@ -13,7 +13,13 @@ import {
   getSupportShow,
   listPlatformAudit,
   revokeGrantAsSupport,
-  searchSupportAccounts,
+  listAccounts,
+  blockAccount,
+  unblockAccount,
+  signOutEverywhere,
+  requestEmailChange,
+  confirmEmailChange,
+  getAccountDetail,
   startImpersonation,
   describeAccess,
   listApiCredentials,
@@ -49,6 +55,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PgAccountAdminStore } from './account-admin-store';
 import { PgAccountStore } from './account-store';
 import { PgLifecycleStore } from './lifecycle-store';
 import { PgPlatformStore } from './platform-store';
@@ -349,6 +356,7 @@ describe('M6 collaboration on PostgreSQL', () => {
       secretBox: new FakeSecretBox(),
       bootstrapAdmins: [],
       platform: new PgPlatformStore(handle.db),
+      accountAdmin: new PgAccountAdminStore(handle.db),
       lifecycle: new PgLifecycleStore(handle.db),
     };
     clock.advance(1_000);
@@ -365,7 +373,11 @@ describe('M6 collaboration on PostgreSQL', () => {
 
     const overview = await getSupportOverview(admin, deps);
     expect(overview.ok && overview.value.accounts).toBeGreaterThan(1);
-    const found = await searchSupportAccounts(admin, jan.email.toUpperCase(), deps);
+    const found = await listAccounts(
+      admin,
+      { query: jan.email.toUpperCase(), status: 'all', offset: 0 },
+      deps,
+    );
     expect(found.ok && found.value.accounts.map((a) => a.email)).toEqual([jan.email]);
     expect(found.ok && found.value.accounts[0]?.scopes).toBe(1);
 
@@ -418,6 +430,7 @@ describe('M6 collaboration on PostgreSQL', () => {
       secretBox: new FakeSecretBox(),
       bootstrapAdmins: [],
       platform: new PgPlatformStore(handle.db),
+      accountAdmin: new PgAccountAdminStore(handle.db),
       lifecycle: new PgLifecycleStore(handle.db),
     };
     async function signedIn(email: string) {
@@ -553,6 +566,124 @@ describe('M6 collaboration on PostgreSQL', () => {
         [randomUUID(), showId, `h-${randomUUID()}`],
       ),
     ).rejects.toThrow(/access_grants_role_link_check/);
+  });
+});
+
+describe('V1.1 slice 11b: account administration on PostgreSQL', () => {
+  const clock = new ManualClock(Date.UTC(2026, 11, 10, 9, 0));
+
+  it('lists, blocks (API keys paused), signs out everywhere and changes the address with confirmation', async () => {
+    const staff = new PgPlatformStaffStore(handle.db);
+    const deps = {
+      ...services(clock),
+      staff,
+      totp: new FakeTotp(),
+      secretBox: new FakeSecretBox(),
+      bootstrapAdmins: [],
+      platform: new PgPlatformStore(handle.db),
+      accountAdmin: new PgAccountAdminStore(handle.db),
+      lifecycle: new PgLifecycleStore(handle.db),
+    };
+    async function signedIn(email: string) {
+      clock.advance(1_000);
+      await requestMagicLink({ email }, deps);
+      const verified = await verifyMagicLink(await linkTokenFor(email), deps);
+      if (!verified.ok) throw new Error(verified.error.message);
+      return { token: verified.value.sessionToken, account: verified.value.account };
+    }
+    const adminEmail = uniqueEmail();
+    const adminOwn = must(await authenticateSession((await signedIn(adminEmail)).token, deps));
+    await staff.saveStaff(staffRecord(adminOwn.account.id, adminEmail, 'admin', clock.now()), null);
+    clock.advance(30_000);
+    const opened = await signInPlatform(adminOwn, FakeTotp.code('S1', clock.now()), deps);
+    if (!opened.ok) throw new Error(opened.error.message);
+    const admin = must(await authenticatePlatform(adminOwn, opened.value.token, deps));
+
+    // A customer with a claimed Show and an API credential, signed in twice.
+    const janEmail = uniqueEmail();
+    const jan = await signedIn(janEmail);
+    await signedIn(janEmail);
+    const quick = await createQuickTimer({ durationMs: 5 * MINUTE_MS }, deps);
+    if (!quick.ok) throw new Error('setup');
+    const anon = must(await authenticateToken(quick.value.ownerToken, 'owner', deps));
+    const showId = ShowId(quick.value.showId);
+    await claimShow(showId, { actor: anon.actor }, jan.account.id, deps);
+    const api = await createApiCredential(
+      { showId, eventId: null },
+      { label: 'Companion', scopes: ['timer.control'] },
+      { actor: { kind: 'user', id: jan.account.id } },
+      deps,
+    );
+    if (!api.ok) throw new Error(api.error.message);
+
+    const byId = await listAccounts(
+      admin,
+      { query: jan.account.id, status: 'all', offset: 0 },
+      deps,
+    );
+    expect(byId.ok && byId.value.accounts.map((a) => a.email)).toEqual([janEmail]);
+    expect(byId.ok && byId.value.total).toBe(1);
+    const detail = await getAccountDetail(admin, jan.account.id, deps);
+    if (!detail.ok) throw new Error(detail.error.message);
+    expect(detail.value.sessions).toHaveLength(2);
+    expect(detail.value.apiCredentials.map((c) => c.label)).toEqual(['Companion']);
+
+    const out = await signOutEverywhere(
+      admin,
+      { accountId: jan.account.id, reason: 'Lost laptop 1' },
+      deps,
+    );
+    expect(out.ok && out.value.sessions).toBe(2);
+    expect(await authenticateSession(jan.token, deps)).toBeNull();
+
+    expect(
+      (await blockAccount(admin, { accountId: jan.account.id, reason: 'Abuse 1' }, deps)).ok,
+    ).toBe(true);
+    expect(await authenticateToken(api.value.apiToken, 'api', deps)).toBeNull();
+    const blocked = await listAccounts(
+      admin,
+      { query: janEmail, status: 'blocked', offset: 0 },
+      deps,
+    );
+    expect(blocked.ok && blocked.value.accounts[0]?.blockedAt).toBe(clock.now());
+    expect(
+      (await unblockAccount(admin, { accountId: jan.account.id, reason: 'Resolved 1' }, deps)).ok,
+    ).toBe(true);
+    expect(await authenticateToken(api.value.apiToken, 'api', deps)).not.toBeNull();
+
+    // E-mail change: confirmation by the new address; the unique address is enforced.
+    const newEmail = uniqueEmail();
+    const requested = await requestEmailChange(
+      admin,
+      { accountId: jan.account.id, email: newEmail, reason: 'Customer asked 1' },
+      deps,
+    );
+    expect(requested.ok).toBe(true);
+    const token = await linkTokenFor(newEmail);
+    const confirmed = await confirmEmailChange(token, deps);
+    expect(confirmed.ok && confirmed.value.email).toBe(newEmail);
+    expect((await deps.accounts.findAccountById(jan.account.id))?.email).toBe(newEmail);
+    expect((await confirmEmailChange(token, deps)).ok).toBe(false);
+
+    const second = await requestEmailChange(
+      admin,
+      { accountId: jan.account.id, email: uniqueEmail(), reason: 'Customer asked 2' },
+      deps,
+    );
+    expect(second.ok).toBe(true);
+    const trail = await getAccountDetail(admin, jan.account.id, deps);
+    if (!trail.ok) throw new Error(trail.error.message);
+    expect(trail.value.pendingEmailChange).not.toBeNull();
+    expect(trail.value.audit.map((e) => e.action)).toEqual(
+      expect.arrayContaining([
+        'account.sessions.revoke',
+        'account.block',
+        'account.unblock',
+        'account.email.change_requested',
+        'account.email.changed',
+        'support.account.view',
+      ]),
+    );
   });
 });
 

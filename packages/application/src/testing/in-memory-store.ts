@@ -1,6 +1,11 @@
 import {
+  err,
+  isAccountBlocked,
+  isEmailChangePending,
   isGrantActive,
+  isSessionActive,
   ok,
+  type EmailChangeRequest,
   type AccessGrant,
   type Account,
   type AccountId,
@@ -33,8 +38,11 @@ import {
 } from '@klockr/domain';
 import { appError, type AppError } from '../errors';
 import type {
+  AccountAdminRepository,
+  AccountListQuery,
   AccountRepository,
   AccountScopeRow,
+  AccountSessionRow,
   ClaimRepository,
   EmailOutbox,
   InvitationRepository,
@@ -82,7 +90,8 @@ export class InMemoryStore
     EmailOutbox,
     InvitationRepository,
     PlatformSupportRepository,
-    PlatformStaffRepository
+    PlatformStaffRepository,
+    AccountAdminRepository
 {
   readonly shows = new Map<string, Show>();
   readonly events = new Map<string, EventAggregate>();
@@ -657,20 +666,186 @@ export class InMemoryStore
     });
   }
 
-  searchAccounts(query: string, limit: number): Promise<readonly SupportAccountRow[]> {
+  // --- V1.1 slice 11b: account administration ---
+
+  readonly emailChanges = new Map<string, { request: EmailChangeRequest; tokenHash: string }>();
+
+  listAccounts(
+    query: AccountListQuery,
+  ): Promise<{ readonly rows: readonly SupportAccountRow[]; readonly total: number }> {
+    const matching = [...this.accounts.values()]
+      .filter((a) => query.query === '' || a.id === query.query || a.email.includes(query.query))
+      .filter((a) =>
+        query.status === 'blocked'
+          ? isAccountBlocked(a)
+          : query.status === 'staff'
+            ? this.staff.has(a.id)
+            : true,
+      )
+      .sort((a, b) => b.createdAt - a.createdAt);
+    return Promise.resolve({
+      total: matching.length,
+      rows: matching.slice(query.offset, query.offset + query.limit).map((a) => ({
+        id: a.id,
+        email: a.email,
+        createdAt: a.createdAt,
+        lastLoginAt: a.lastLoginAt,
+        blockedAt: a.blockedAt ?? null,
+        scopes: [...this.grants.values()].filter(
+          (g) => g.grant.accountId === a.id && g.grant.revokedAt === null,
+        ).length,
+      })),
+    });
+  }
+
+  listActiveSessions(accountId: AccountId, now: EpochMs): Promise<readonly AccountSessionRow[]> {
     return Promise.resolve(
-      [...this.accounts.values()]
-        .filter((a) => a.email.includes(query))
-        .slice(0, limit)
-        .map((a) => ({
-          id: a.id,
-          email: a.email,
-          createdAt: a.createdAt,
-          lastLoginAt: a.lastLoginAt,
-          scopes: [...this.grants.values()].filter(
-            (g) => g.grant.accountId === a.id && g.grant.revokedAt === null,
-          ).length,
+      [...this.sessions.values()]
+        .map((s) => s.session)
+        .filter((s) => s.accountId === accountId && isSessionActive(s, now))
+        .map((s) => ({
+          id: s.id,
+          createdAt: s.createdAt,
+          expiresAt: s.expiresAt,
+          impersonatedByEmail: s.impersonatedBy
+            ? (this.accounts.get(s.impersonatedBy)?.email ?? null)
+            : null,
         })),
+    );
+  }
+
+  async endAllSessions(
+    accountId: AccountId,
+    at: EpochMs,
+    audit: PlatformAuditRecord,
+  ): Promise<number> {
+    const n = await this.#endAllSessions(accountId, at);
+    this.platformAudit.push(audit);
+    return n;
+  }
+
+  async #endAllSessions(accountId: AccountId, at: EpochMs): Promise<number> {
+    let n = 0;
+    for (const { session } of this.sessions.values()) {
+      if (session.accountId === accountId && isSessionActive(session, at)) {
+        await this.revokeSession(session.id, at);
+        n++;
+      }
+    }
+    await this.revokeStaffAccess(accountId, at);
+    return n;
+  }
+
+  async setBlocked(
+    accountId: AccountId,
+    block: { readonly at: EpochMs; readonly reason: string } | null,
+    audit: PlatformAuditRecord,
+  ): Promise<void> {
+    const account = this.accounts.get(accountId);
+    if (!account) return;
+    this.accounts.set(accountId, {
+      ...account,
+      blockedAt: block?.at ?? null,
+      blockedReason: block?.reason ?? null,
+    });
+    if (block) {
+      await this.#endAllSessions(accountId, block.at);
+      this.#cancelEmailChanges(accountId, block.at);
+    }
+    this.platformAudit.push(audit);
+  }
+
+  #cancelEmailChanges(accountId: AccountId, at: EpochMs): void {
+    for (const [id, entry] of this.emailChanges) {
+      const r = entry.request;
+      if (r.accountId === accountId && r.confirmedAt === null && r.cancelledAt === null) {
+        this.emailChanges.set(id, { ...entry, request: { ...r, cancelledAt: at } });
+      }
+    }
+  }
+
+  listPlatformAuditFor(
+    target: { readonly kind: string; readonly id: string },
+    limit: number,
+  ): Promise<readonly PlatformAuditRecord[]> {
+    return Promise.resolve(
+      [...this.platformAudit]
+        .filter((e) => e.target.kind === target.kind && e.target.id === target.id)
+        .reverse()
+        .slice(0, limit),
+    );
+  }
+
+  createEmailChange(
+    request: EmailChangeRequest,
+    tokenHash: string,
+    email: OutgoingEmail,
+    audit: PlatformAuditRecord,
+  ): Promise<void> {
+    this.#cancelEmailChanges(request.accountId, request.createdAt);
+    this.emailChanges.set(request.id, { request, tokenHash });
+    this.outbox.push({ email, sentAt: null, attempts: 0 });
+    this.platformAudit.push(audit);
+    return Promise.resolve();
+  }
+
+  findEmailChangeByTokenHash(tokenHash: string): Promise<EmailChangeRequest | null> {
+    return Promise.resolve(
+      [...this.emailChanges.values()].find((e) => e.tokenHash === tokenHash)?.request ?? null,
+    );
+  }
+
+  findPendingEmailChange(accountId: AccountId, now: EpochMs): Promise<EmailChangeRequest | null> {
+    return Promise.resolve(
+      [...this.emailChanges.values()]
+        .map((e) => e.request)
+        .find((r) => r.accountId === accountId && isEmailChangePending(r, now)) ?? null,
+    );
+  }
+
+  completeEmailChange(
+    confirmed: EmailChangeRequest,
+    notice: OutgoingEmail,
+    audit: PlatformAuditRecord,
+  ): Promise<Result<Account, AppError>> {
+    const entry = this.emailChanges.get(confirmed.id);
+    if (!entry || entry.request.confirmedAt !== null || entry.request.cancelledAt !== null) {
+      return Promise.resolve(
+        err({ code: 'revision_conflict', message: 'This confirmation link was already used' }),
+      );
+    }
+    const taken = [...this.accounts.values()].some((a) => a.email === confirmed.newEmail);
+    const account = this.accounts.get(confirmed.accountId);
+    if (taken || !account) {
+      return Promise.resolve(
+        err({ code: 'validation_failed', message: 'Another account already uses this address' }),
+      );
+    }
+    const updated = { ...account, email: confirmed.newEmail };
+    this.accounts.set(account.id, updated);
+    this.emailChanges.set(confirmed.id, { ...entry, request: confirmed });
+    this.outbox.push({ email: notice, sentAt: null, attempts: 0 });
+    this.platformAudit.push(audit);
+    return Promise.resolve(ok(updated));
+  }
+
+  allOwnersBlocked(scope: OwnerScope): Promise<boolean> {
+    const owners = [...this.grants.values()]
+      .map((g) => g.grant)
+      .filter(
+        (g) =>
+          g.kind === 'member' &&
+          g.role === 'owner' &&
+          g.revokedAt === null &&
+          ((scope.showId !== null && g.showId === scope.showId) ||
+            (scope.eventId !== null && g.eventId === scope.eventId)),
+      );
+    return Promise.resolve(
+      owners.length > 0 &&
+        owners.every((g) => {
+          const account = g.accountId ? this.accounts.get(g.accountId) : undefined;
+          return account !== undefined && isAccountBlocked(account);
+        }),
     );
   }
 
@@ -1002,6 +1177,7 @@ const TOKEN_PREFIX: Readonly<Record<TokenKind, string>> = {
   invite: 'kli',
   api: 'kla',
   platform: 'klx',
+  email: 'klc',
 };
 
 /** Deterministic token service for tests. Production uses a CSPRNG + SHA-256 (apps/server). */

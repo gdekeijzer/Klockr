@@ -170,6 +170,13 @@ Anonymous cleanup verifies expiry, active-use protection and grace/safety policy
 - A persistent `SUPPORT · IMPERSONATING` banner names the target, the admin and the end time on every page.
 - Support inspection never returns secrets or token hashes; viewing a Show is itself audited.
 
+## Implemented in V1.1 — slice 11b (account actions)
+
+- Account actions need a reason and are audited; block/unblock and e-mail change also a fresh second factor. Staff never act on their own account; restricting staff needs `platform.staff.manage`; the last active Owner cannot be blocked.
+- A block is enforced at every entry: no magic link (silently, no account enumeration), no sign-in or invitation acceptance, existing sessions rejected, realtime connections closed, API credentials paused while every owner of their scope is blocked.
+- E-mail change: the new address must confirm with a single-use 256-bit link (hash stored, 24 h, fragment only, explicit click), the old address is told; the unique address is re-checked atomically on confirmation.
+- Viewing an account's details is itself audited.
+
 ## Implemented in V1.1 — slice 11a (platform staff login, ADR-0014)
 
 - Platform staff need a second factor: TOTP (RFC 6238, SHA-1, 6 digits, ±1 step) or a one-time recovery code, on top of the magic-link Account session. Each TOTP time step is accepted once (replay protection).

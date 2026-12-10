@@ -261,3 +261,15 @@ All `/api/v1/platform/*` support endpoints of 6d/7a/7b now require a **platform 
 - `POST /api/v1/platform/recovery-codes` (step-up) → `{ recoveryCodes }` (replaces all).
 - Staff (`platform.staff.manage`, mutations with step-up): `GET /api/v1/platform/staff` → `{ staff: [{ accountId, email, role, status, totpEnrolled, addedByEmail, createdAt, lastSignInAt }] }`; `POST /api/v1/platform/staff` `{ email, role }` (201, e-mail to the new member); `POST /api/v1/platform/staff/:accountId/role` `{ role }`; `POST …/suspend`, `…/reactivate`, `…/reset-2fa`, `…/remove`. Nobody changes their own staff access (400); the last active Owner cannot be demoted, suspended, reset or removed (400).
 - `POST /api/v1/platform/impersonation/end` works with the own Account session alone. `GET /api/v1/platform/system` adds `warnings` (`bootstrap_list_set`, `secret_key_missing`). New error code `step_up_required` (403).
+
+## Implemented in V1.1 — slice 11b (accounts in the platform portal)
+
+All behind the platform session (slice 11a); every action needs a `reason` (5–200 characters) and writes a platform audit record.
+
+- `GET /api/v1/platform/accounts?query=&status=all|blocked|staff&offset=` → `{ accounts: [{ id, email, createdAt, lastLoginAt, scopes, platformAdmin, blockedAt }], total }` (e-mail contains or exact id; newest first; 50 per page). Replaces the 6d search (`query` keeps working).
+- `GET /api/v1/platform/accounts/:accountId` → `{ account: { id, email, displayName, createdAt, lastLoginAt, blockedAt, blockedReason }, staff, scopes: [{ kind, id, title, role, eventName }], sessions: [{ id, createdAt, expiresAt, impersonatedByEmail }], apiCredentials: [{ id, label, scopeTitle, apiScopes, createdAt, active }], pendingEmailChange, audit }`. Viewing is audited (`support.account.view`). Never secrets.
+- `POST /api/v1/platform/accounts/:accountId/sign-out-everywhere` `{ reason }` (`platform.access.revoke`) → `{ sessions }`.
+- `POST …/block` / `…/unblock` `{ reason }` (`platform.account.manage`, step-up) → `{ ok: true }`. A block ends all sessions (realtime connections closed) and pauses API credentials of Shows/Events whose every owner is blocked; Boards, Devices and role links keep working. Never oneself (400); staff only by an Owner (403); never the last active Owner (400).
+- `POST …/email` `{ email, reason }` (`platform.account.manage`, step-up) → 202; a single-use link (24 h, `klc_` token in the URL fragment) goes to the new address. 400 when the address is in use.
+- `POST /api/v1/account/email-change/confirm` `{ token }` (public; rate-limited) → `{ email }`; the old address is told. 403 `expired` for used, replaced or expired links.
+- A blocked Account gets no magic link (silently), cannot complete a sign-in or accept an invitation (403 `forbidden`), and cannot be impersonated.

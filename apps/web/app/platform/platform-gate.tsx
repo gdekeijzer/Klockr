@@ -14,7 +14,7 @@ import { Logo } from '../../components/brand/Logo';
 import home from '../home.module.css';
 import styles from './platform.module.css';
 import { CodeForm } from './code-form';
-import { SupportPortal } from './support-portal';
+import { PlatformFrame } from './platform-frame';
 
 const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
@@ -23,7 +23,7 @@ const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.mes
  * Account's own sign-in. States follow `GET /platform/me`: sign in → set up the authenticator
  * (invited staff or the bootstrap Owner) → enter a code → portal.
  */
-export function PlatformGate() {
+export function PlatformGate(props: { readonly children: React.ReactNode }) {
   const [me, setMe] = useState<PlatformMeResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** Recovery codes right after enrolment: shown once, before the portal opens. */
@@ -87,7 +87,11 @@ export function PlatformGate() {
     case 'verify':
       return me.configured ? <Verify me={me} onSignedIn={reload} /> : <NotConfigured />;
     case 'ready':
-      return <SupportPortal me={me} onSessionEnded={reload} />;
+      return (
+        <PlatformFrame me={me} onSessionEnded={reload}>
+          {props.children}
+        </PlatformFrame>
+      );
   }
 }
 

@@ -85,6 +85,8 @@ export function accountFromRow(row: typeof accounts.$inferSelect): Account {
     displayName: row.displayName,
     createdAt: toMs(row.createdAt),
     lastLoginAt: toMsOrNull(row.lastLoginAt),
+    blockedAt: toMsOrNull(row.blockedAt),
+    blockedReason: row.blockedReason,
   };
 }
 

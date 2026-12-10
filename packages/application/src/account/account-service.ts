@@ -5,6 +5,7 @@ import {
   consumeChallenge,
   GrantId,
   hasPlatformCapability,
+  isAccountBlocked,
   isSessionActive,
   MAGIC_LINK_EMAIL_WINDOW_MS,
   MAGIC_LINK_MAX_PER_EMAIL,
@@ -49,6 +50,11 @@ export interface AccountDeps extends PlatformDeps {
   readonly staff?: PlatformStaffRepository | undefined;
 }
 
+/** V1.1: a blocked Account cannot sign in (D4). */
+export function blockedAccountError() {
+  return appError('forbidden', 'This account is blocked. Contact KLOCKR support.');
+}
+
 export interface MagicLinkInput {
   readonly email: string;
   readonly returnTo?: string | undefined;
@@ -70,6 +76,9 @@ export async function requestMagicLink(
   const now = deps.clock.now();
   const recent = await deps.accounts.countMagicLinksSince(email, now - MAGIC_LINK_EMAIL_WINDOW_MS);
   if (recent >= MAGIC_LINK_MAX_PER_EMAIL) return ok(undefined);
+  // V1.1: a blocked Account gets no link (silently: the answer never reveals the block).
+  const existing = await deps.accounts.findAccountByEmail(email);
+  if (existing && isAccountBlocked(existing)) return ok(undefined);
 
   const issued = deps.tokens.issue('magic');
   const challenge = {
@@ -126,6 +135,8 @@ export async function verifyMagicLink(
         : 'This login link has expired. Ask for a new one.',
     );
   }
+  const existing = await deps.accounts.findAccountByEmail(challenge.email);
+  if (existing && isAccountBlocked(existing)) return blockedAccountError();
   const issued = deps.tokens.issue('session');
   const completed = await deps.accounts.completeLogin(
     consumed.value,
@@ -177,11 +188,12 @@ export async function authenticateSession(
   const session = await deps.accounts.findSessionByTokenHash(deps.tokens.hash(token));
   if (!session || !isSessionActive(session, deps.clock.now())) return null;
   const account = await deps.accounts.findAccountById(session.accountId);
-  if (!account) return null;
+  if (!account || isAccountBlocked(account)) return null;
   if (session.impersonatedBy) {
     const admin = await deps.accounts.findAccountById(session.impersonatedBy);
     const staff = admin ? await deps.staff?.findStaff(admin.id) : null;
-    if (!admin || !hasPlatformCapability(staff ?? null, 'platform.impersonate')) return null;
+    if (!admin || isAccountBlocked(admin)) return null;
+    if (!hasPlatformCapability(staff ?? null, 'platform.impersonate')) return null;
     return {
       account,
       session,
