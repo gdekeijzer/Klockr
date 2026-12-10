@@ -26,7 +26,11 @@ Both stacks run the same `backup` service (nightly 03:30, 14 days, Sunday restor
    ```sh
    mkdir -p /volume1/docker/klockr-prd/db/data
    mkdir -p /volume1/docker/klockr-prd/db/backups
+   sudo chown -R 999:999 /volume1/docker/klockr-prd/db/data
+   sudo chmod 700 /volume1/docker/klockr-prd/db/data
    ```
+
+   The data directory must belong to the `postgres` user of the image (uid 999). Without this, `db` keeps restarting with `mkdir: cannot create directory '/var/lib/postgresql': Permission denied` (first PRD install, 2026-12-10). Only do this on the empty directory of a new install.
 
 2. Pick the release: the SHA of the latest GitHub Release `prd-…` (created by the `promote` workflow, see [`RUNBOOK_RELEASE.md`](RUNBOOK_RELEASE.md)).
 3. Docker → Composer → new project **`klockr-prd`**, path `/volume1/docker/klockr-prd`; paste `deploy/prd/compose.yml`.

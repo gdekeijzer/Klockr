@@ -1,5 +1,10 @@
 # Changelog
 
+## Release — 2026-12-10 — V1.1 accepted, first PRD deployment
+
+- V1.1 (slices 11a–11f + GUI pass) accepted on ACC at `cf9590ef29d719714f66ef01b76ab906be959f76`, promoted and installed as the first PRD deployment on `https://klockr.live`;
+- docs: DEPLOYMENT_UGREEN_PRD (data directory owned by uid 999 before the first start), PROJECT_STATUS (V1.2 candidates).
+
 ## GUI pass — 2026-12-10 — Master inspector, timeline, People
 
 - web: Master inspector in a two-column grid; Warning thresholds, Related across Queues, Visible on Boards and Audit trail fold (`InspectorSection`, native `<details>`) with a summary that keeps the effective value and its source; per-browser preferences via `usePreference` / `writePreference` (`lib/storage`);

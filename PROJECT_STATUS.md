@@ -2,9 +2,19 @@
 
 ## Phase
 
-**M7 approved on ACC (2026-12-09) — V1 implementation plan (M0–M7) complete.** Slices 7a (anonymous lifecycle cleanup and housekeeping), 7b (observability, security review), 7c (PRD Compose, backups, release runbooks) and 7d (accessibility, regression, load/reconnect/soak) delivered 2026-12-09. PRD has not been deployed: first install and promotion are manual steps by the operator (`docs/DEPLOYMENT_UGREEN_PRD.md`, `docs/RUNBOOK_RELEASE.md`). M6 and M7 approved on ACC (2026-12-09; nightly backup and restore test verified on ACC). Decisions: ADR-0013 (OPEN_QUESTIONS #10, #11, #27 resolved; #28 partly). Workflow: local checks → commit directly on `main` → push → verify CI + GHCR publish on `main` (PRs only on explicit request).
+**V1.1 accepted on ACC and live on PRD (2026-12-10).** The product owner accepted V1.1 (slices 11a–11f + GUI pass) on ACC at `cf9590ef29d719714f66ef01b76ab906be959f76`; that SHA was promoted (`promote` workflow, tag `prd`) and installed as the first PRD deployment on `https://klockr.live` (`docs/DEPLOYMENT_UGREEN_PRD.md`; the data directory needs `chown 999:999`). Workflow: local checks → commit directly on `main` → push → verify CI + GHCR publish on `main` (PRs only on explicit request). PRD changes stay manual, by the operator.
 
-## Next: V1.1 — Platform Admin & Support Portal (design accepted 2026-12-09)
+## Next: V1.2 (scope to be decided by the product owner)
+
+- Product decisions needed: Event-wide room timeline (new view), Board corner room label (which name is public).
+- Candidates before wider use: OPEN_QUESTIONS #22 (public API rate limits), #20 (Device credential rotation / offline validity), #29 (PRD RPO/RTO).
+- PRD follow-up by the operator: bootstrap Owner set up and `KLOCKR_PLATFORM_ADMINS` cleared, restore test, off-NAS copy of the backups, SPF/DKIM for the sender domain.
+
+## V1.0 (M0–M7)
+
+M7 approved on ACC (2026-12-09) — V1 implementation plan (M0–M7) complete. Decisions: ADR-0013 (OPEN_QUESTIONS #10, #11, #27 resolved; #28 partly).
+
+## V1.1 — Platform Admin & Support Portal (accepted 2026-12-10)
 
 - V1.0 is on ACC but not yet considered MVP-ready by the product owner; PRD goes live with V1.1 or V1.2.
 - Design: `docs/V1_1_PLATFORM_ADMIN.md`, ADR-0014; decisions D1–D10 accepted (OPEN_QUESTIONS #51–#60, #28).
