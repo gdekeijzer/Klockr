@@ -289,6 +289,16 @@ Behind the platform session; every action needs a `reason` (5–200 characters) 
 - `POST /api/v1/platform/accounts/:accountId/restore` `{ reason }` → `{ memberships, scopes }`.
 - `GET /api/v1/platform/accounts?status=deleted`; account detail gains `account.deletedAt`, `account.purgeAt` and `scopes[].soleOwner`. The lifecycle queue gains `ownership` (saved scopes deleted by staff) and a nullable `expiresAt`.
 
+## Implemented in V1.1 — slice 11e (System, Settings, notice)
+
+- `GET /api/v1/notice` (public) → `{ banner: { text, endsAt } | null, anonymousCreationPaused }`.
+- `POST /api/v1/shows`, `POST /api/v1/events`: `503 creation_paused` while anonymous creation is paused and the request has no valid Account session.
+- `GET /api/v1/platform/system/ops` (`platform.read`) → `{ backups: { backup, restoreTest }, outbox: { queued, retrying, givenUp24h, sent24h, problems: [{ id, recipient, subject, attempts, lastError, createdAt, nextAttemptAt, givenUp }] } }`; each backup is `{ health: ok|failed|stale|unknown, lastRunAt, lastOk, lastSuccessAt, file, sizeBytes, detail }`.
+- `POST /api/v1/platform/outbox/retry` `{ emailId?, reason }` (`platform.settings`) → `{ retried }`; one message that is not being retried → `409 invalid_transition`.
+- `GET /api/v1/platform/settings` (`platform.read`) → `{ maintenance, anonymousCreationPaused, changed: { maintenance, anonymousCreation } }` (each `{ at, by }` or null).
+- `PUT /api/v1/platform/settings/maintenance` `{ text, endsAt, reason }` (empty text clears) and `PUT /api/v1/platform/settings/anonymous-creation` `{ paused, reason }` (`platform.settings`) → the settings.
+- `GET /api/v1/platform/system` warnings may also hold `public_url_missing` and `mail_not_sent`.
+
 ## Implemented in V1.1 — slice 11d (abuse signals, audit search)
 
 Behind the platform session, `platform.read`.

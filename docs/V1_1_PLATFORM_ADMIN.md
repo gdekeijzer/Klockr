@@ -1,6 +1,6 @@
 # V1.1 — Platform Admin & Support Portal (design)
 
-Status: **Accepted design** (decisions D1–D10 taken 2026-12-09). Slices **11a–11d implemented** (2026-12-10); 11e–11f open. Decisions are tracked in §10 and OPEN_QUESTIONS #51–#60 (D1–D9 = #52–#60, D10 = #54/#51); the login/roles decision is recorded in `docs/adr/ADR-0014-platform-staff-login-roles.md`.
+Status: **Accepted design** (decisions D1–D10 taken 2026-12-09). Slices **11a–11e implemented** (2026-12-10); 11f open. Decisions are tracked in §10 and OPEN_QUESTIONS #51–#60 (D1–D9 = #52–#60, D10 = #54/#51); the login/roles decision is recorded in `docs/adr/ADR-0014-platform-staff-login-roles.md`.
 
 Builds on: `docs/ADMIN_PORTAL.md` (principles, what V1 delivered), `docs/SECURITY_MODEL.md` (platform support), ADR-0007 (grant families), ADR-0012 (accounts, V1 admin bootstrap), ADR-0013 (lifecycle). Product source: `FUNCTIONAL_DESIGN.md` §45 ("De precieze invulling wordt later ontworpen" — this document is that design).
 
@@ -103,10 +103,14 @@ Search the platform audit trail and per-scope audit together: filters on actor (
 
 Today's System panel, plus: **backups** (last successful backup and restore test, size, age — read from a status the backup service writes), **e-mail outbox** (queued, sent, failed with transport error; retry failed), configuration warnings (bootstrap admin list still set, missing `KLOCKR_PUBLIC_URL`, SMTP in `log` mode on PRD).
 
+**As implemented (11e):** after every run the backup service upserts its result into `backup_status` with `psql` (one row per kind, `backup` and `restore_test`: last run, ok, last success, file, size, detail); a missing table only prints a note, so an old database never fails a backup. The page rates each as OK, failed, overdue (backup older than 26 h — the container healthcheck's limit — or restore test older than 8 days) or never reported. Outbox: queued, retrying, given up (24 h), sent (24 h) and the undelivered messages that failed at least once with their transport error. **Retry** (`platform.settings`) only makes messages that are still being retried due now; messages that were given up cannot be resent, because their body (often a sign-in link) is erased — the recipient requests a new link. Warnings: `public_url_missing`, and `mail_not_sent` when the public URL is HTTPS but the worker's `MAIL_TRANSPORT` (reported in its heartbeat) is not `smtp` — this covers "log mode on PRD" without the server knowing which environment it is.
+
 ### 5.9 Settings (operational switches only)
 
 - **Maintenance banner:** a short text shown in Operator/Master/Event views (never on Speaker/Public Boards), with optional end time.
 - **Pause anonymous creation:** temporarily refuse new anonymous Quick Timers/Events (abuse emergency); existing Shows keep working; signed-in users can still create.
+
+**As implemented (11e):** both live in `platform_settings` with who changed them and when; every change needs `platform.settings` (Admin+) and a reason and is audited (`settings.maintenance.set|clear`, `settings.anonymous_creation.pause|resume`); no step-up, these are emergency levers. Banner text is 1–200 characters, control characters removed, rendered as plain text; the end time must lie in the future. The public `GET /api/v1/notice` serves the active banner; the Show and Event frames fetch it on load and every 5 minutes (Boards never do). While creation is paused `POST /shows` and `POST /events` answer `503 creation_paused` unless the request carries a valid Account session.
 
 ### 5.10 Staff (Owner only)
 
@@ -148,7 +152,7 @@ All migrations additive; the worker gets purge jobs for deleted accounts and abu
 | **11b** ✓ | Portal shell (rail, V2 chrome), Dashboard, Accounts list/detail and account actions (sign out everywhere, block/unblock, e-mail change, impersonate) |
 | **11c** ✓ | Shows/Events search + detail, ownership transfer, manual soft-delete/restore, **account deletion** (moved from 11b: it needs transfer and soft-delete per owned scope), Devices & access view, bulk revoke |
 | **11d** ✓ | Abuse signals, audit search/export, retention job                                             |
-| **11e**  | System (backups, outbox, warnings), Settings (maintenance banner, pause anonymous creation)   |
+| **11e** ✓ | System (backups, outbox, warnings), Settings (maintenance banner, pause anonymous creation)   |
 | **11f**  | "MVP details" from V1.0 (§11), security review, E2E/a11y, docs                                |
 
 Each slice: domain/application first, tests, docs, ACC acceptance — same working pattern as M0–M7.

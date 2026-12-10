@@ -1,5 +1,8 @@
 import type {
   PlatformAbuseResponse,
+  PlatformSettingsDto,
+  PublicNotice,
+  SystemOpsDto,
   PlatformAuditSearchQuery,
   PlatformAuditSearchResponse,
   AcceptInvitationResponse,
@@ -718,4 +721,47 @@ export function auditExportUrl(query: PlatformAuditSearchQuery): string {
   const params = auditParams({ ...query, offset: 0 });
   params.delete('offset');
   return `${API}/platform/audit/export?${params.toString()}`;
+}
+
+// --- V1.1 slice 11e: System (backups, outbox), Settings and the public notice -------------------
+
+export function fetchSystemOps(): Promise<SystemOpsDto> {
+  return request('/platform/system/ops');
+}
+
+export function retryOutbox(reason: string, emailId?: string): Promise<{ retried: number }> {
+  return request('/platform/outbox/retry', {
+    method: 'POST',
+    body: JSON.stringify({ reason, ...(emailId ? { emailId } : {}) }),
+  });
+}
+
+export function fetchPlatformSettings(): Promise<PlatformSettingsDto> {
+  return request('/platform/settings');
+}
+
+export function updateMaintenance(
+  text: string,
+  endsAt: number | null,
+  reason: string,
+): Promise<PlatformSettingsDto> {
+  return request('/platform/settings/maintenance', {
+    method: 'PUT',
+    body: JSON.stringify({ text, endsAt, reason }),
+  });
+}
+
+export function setAnonymousCreation(
+  paused: boolean,
+  reason: string,
+): Promise<PlatformSettingsDto> {
+  return request('/platform/settings/anonymous-creation', {
+    method: 'PUT',
+    body: JSON.stringify({ paused, reason }),
+  });
+}
+
+/** Public: the maintenance banner and whether creating without an account is paused. */
+export function fetchNotice(): Promise<PublicNotice> {
+  return request('/notice');
 }

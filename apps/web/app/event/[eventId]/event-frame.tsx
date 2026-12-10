@@ -10,6 +10,7 @@ import {
   OfflineBanner,
   chromeStyles,
 } from '../../../components/chrome/AppHeader';
+import { MaintenanceBanner } from '../../../components/chrome/MaintenanceBanner';
 import { connectionChip } from '../../../components/connection';
 import { accessChip, can } from '../../../lib/access';
 import type { EventRealtime } from '../../../lib/use-realtime';
@@ -94,6 +95,7 @@ export function EventFrame(props: {
           ...(rt.state ? { timeZone: rt.state.event.timeZone } : {}),
         })}
       />
+      <MaintenanceBanner />
       {!live && rt.status !== 'connecting' && (
         <OfflineBanner>
           <strong>Connection to the KLOCKR server lost.</strong> Changes are disabled until the

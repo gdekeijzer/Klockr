@@ -323,4 +323,24 @@ test('M6/V1.1: staff sets up two-factor sign-in, inspects, impersonates under a 
   await nav.getByRole('link', { name: 'Abuse' }).click();
   await expect(page.getByRole('heading', { name: 'Abuse signals' })).toBeVisible();
   await expect(page.getByTestId('abuse-clients')).toBeVisible();
+
+  // V1.1 slice 11e: System shows backups and the outbox; a maintenance banner appears in the
+  // Operator view and is removed again (anonymous creation is never paused here: parallel tests).
+  await nav.getByRole('link', { name: 'System' }).click();
+  await expect(page.getByTestId('backup-status')).toBeVisible();
+  await expect(page.getByTestId('system-outbox')).toBeVisible();
+  await nav.getByRole('link', { name: 'Settings' }).click();
+  await expect(page.getByTestId('anonymous-state')).toHaveAttribute('data-state', 'open');
+  await page.getByLabel('Banner text').fill('E2E maintenance notice');
+  await page.getByRole('button', { name: 'Show banner…' }).click();
+  await page.getByTestId('banner-confirm').getByLabel('Reason').fill('E2E planned work');
+  await page.getByRole('button', { name: 'Show banner', exact: true }).click();
+  await expect(page.getByTestId('banner-current')).toContainText('E2E maintenance notice');
+  await page.goto(`/show/${showId}`);
+  await expect(page.getByTestId('maintenance-banner')).toHaveText('E2E maintenance notice');
+  await page.goto('/platform/settings');
+  await page.getByRole('button', { name: 'Remove banner…' }).click();
+  await page.getByTestId('banner-confirm').getByLabel('Reason').fill('E2E work done');
+  await page.getByRole('button', { name: 'Remove banner', exact: true }).click();
+  await expect(page.getByTestId('banner-current')).toHaveText('No banner');
 });

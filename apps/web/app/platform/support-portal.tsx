@@ -327,6 +327,10 @@ const WARNINGS: Record<SystemHealthDto['warnings'][number], string> = {
   bootstrap_list_set:
     'KLOCKR_PLATFORM_ADMINS is still set although an Owner exists; remove it from the environment.',
   secret_key_missing: 'KLOCKR_SECRET_KEY is missing: staff cannot set up two-factor sign-in.',
+  public_url_missing:
+    'KLOCKR_PUBLIC_URL is missing: e-mails cannot contain sign-in or invitation links.',
+  mail_not_sent:
+    'The worker does not send e-mail over SMTP (MAIL_TRANSPORT): sign-in links never reach anyone.',
 };
 
 const counts = (record: Record<string, number>) => {

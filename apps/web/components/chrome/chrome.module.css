@@ -168,3 +168,18 @@
     display: none;
   }
 }
+
+/* V1.1 slice 11e: platform maintenance notice (information, not an operational state). */
+.maintenance {
+  display: flex;
+  align-items: center;
+  gap: var(--k-spacing-3);
+  padding: var(--k-spacing-2) var(--k-spacing-5);
+  background: var(--k-background-surface-raised);
+  border-bottom: 2px solid var(--k-accent-blue-action);
+  color: var(--k-text-primary);
+}
+
+.maintenance svg {
+  color: var(--k-accent-blue-action);
+}

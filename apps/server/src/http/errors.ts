@@ -9,6 +9,7 @@ const STATUS: Readonly<Record<ErrorCode, number>> = {
   rate_limited: 429,
   not_configured: 503,
   step_up_required: 403,
+  creation_paused: 503,
   not_found: 404,
   revision_conflict: 409,
   invalid_transition: 409,

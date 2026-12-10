@@ -9,3 +9,4 @@ export * from './staff-store';
 export * from './account-admin-store';
 export * from './scope-admin-store';
 export * from './abuse-audit-store';
+export * from './system-store';

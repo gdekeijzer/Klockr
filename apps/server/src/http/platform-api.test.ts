@@ -17,6 +17,9 @@ import {
   platformScopesResponseSchema,
   platformAbuseResponseSchema,
   platformAuditSearchResponseSchema,
+  platformSettingsSchema,
+  publicNoticeSchema,
+  systemOpsSchema,
 } from '@klockr/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { base32Decode, hotp } from '../infra/totp';
@@ -751,5 +754,96 @@ describe('V1.1 slice 11d: abuse signals and audit search HTTP API', () => {
       (await call('/api/v1/platform/audit/search?action=support.audit.export')).json(),
     );
     expect(exports.total).toBe(1);
+  });
+});
+
+describe('V1.1 slice 11e: System and Settings HTTP API', () => {
+  it('pauses anonymous creation (signed-in still creates) and shows a banner publicly', async () => {
+    server = await startTestServer({ platformAdmins: [ADMIN] });
+    const s = server;
+    const admin = await staffLogin(s, ADMIN);
+    const put = (url: string, payload: object) =>
+      s.app.inject({ method: 'PUT', url, headers: { cookie: admin }, payload });
+    const notice = async () =>
+      publicNoticeSchema.parse(
+        (await s.app.inject({ method: 'GET', url: '/api/v1/notice' })).json(),
+      );
+
+    expect(
+      (await s.app.inject({ method: 'GET', url: '/api/v1/platform/settings' })).statusCode,
+    ).toBe(401);
+    expect(
+      (await put('/api/v1/platform/settings/anonymous-creation', { paused: true })).statusCode,
+    ).toBe(400);
+    const paused = await put('/api/v1/platform/settings/anonymous-creation', {
+      paused: true,
+      reason: 'Spam wave',
+    });
+    expect(platformSettingsSchema.parse(paused.json()).anonymousCreationPaused).toBe(true);
+    expect((await notice()).anonymousCreationPaused).toBe(true);
+
+    const anonymous = await s.app.inject({
+      method: 'POST',
+      url: '/api/v1/shows',
+      payload: { durationMs: 300_000 },
+    });
+    expect(anonymous.statusCode).toBe(503);
+    expect(anonymous.json()).toMatchObject({ error: { code: 'creation_paused' } });
+    const anonymousEvent = await s.app.inject({
+      method: 'POST',
+      url: '/api/v1/events',
+      payload: { name: 'Congres', timeZone: 'Europe/Amsterdam' },
+    });
+    expect(anonymousEvent.statusCode).toBe(503);
+    const session = await login(s, 'jan@example.com');
+    const signedIn = await s.app.inject({
+      method: 'POST',
+      url: '/api/v1/shows',
+      headers: { cookie: session },
+      payload: { durationMs: 300_000 },
+    });
+    expect(signedIn.statusCode).toBe(201);
+    await put('/api/v1/platform/settings/anonymous-creation', {
+      paused: false,
+      reason: 'Spam over',
+    });
+    expect((await createShow(s)).showId).toBeTruthy();
+
+    const banner = await put('/api/v1/platform/settings/maintenance', {
+      text: 'Maintenance <b>tonight</b>',
+      endsAt: Date.now() + 3_600_000,
+      reason: 'Planned work',
+    });
+    expect(banner.statusCode).toBe(200);
+    expect((await notice()).banner?.text).toBe('Maintenance <b>tonight</b>');
+    await put('/api/v1/platform/settings/maintenance', {
+      text: '',
+      endsAt: null,
+      reason: 'Done now',
+    });
+    expect((await notice()).banner).toBeNull();
+  });
+
+  it('reports backups and the outbox, and retries failing mail', async () => {
+    server = await startTestServer({ platformAdmins: [ADMIN] });
+    const s = server;
+    const admin = await staffLogin(s, ADMIN);
+    const ops = systemOpsSchema.parse(
+      (
+        await s.app.inject({
+          method: 'GET',
+          url: '/api/v1/platform/system/ops',
+          headers: { cookie: admin },
+        })
+      ).json(),
+    );
+    expect(ops.backups.backup.health).toBe('unknown');
+    const retry = await s.app.inject({
+      method: 'POST',
+      url: '/api/v1/platform/outbox/retry',
+      headers: { cookie: admin },
+      payload: { reason: 'SMTP fixed' },
+    });
+    expect(retry.json()).toEqual({ retried: 0 });
   });
 });

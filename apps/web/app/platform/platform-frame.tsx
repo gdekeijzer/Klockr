@@ -28,6 +28,7 @@ const NAV: readonly NavItem[] = [
   { href: '/platform/abuse', label: 'Abuse', needs: 'platform.read' },
   { href: '/platform/audit', label: 'Audit', needs: 'platform.read' },
   { href: '/platform/system', label: 'System', needs: 'platform.read' },
+  { href: '/platform/settings', label: 'Settings', needs: 'platform.read' },
   { href: '/platform/staff', label: 'Staff', needs: 'platform.staff.manage' },
 ];
 

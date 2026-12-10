@@ -33,6 +33,7 @@ export class PgWorkerHeartbeatStore {
       startedAt: new Date(beat.startedAt),
       beatAt: new Date(beat.beatAt),
       lastCycle: beat.lastCycle,
+      mailTransport: beat.mailTransport ?? null,
     };
     await this.db
       .insert(workerHeartbeats)
@@ -115,6 +116,7 @@ export class PgPlatformStore implements PlatformSupportRepository {
           startedAt: toMs(row.startedAt),
           beatAt: toMs(row.beatAt),
           lastCycle: row.lastCycle,
+          mailTransport: row.mailTransport,
         }
       : null;
   }

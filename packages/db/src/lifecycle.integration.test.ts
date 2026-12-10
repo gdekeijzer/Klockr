@@ -285,21 +285,26 @@ describe('M7 anonymous lifecycle on PostgreSQL', () => {
     const name = `test-worker-${randomUUID().slice(0, 8)}`;
     const beats = new PgWorkerHeartbeatStore(handle.db);
     const far = Date.UTC(2100, 0, 1);
-    await beats.record({ name, version: 'a', startedAt: far, beatAt: far, lastCycle: [] });
-    await beats.record({
-      name,
-      version: 'b',
-      startedAt: far,
-      beatAt: far + 60_000,
-      lastCycle: [{ name: 'housekeeping', ok: true, durationMs: 4 }],
-    });
-    expect(await new PgPlatformStore(handle.db).latestWorkerHeartbeat()).toEqual({
-      name,
-      version: 'b',
-      startedAt: far,
-      beatAt: far + 60_000,
-      lastCycle: [{ name: 'housekeeping', ok: true, durationMs: 4 }],
-    });
-    await handle.pool.query('delete from worker_heartbeats where name = $1', [name]);
+    try {
+      await beats.record({ name, version: 'a', startedAt: far, beatAt: far, lastCycle: [] });
+      await beats.record({
+        name,
+        version: 'b',
+        startedAt: far,
+        beatAt: far + 60_000,
+        lastCycle: [{ name: 'housekeeping', ok: true, durationMs: 4 }],
+        mailTransport: 'smtp',
+      });
+      expect(await new PgPlatformStore(handle.db).latestWorkerHeartbeat()).toEqual({
+        name,
+        version: 'b',
+        startedAt: far,
+        beatAt: far + 60_000,
+        lastCycle: [{ name: 'housekeeping', ok: true, durationMs: 4 }],
+        mailTransport: 'smtp',
+      });
+    } finally {
+      await handle.pool.query('delete from worker_heartbeats where name = $1', [name]);
+    }
   });
 });

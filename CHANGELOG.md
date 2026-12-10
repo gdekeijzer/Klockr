@@ -1,5 +1,18 @@
 # Changelog
 
+## V1.1 slice 11e — 2026-12-10 — System (backups, outbox, warnings) and Settings
+
+- domain: `platform-settings` (`normalizeBannerText`, `activeBanner`, `canCreateShows`, `backupHealth`, backup/restore-test staleness);
+- application: `getSystemOps`, `retryEmails`, `getPlatformSettings`, `updateMaintenanceBanner`, `setAnonymousCreationPaused`, `getPublicNotice`, `guardShowCreation`; warnings `public_url_missing`, `mail_not_sent`; ports `PlatformSettingsRepository`, `SystemOpsRepository`;
+- contracts: settings, system ops, outbox retry, public notice; error code `creation_paused` (503);
+- db: migration `0018_system_settings` (`platform_settings`, `backup_status`, `worker_heartbeats.mail_transport`); `PgSystemStore`;
+- deploy: the ACC/PRD backup service records each backup and restore test in `backup_status`;
+- server: `/api/v1/notice`, `/platform/system/ops`, `/platform/outbox/retry`, `/platform/settings…`; creation gate on `POST /shows` and `/events`;
+- worker: heartbeat carries `MAIL_TRANSPORT`;
+- web: System page (backups, outbox, retry), Settings page, maintenance banner in Show/Event frames;
+- tests: 603 unit/component, 48 PostgreSQL integration, 20 Playwright E2E;
+- docs: V1_1_PLATFORM_ADMIN, ADMIN_PORTAL, API_CONTRACT, DATA_MODEL, SECURITY_MODEL, DEPLOYMENT_UGREEN_ACC.
+
 ## V1.1 slice 11d — 2026-12-10 — abuse signals, audit search and export, retention
 
 - domain: `abuse` (`ABUSE_KINDS`, thresholds, `abuseDay`, `abuseFlags`, `abuseRetentionStart`, `auditActorFamily`, `PLATFORM_AUDIT_RETENTION_MS`);

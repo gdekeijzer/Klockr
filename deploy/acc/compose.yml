@@ -71,9 +71,26 @@ services:
         cat > /usr/local/bin/klockr-backup <<'SCRIPT'
         #!/bin/sh
         set -u
+        # V1.1 slice 11e: record each result for the platform System page. Best effort: before
+        # migration 0018 the table is missing and only a note is printed. Values are psql variables.
+        report() {
+          psql -d "$$DATABASE_URL" -q -v ON_ERROR_STOP=1 -v kind="$$1" -v ok="$$2" -v file="$$3" \
+            -v size="$$4" -v detail="$$5" >/dev/null 2>&1 <<'SQL' || echo "backup status not recorded" >&2
+        insert into backup_status (kind, last_run_at, last_ok, last_success_at, file, size_bytes, detail)
+        values (:'kind', now(), :'ok'::boolean, case when :'ok'::boolean then now() end,
+          nullif(:'file', ''), nullif(:'size', '')::bigint, nullif(:'detail', ''))
+        on conflict (kind) do update set last_run_at = excluded.last_run_at,
+          last_ok = excluded.last_ok,
+          last_success_at = coalesce(excluded.last_success_at, backup_status.last_success_at),
+          file = coalesce(excluded.file, backup_status.file),
+          size_bytes = coalesce(excluded.size_bytes, backup_status.size_bytes),
+          detail = excluded.detail;
+        SQL
+        }
         name="klockr-$$(date +%Y%m%d-%H%M%S).dump"
         part="/backups/.$$name.partial"
         if ! pg_dump -Fc -d "$$DATABASE_URL" -f "$$part" || ! pg_restore --list "$$part" >/dev/null; then
+          report backup false '' '' 'pg_dump or verification failed'
           rm -f "$$part"; echo "backup FAILED: $$name" >&2; exit 1
         fi
         mv "$$part" "/backups/$$name"
@@ -84,13 +101,16 @@ services:
           if pg_restore --no-owner -d "$$test_url" "/backups/$$name" &&
             shows=$$(psql -d "$$test_url" -tAc 'select count(*) from shows'); then
             echo "restore test ok: $$name ($$shows shows)"
+            report restore_test true "$$name" '' "$$shows shows restored"
           else
             echo "restore test FAILED: $$name" >&2
+            report restore_test false "$$name" '' 'restore failed'
             dropdb --if-exists --maintenance-db="$$DATABASE_URL" klockr_restore_test; exit 1
           fi
           dropdb --maintenance-db="$$DATABASE_URL" klockr_restore_test
         fi
         date +%s > /backups/.last-success
+        report backup true "$$name" "$$(stat -c %s "/backups/$$name")" ''
         find /backups -maxdepth 1 -name 'klockr-*.dump' -mtime +"$$((BACKUP_KEEP_DAYS - 1))" -delete
         echo "backup ok: $$name ($$(du -h "/backups/$$name" | cut -f1))"
         SCRIPT

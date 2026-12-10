@@ -6,6 +6,10 @@ import {
   type AbuseSignalRepository,
   type AuditSearchDeps,
   type AuditSearchRepository,
+  type PlatformSettingsRepository,
+  type SettingsDeps,
+  type SystemOpsDeps,
+  type SystemOpsRepository,
   type PlatformStaffRepository,
   type PlatformSupportRepository,
   type SecretBox,
@@ -57,6 +61,8 @@ export interface Persistence {
   readonly scopeAdmin: ScopeAdminRepository;
   /** V1.1 slice 11d: abuse day counters and the platform-wide audit search. */
   readonly signals: AbuseSignalRepository & AuditSearchRepository;
+  /** V1.1 slice 11e: operational switches, backup status and outbox facts. */
+  readonly system: PlatformSettingsRepository & SystemOpsRepository;
 }
 
 /** Everything the HTTP API and realtime layer use. */
@@ -64,7 +70,9 @@ export type ServerServices = SupportDeps &
   AccountAdminDeps &
   ScopeAdminDeps &
   AbuseSignalDeps &
-  AuditSearchDeps & {
+  AuditSearchDeps &
+  SettingsDeps &
+  SystemOpsDeps & {
     /** V1.1 slice 11d: counts abuse signals per hashed client; never fails a request. */
     readonly abuseRecorder: AbuseRecorder;
   };
@@ -96,6 +104,7 @@ export function createServices(options: {
     accountAdmin,
     scopeAdmin,
     signals,
+    system,
   } = options.persistence;
   const tokens = new NodeTokenService();
   return {
@@ -125,6 +134,8 @@ export function createServices(options: {
     scopeAdmin,
     abuse: signals,
     auditSearch: signals,
+    settings: system,
+    systemOps: system,
     abuseRecorder: createAbuseRecorder(
       { abuse: signals, tokens, clock: options.clock },
       options.onSignalError,

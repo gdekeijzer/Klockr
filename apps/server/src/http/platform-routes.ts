@@ -13,6 +13,11 @@ import {
   listPlatformAudit,
   exportAudit,
   getAbuseSignals,
+  getPlatformSettings,
+  getSystemOps,
+  retryEmails,
+  setAnonymousCreationPaused,
+  updateMaintenanceBanner,
   searchAudit,
   listStaff,
   regenerateRecoveryCodes,
@@ -51,6 +56,9 @@ import {
   deleteAccountRequestSchema,
   platformAccessQuerySchema,
   platformAuditSearchQuerySchema,
+  retryEmailsRequestSchema,
+  setAnonymousCreationRequestSchema,
+  updateMaintenanceRequestSchema,
   platformScopesQuerySchema,
   revokeAllRequestSchema,
   transferOwnershipRequestSchema,
@@ -560,6 +568,49 @@ export function registerPlatformRoutes(app: FastifyInstance, options: ApiOptions
       services,
     );
     return result.ok ? { ok: true } : fail(reply, result.error);
+  });
+
+  // --- V1.1 slice 11e: System (backups, outbox) and Settings ---------------------------------
+
+  app.get('/api/v1/platform/system/ops', async (request, reply) => {
+    const admin = await staffOf(request, reply);
+    if (!admin) return reply;
+    const result = await getSystemOps(admin, services);
+    return result.ok ? result.value : fail(reply, result.error);
+  });
+
+  app.post('/api/v1/platform/outbox/retry', async (request, reply) => {
+    const body = retryEmailsRequestSchema.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    const admin = await staffOf(request, reply);
+    if (!admin) return reply;
+    const result = await retryEmails(admin, body.data, services);
+    return result.ok ? result.value : fail(reply, result.error);
+  });
+
+  app.get('/api/v1/platform/settings', async (request, reply) => {
+    const admin = await staffOf(request, reply);
+    if (!admin) return reply;
+    const result = await getPlatformSettings(admin, services);
+    return result.ok ? result.value : fail(reply, result.error);
+  });
+
+  app.put('/api/v1/platform/settings/maintenance', async (request, reply) => {
+    const body = updateMaintenanceRequestSchema.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    const admin = await staffOf(request, reply);
+    if (!admin) return reply;
+    const result = await updateMaintenanceBanner(admin, body.data, services);
+    return result.ok ? result.value : fail(reply, result.error);
+  });
+
+  app.put('/api/v1/platform/settings/anonymous-creation', async (request, reply) => {
+    const body = setAnonymousCreationRequestSchema.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    const admin = await staffOf(request, reply);
+    if (!admin) return reply;
+    const result = await setAnonymousCreationPaused(admin, body.data, services);
+    return result.ok ? result.value : fail(reply, result.error);
   });
 
   // --- V1.1 slice 11d: abuse signals and audit search ---------------------------------------

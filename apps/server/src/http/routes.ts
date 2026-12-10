@@ -1,5 +1,7 @@
 import {
   createQuickTimer,
+  getPublicNotice,
+  guardShowCreation,
   createScopedBoardShare,
   executeShowCommand,
   previewBoard,
@@ -33,6 +35,7 @@ import {
   hasBearer,
   managementFromRequest,
   ownerCookieName,
+  sessionFromCookies,
   showPrincipalFromRequest,
 } from './auth';
 import { registerAccountRoutes } from './account-routes';
@@ -76,12 +79,21 @@ export function badRequest(reply: FastifyReply, issues: z.ZodError) {
 export function registerApiRoutes(app: FastifyInstance, options: ApiOptions): void {
   const { services } = options;
 
+  /** V1.1 slice 11e: public — the maintenance banner and whether anonymous creation is paused. */
+  app.get('/api/v1/notice', async () => getPublicNotice(services));
+
   app.post(
     '/api/v1/shows',
     { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
     async (request, reply) => {
       const body = createQuickTimerRequestSchema.safeParse(request.body);
       if (!body.success) return badRequest(reply, body.error);
+      // V1.1 slice 11e: "pause anonymous creation" — signed-in requesters may still create.
+      const signedIn = (await sessionFromCookies(request.cookies, services)) !== null;
+      const allowed = await guardShowCreation(signedIn, services);
+      if (!allowed.ok) {
+        return reply.code(httpStatusOf(allowed.error)).send(errorBody(allowed.error));
+      }
       const created = await createQuickTimer(body.data, services);
       if (!created.ok)
         return reply.code(httpStatusOf(created.error)).send(errorBody(created.error));

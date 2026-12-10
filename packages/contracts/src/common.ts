@@ -56,6 +56,8 @@ export const errorCodeSchema = z.enum([
   'not_configured',
   /** V1.1: the action needs a fresh second-factor confirmation (platform step-up). */
   'step_up_required',
+  /** V1.1 slice 11e: creating without an account is paused (abuse emergency); sign in to create. */
+  'creation_paused',
   'revision_conflict',
   'invalid_transition',
   'idempotency_conflict',

@@ -6,6 +6,7 @@ import {
   PgAccountAdminStore,
   PgScopeAdminStore,
   PgAbuseAuditStore,
+  PgSystemStore,
   PgPlatformStaffStore,
   PgPlatformStore,
   PgShowStore,
@@ -57,6 +58,7 @@ const services = createServices({
     accountAdmin: new PgAccountAdminStore(database.db),
     scopeAdmin: new PgScopeAdminStore(database.db),
     signals: new PgAbuseAuditStore(database.db),
+    system: new PgSystemStore(database.db),
   },
   onSignalError: (error) => {
     logSignalError(error);

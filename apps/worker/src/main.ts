@@ -56,6 +56,8 @@ async function heartbeat(
       startedAt,
       beatAt,
       lastCycle: reports,
+      // V1.1 slice 11e: lets the System page warn when HTTPS environments do not send mail.
+      mailTransport: config.MAIL_TRANSPORT,
     });
   } catch (error) {
     logger.error({ err: error }, 'heartbeat failed');

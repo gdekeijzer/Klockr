@@ -3,6 +3,7 @@ import {
   InMemoryIdempotencyStore,
   InMemoryLifecycle,
   InMemorySignals,
+  InMemorySystem,
   InMemoryStore,
 } from '@klockr/application/testing';
 import {
@@ -47,6 +48,7 @@ export async function startTestServer(
     accountAdmin: store,
     scopeAdmin: store,
     signals: new InMemorySignals(store),
+    system: new InMemorySystem(store),
   };
   const hub = new RealtimeHub(clock);
   const services = createServices({

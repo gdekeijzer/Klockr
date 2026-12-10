@@ -265,7 +265,16 @@ export const systemHealthSchema = z.object({
    * V1.1 configuration warnings: `bootstrap_list_set` (KLOCKR_PLATFORM_ADMINS still set while an
    * Owner exists), `secret_key_missing` (no KLOCKR_SECRET_KEY: staff cannot enrol).
    */
-  warnings: z.array(z.enum(['bootstrap_list_set', 'secret_key_missing'])),
+  warnings: z.array(
+    z.enum([
+      'bootstrap_list_set',
+      'secret_key_missing',
+      /** V1.1 slice 11e: no KLOCKR_PUBLIC_URL, so e-mails cannot carry links. */
+      'public_url_missing',
+      /** V1.1 slice 11e: served over HTTPS but the worker does not send mail over SMTP. */
+      'mail_not_sent',
+    ]),
+  ),
   worker: z
     .object({
       version: z.string(),
@@ -604,3 +613,79 @@ export const platformAuditSearchResponseSchema = z.object({
   total: z.number().int(),
 });
 export type PlatformAuditSearchResponse = z.infer<typeof platformAuditSearchResponseSchema>;
+
+// --- V1.1 slice 11e: System (backups, outbox) and Settings (operational switches) ---------------
+
+export const maintenanceBannerSchema = z.object({
+  text: z.string(),
+  endsAt: epochMsSchema.nullable(),
+});
+const settingChangeSchema = z.object({ at: epochMsSchema, by: z.string() }).nullable();
+
+/** GET /api/v1/platform/settings */
+export const platformSettingsSchema = z.object({
+  maintenance: maintenanceBannerSchema.nullable(),
+  anonymousCreationPaused: z.boolean(),
+  changed: z.object({ maintenance: settingChangeSchema, anonymousCreation: settingChangeSchema }),
+});
+export type PlatformSettingsDto = z.infer<typeof platformSettingsSchema>;
+
+/** PUT /api/v1/platform/settings/maintenance — empty text clears the banner. */
+export const updateMaintenanceRequestSchema = z.object({
+  text: z.string().max(400),
+  endsAt: epochMsSchema.nullable(),
+  reason: z.string().trim().min(5).max(200),
+});
+
+/** PUT /api/v1/platform/settings/anonymous-creation */
+export const setAnonymousCreationRequestSchema = z.object({
+  paused: z.boolean(),
+  reason: z.string().trim().min(5).max(200),
+});
+
+/** GET /api/v1/notice — public: the active banner and whether anonymous creation is paused. */
+export const publicNoticeSchema = z.object({
+  banner: maintenanceBannerSchema.nullable(),
+  anonymousCreationPaused: z.boolean(),
+});
+export type PublicNotice = z.infer<typeof publicNoticeSchema>;
+
+export const backupHealthSchema = z.enum(['ok', 'failed', 'stale', 'unknown']);
+export const backupStatusSchema = z.object({
+  health: backupHealthSchema,
+  lastRunAt: epochMsSchema.nullable(),
+  lastOk: z.boolean().nullable(),
+  lastSuccessAt: epochMsSchema.nullable(),
+  file: z.string().nullable(),
+  sizeBytes: z.number().int().nullable(),
+  detail: z.string().nullable(),
+});
+export const outboxProblemSchema = z.object({
+  id: idSchema,
+  recipient: z.string(),
+  subject: z.string(),
+  attempts: z.number().int(),
+  lastError: z.string().nullable(),
+  createdAt: epochMsSchema,
+  nextAttemptAt: epochMsSchema,
+  /** Given up after the last attempt: the body (possibly a sign-in secret) is erased. */
+  givenUp: z.boolean(),
+});
+/** GET /api/v1/platform/system/ops */
+export const systemOpsSchema = z.object({
+  backups: z.object({ backup: backupStatusSchema, restoreTest: backupStatusSchema }),
+  outbox: z.object({
+    queued: z.number().int(),
+    retrying: z.number().int(),
+    givenUp24h: z.number().int(),
+    sent24h: z.number().int(),
+    problems: z.array(outboxProblemSchema),
+  }),
+});
+export type SystemOpsDto = z.infer<typeof systemOpsSchema>;
+
+/** POST /api/v1/platform/outbox/retry — one message or every message still being retried. */
+export const retryEmailsRequestSchema = z.object({
+  emailId: idSchema.optional(),
+  reason: z.string().trim().min(5).max(200),
+});

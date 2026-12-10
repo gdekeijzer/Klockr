@@ -390,6 +390,16 @@ export async function getSystemHealth(
     warnings.push('bootstrap_list_set');
   }
   if (!deps.secretBox) warnings.push('secret_key_missing');
+  // V1.1 slice 11e: links in e-mails need the public origin; behind HTTPS (ACC/PRD) mail that
+  // is only logged or not sent at all means nobody receives sign-in links.
+  if (!deps.publicUrl) warnings.push('public_url_missing');
+  if (
+    beat?.mailTransport &&
+    beat.mailTransport !== 'smtp' &&
+    deps.publicUrl?.startsWith('https://') === true
+  ) {
+    warnings.push('mail_not_sent');
+  }
   return ok({
     now,
     ...server,

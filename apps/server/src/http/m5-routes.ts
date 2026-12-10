@@ -1,4 +1,5 @@
 import {
+  guardShowCreation,
   attachShowToEvent,
   claimPairing,
   createEvent,
@@ -39,6 +40,7 @@ import {
   eventOwnerFromRequest,
   managementFromRequest,
   ownerCookieName,
+  sessionFromCookies,
 } from './auth';
 import { errorBody, httpStatusOf, unauthenticated } from './errors';
 import { badRequest, setOwnerCookie, type ApiOptions } from './routes';
@@ -87,6 +89,10 @@ export function registerM5Routes(app: FastifyInstance, options: ApiOptions): voi
     async (request, reply) => {
       const body = createEventRequestSchema.safeParse(request.body);
       if (!body.success) return badRequest(reply, body.error);
+      // V1.1 slice 11e: "pause anonymous creation" — signed-in requesters may still create.
+      const signedIn = (await sessionFromCookies(request.cookies, services)) !== null;
+      const allowed = await guardShowCreation(signedIn, services);
+      if (!allowed.ok) return fail(reply, allowed.error);
       const created = await createEvent(body.data, services);
       if (!created.ok) return fail(reply, created.error);
       void services.abuseRecorder.record(

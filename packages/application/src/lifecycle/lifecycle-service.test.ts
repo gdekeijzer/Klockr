@@ -199,7 +199,7 @@ describe('M7 support: system health', () => {
     clock.set(T0 + WORKER_STALE_MS);
     const ok = await getSystemHealth(admin, server, deps);
     expect(ok.ok && ok.value.worker?.status).toBe('ok');
-    expect(ok.ok && ok.value.warnings).toEqual(['secret_key_missing']);
+    expect(ok.ok && ok.value.warnings).toEqual(['secret_key_missing', 'public_url_missing']);
     clock.set(T0 + WORKER_STALE_MS + 1);
     const stale = await getSystemHealth(admin, server, deps);
     expect(stale.ok && stale.value.worker?.status).toBe('stale');

@@ -6,6 +6,9 @@ import type {
   AccountSession,
   ActorRef,
   AuditActorFamily,
+  BackupStatus,
+  MaintenanceBanner,
+  PlatformSettings,
   MagicLinkChallenge,
   MemberInvitation,
   BoardId,
@@ -548,6 +551,8 @@ export interface WorkerHeartbeat {
     readonly ok: boolean;
     readonly durationMs: number;
   }[];
+  /** V1.1 slice 11e: the worker's mail transport (`smtp`, `log`, `disabled`); null when unknown. */
+  readonly mailTransport?: string | null;
 }
 
 /** Read models for the support portal. Metadata only: never secrets or token hashes. */
@@ -1000,4 +1005,69 @@ export interface AuditSearchRepository {
   ): Promise<{ readonly rows: readonly AuditSearchRow[]; readonly total: number }>;
   /** Decision D8: delete platform audit records older than `before`. */
   purgePlatformAuditBefore(before: EpochMs): Promise<number>;
+}
+
+// --- V1.1 slice 11e: operational switches, backups and the e-mail outbox ------------------------
+
+export interface SettingChange {
+  readonly at: EpochMs;
+  /** Staff e-mail. */
+  readonly by: string;
+}
+
+export interface StoredPlatformSettings extends PlatformSettings {
+  readonly changed: {
+    readonly maintenance: SettingChange | null;
+    readonly anonymousCreation: SettingChange | null;
+  };
+}
+
+/** The two operational switches (§5.9). Every change carries its platform audit record (one tx). */
+export interface PlatformSettingsRepository {
+  loadSettings(): Promise<StoredPlatformSettings>;
+  saveMaintenance(
+    banner: MaintenanceBanner | null,
+    change: SettingChange,
+    audit: PlatformAuditRecord,
+  ): Promise<void>;
+  saveAnonymousCreationPaused(
+    paused: boolean,
+    change: SettingChange,
+    audit: PlatformAuditRecord,
+  ): Promise<void>;
+}
+
+export interface OutboxSummary {
+  /** Waiting for a first attempt. */
+  readonly queued: number;
+  /** Failed at least once, still being retried. */
+  readonly retrying: number;
+  /** Given up in the last 24 hours. */
+  readonly givenUp24h: number;
+  readonly sent24h: number;
+}
+
+export interface OutboxProblemRow {
+  readonly id: string;
+  readonly recipient: string;
+  readonly subject: string;
+  readonly attempts: number;
+  readonly lastError: string | null;
+  readonly createdAt: EpochMs;
+  readonly nextAttemptAt: EpochMs;
+  readonly givenUp: boolean;
+}
+
+/** Operational facts for the System page (§5.8). */
+export interface SystemOpsRepository {
+  /** Written by the backup service (one row per kind); empty when it never reported. */
+  backupStatus(): Promise<readonly BackupStatus[]>;
+  outboxSummary(now: EpochMs): Promise<OutboxSummary>;
+  /** Undelivered messages that failed at least once (retrying or given up), newest first. */
+  outboxProblems(limit: number): Promise<readonly OutboxProblemRow[]>;
+  /**
+   * Make retrying messages due now (one, or all when `id` is null). Given-up messages cannot be
+   * retried: their body was erased. Returns the number of messages made due.
+   */
+  retryEmails(id: string | null, now: EpochMs, audit: PlatformAuditRecord): Promise<number>;
 }

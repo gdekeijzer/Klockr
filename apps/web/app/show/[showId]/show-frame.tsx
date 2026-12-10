@@ -10,6 +10,7 @@ import {
   OfflineBanner,
   chromeStyles,
 } from '../../../components/chrome/AppHeader';
+import { MaintenanceBanner } from '../../../components/chrome/MaintenanceBanner';
 import { connectionChip } from '../../../components/connection';
 import { accessChip, can, viewAllowed, type ManagementView } from '../../../lib/access';
 import type { ShowRealtime } from '../../../lib/use-realtime';
@@ -129,6 +130,7 @@ export function ShowFrame(props: {
         clock={new Date(now).toLocaleTimeString([], { hour12: false })}
       />
 
+      <MaintenanceBanner />
       {!live && rt.status !== 'connecting' && (
         <OfflineBanner>
           <strong>Connection to the KLOCKR server lost.</strong> Controls are disabled until the

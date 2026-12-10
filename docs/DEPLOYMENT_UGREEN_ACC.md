@@ -243,3 +243,12 @@ No configuration change.
 1. Pull and redeploy. `migrate` applies `0017_abuse_audit` (two new tables, five indexes on the audit tables; on a large audit trail the index build takes a moment).
 2. Check: the rail has **Abuse**; the **Audit** page searches and exports CSV; a Quick Timer created from a browser shows up as one count under today's busiest clients.
 3. The worker runs a new job `signal-retention` (visible in System → worker cycle).
+
+## Upgrading ACC to V1.1 slice 11e (System, Settings)
+
+No new environment variable, but the **backup service's script changed** in `deploy/acc/compose.yml`: it now writes each result to `backup_status`.
+
+1. Copy the new `backup` service block (or the whole file) from `deploy/acc/compose.yml` into the UGREEN Docker Composer project, then pull and redeploy. `migrate` applies `0018_system_settings` (two new tables, one column on `worker_heartbeats`).
+2. Run a backup with restore test once so the page has data: `docker compose exec backup klockr-backup --restore-test`.
+3. Check: **System** shows the daily backup and the restore test as OK, plus the e-mail outbox; **Settings** shows the maintenance banner and anonymous creation (Open). Setting a banner shows it at the top of an Operator view after a reload; remove it again.
+4. If System shows "mail not sent": the worker's `MAIL_TRANSPORT` is not `smtp` while ACC runs on HTTPS.

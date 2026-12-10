@@ -1,4 +1,13 @@
-import { integer, jsonb, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  boolean,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+} from 'drizzle-orm/pg-core';
 
 /**
  * Infrastructure-only table that proves the migration toolchain in M0.
@@ -22,6 +31,8 @@ export const workerHeartbeats = pgTable('worker_heartbeats', {
   lastCycle: jsonb('last_cycle')
     .$type<readonly { name: string; ok: boolean; durationMs: number }[]>()
     .notNull(),
+  /** V1.1 slice 11e: the worker's MAIL_TRANSPORT (smtp/log/disabled), for the System warnings. */
+  mailTransport: text('mail_transport'),
 });
 
 /**
@@ -47,3 +58,28 @@ export const abuseCounters = pgTable(
   },
   (t) => [primaryKey({ columns: [t.day, t.clientHash, t.kind] })],
 );
+
+/**
+ * V1.1 slice 11e (§5.9): the operational switches, one row per key (`maintenance`,
+ * `anonymous_creation`). Value shapes are owned by the store; every change is audited.
+ */
+export const platformSettings = pgTable('platform_settings', {
+  key: text('key').primaryKey(),
+  value: jsonb('value').$type<Record<string, unknown>>().notNull(),
+  updatedBy: text('updated_by').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date', precision: 3 }).notNull(),
+});
+
+/**
+ * V1.1 slice 11e (§5.8): the last result per kind (`backup`, `restore_test`), written by the
+ * backup service with psql after every run. Read-only for the application.
+ */
+export const backupStatus = pgTable('backup_status', {
+  kind: text('kind').primaryKey(),
+  lastRunAt: timestamp('last_run_at', { withTimezone: true, mode: 'date', precision: 3 }).notNull(),
+  lastOk: boolean('last_ok').notNull(),
+  lastSuccessAt: timestamp('last_success_at', { withTimezone: true, mode: 'date', precision: 3 }),
+  file: text('file'),
+  sizeBytes: bigint('size_bytes', { mode: 'number' }),
+  detail: text('detail'),
+});

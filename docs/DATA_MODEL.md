@@ -228,6 +228,14 @@ Additive.
 - Loaders (`getShow`, `loadShowAggregate`, `loadEvent`) and credential lookups (`findByTokenHash`, `findDeviceByCredentialHash`) ignore soft-deleted scopes.
 - Platform audit records may have no admin (`admin_account_id` null, `admin_email = 'system:worker'`) for automatic cleanup.
 
+## Implemented in V1.1 — slice 11e (migration `0018_system_settings`)
+
+- `platform_settings` (key PK, value jsonb, updated_by, updated_at): keys `maintenance` (`{ text, endsAt }` or `{}`) and `anonymous_creation` (`{ paused }`).
+- `backup_status` (kind PK `backup` | `restore_test`, last_run_at, last_ok, last_success_at, file, size_bytes, detail): written only by the backup service (psql upsert); a failed run keeps the last success, file and size.
+- `worker_heartbeats.mail_transport` (nullable): the worker's `MAIL_TRANSPORT`.
+
+Additive.
+
 ## Implemented in V1.1 — slice 11d (migration `0017_abuse_audit`)
 
 - `abuse_salts` (day `YYYY-MM-DD` PK, random salt, created_at): one per UTC day; deleted by the worker once the day is over.

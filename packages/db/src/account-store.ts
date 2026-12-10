@@ -47,7 +47,9 @@ const toMs = (d: Date): EpochMs => d.getTime();
 const toMsOrNull = (d: Date | null): EpochMs | null => (d === null ? null : d.getTime());
 
 /** Retry schedule of a failed e-mail: 1, 5, 25, 125 minutes; then give up. */
-const MAX_ATTEMPTS = 5;
+/** Delivery attempts before a message is given up (and its body erased). */
+export const MAX_EMAIL_ATTEMPTS = 5;
+const MAX_ATTEMPTS = MAX_EMAIL_ATTEMPTS;
 const retryDelayMs = (attempts: number): number => 60_000 * 5 ** Math.max(0, attempts - 1);
 
 class Conflict extends Error {}
