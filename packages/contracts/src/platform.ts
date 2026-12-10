@@ -509,3 +509,98 @@ export const deleteAccountRequestSchema = z.object({
   /** One decision per Show/Event the Account owns alone. */
   plan: z.array(accountDeletionPlanItemSchema).max(500),
 });
+
+// --- V1.1 slice 11d: abuse signals and audit search -------------------------------------------
+
+/** Mirrors `ABUSE_KINDS` in @klockr/domain. */
+export const abuseKindSchema = z.enum([
+  'anonymous_show',
+  'anonymous_event',
+  'rate_limited',
+  'handshake_rejected',
+  'magic_link',
+  'sign_in_failed',
+]);
+export type AbuseKindDto = z.infer<typeof abuseKindSchema>;
+const abuseCountsSchema = z.partialRecord(abuseKindSchema, z.number().int());
+
+/** One client on one UTC day; `client` is a short form of the day-salted hash (no address). */
+export const abuseClientDaySchema = z.object({
+  day: z.string(),
+  client: z.string(),
+  counts: abuseCountsSchema,
+  flags: z.array(abuseKindSchema),
+});
+export const abuseAccountSchema = z.object({
+  accountId: idSchema,
+  email: z.string(),
+  blockedAt: epochMsSchema.nullable(),
+  /** Shows/Events the Account created or claimed in the period. */
+  last24h: z.number().int(),
+  last7d: z.number().int(),
+  flagged: z.boolean(),
+});
+export const abuseEmailSchema = z.object({
+  email: z.string(),
+  /** Sign-in links requested in the last 24 hours. */
+  requests: z.number().int(),
+  accountId: idSchema.nullable(),
+  blockedAt: epochMsSchema.nullable(),
+  flagged: z.boolean(),
+});
+/** GET /api/v1/platform/abuse */
+export const platformAbuseResponseSchema = z.object({
+  thresholds: z.object({
+    perClientDay: abuseCountsSchema,
+    magicLinksPerEmail24h: z.number().int(),
+    accountCreations7d: z.number().int(),
+  }),
+  /** Totals per UTC day (oldest first), 14 days. */
+  days: z.array(z.object({ day: z.string(), counts: abuseCountsSchema })),
+  /** Busiest client-days (flagged first). */
+  clients: z.array(abuseClientDaySchema),
+  accounts: z.array(abuseAccountSchema),
+  emails: z.array(abuseEmailSchema),
+});
+export type PlatformAbuseResponse = z.infer<typeof platformAbuseResponseSchema>;
+
+export const auditActorFamilySchema = z.enum(['staff', 'account', 'system', 'other']);
+
+/** GET /api/v1/platform/audit/search (and /export with the same filters, as CSV). */
+export const platformAuditSearchQuerySchema = z.object({
+  source: z.enum(['all', 'platform', 'scope']).default('all'),
+  actor: z.union([auditActorFamilySchema, z.literal('all')]).default('all'),
+  /** Actor e-mail or id, target id, or Show/Event id or title (contains, case-insensitive). */
+  query: z.string().trim().max(254).default(''),
+  /** Action prefix, e.g. `support.` or `timer.start`. */
+  action: z.string().trim().max(100).default(''),
+  from: z.coerce.number().int().min(0).optional(),
+  to: z.coerce.number().int().min(0).optional(),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+});
+export type PlatformAuditSearchQuery = z.infer<typeof platformAuditSearchQuerySchema>;
+
+export const auditSearchRowSchema = z.object({
+  source: z.enum(['platform', 'scope']),
+  id: idSchema,
+  at: epochMsSchema,
+  actor: z.object({
+    family: auditActorFamilySchema,
+    kind: z.string(),
+    id: z.string().nullable(),
+    /** E-mail of a staff member or Account, when known. */
+    label: z.string().nullable(),
+    /** Staff e-mail when the action was taken while impersonating. */
+    impersonatedBy: z.string().nullable(),
+  }),
+  action: z.string(),
+  target: z.object({ kind: z.string(), id: z.string() }),
+  scope: z.object({ kind: scopeKindSchema, id: idSchema, title: z.string().nullable() }).nullable(),
+  details: z.record(z.string(), z.unknown()),
+});
+export type AuditSearchRowDto = z.infer<typeof auditSearchRowSchema>;
+export const platformAuditSearchResponseSchema = z.object({
+  rows: z.array(auditSearchRowSchema),
+  total: z.number().int(),
+});
+export type PlatformAuditSearchResponse = z.infer<typeof platformAuditSearchResponseSchema>;

@@ -170,6 +170,13 @@ Anonymous cleanup verifies expiry, active-use protection and grace/safety policy
 - A persistent `SUPPORT · IMPERSONATING` banner names the target, the admin and the end time on every page.
 - Support inspection never returns secrets or token hashes; viewing a Show is itself audited.
 
+## Implemented in V1.1 — slice 11d (abuse signals, audit search)
+
+- Abuse counters never store an address: `sha256(daySalt:address)` with a random salt per UTC day that the worker deletes after the day, so stored hashes cannot be reversed or linked across days. Counters are kept 14 days. Signals never block anything by themselves (D7).
+- Counter writes are fire-and-forget: a database problem is logged and never fails or delays the request (rate-limit refusals, handshakes, sign-in, Quick Timer creation).
+- The audit search and CSV export are `platform.read`; the export is audited with its filters, capped at 10,000 rows, rate limited, and neutralises spreadsheet formulas (CSV injection). Audit details hold no secrets.
+- Retention: platform audit two years, scoped audit with its scope (D8).
+
 ## Implemented in V1.1 — slice 11c (Shows/Events, access, account deletion)
 
 - Soft delete, ownership transfer and account deletion/restore need a fresh second factor; bulk revoke and single revokes need `platform.access.revoke`. Every action carries a reason and lands in the platform audit (and, for transfers and revocations, in the scope's own audit with actor `platform_admin`).

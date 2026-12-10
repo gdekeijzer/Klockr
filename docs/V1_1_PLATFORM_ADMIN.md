@@ -1,6 +1,6 @@
 # V1.1 — Platform Admin & Support Portal (design)
 
-Status: **Accepted design** (decisions D1–D10 taken 2026-12-09). Slices **11a, 11b and 11c implemented** (2026-12-10); 11d–11f open. Decisions are tracked in §10 and OPEN_QUESTIONS #51–#60 (D1–D9 = #52–#60, D10 = #54/#51); the login/roles decision is recorded in `docs/adr/ADR-0014-platform-staff-login-roles.md`.
+Status: **Accepted design** (decisions D1–D10 taken 2026-12-09). Slices **11a–11d implemented** (2026-12-10); 11e–11f open. Decisions are tracked in §10 and OPEN_QUESTIONS #51–#60 (D1–D9 = #52–#60, D10 = #54/#51); the login/roles decision is recorded in `docs/adr/ADR-0014-platform-staff-login-roles.md`.
 
 Builds on: `docs/ADMIN_PORTAL.md` (principles, what V1 delivered), `docs/SECURITY_MODEL.md` (platform support), ADR-0007 (grant families), ADR-0012 (accounts, V1 admin bootstrap), ADR-0013 (lifecycle). Product source: `FUNCTIONAL_DESIGN.md` §45 ("De precieze invulling wordt later ontworpen" — this document is that design).
 
@@ -91,9 +91,13 @@ Signals, not automation:
 
 Client identity is the `CF-Connecting-IP` **hashed with a rotating daily salt** (no raw IP stored), counters kept 14 days. Actions available from a signal: block the account, revoke its access, flip the emergency switch "pause anonymous creation" (§5.9).
 
+**As implemented (11d):** the salt is random per UTC day and stored in `abuse_salts`; the worker deletes it once the day is over, after which that day's hashes match no address any more. Consequence: a client can only be followed **within one day** — per-client tops are per day, not "7 days"; per-account tops are over 24 h and 7 days. Counted kinds: anonymous Shows, anonymous Events, rate-limited requests (429), refused realtime handshakes, sign-in links requested, failed sign-ins. Sign-in link floods per e-mail address come from the magic-link records (24 h). Thresholds that mark a signal (per client per day: 30 anonymous Shows, 10 anonymous Events, 100 rate limited, 500 handshakes refused, 20 sign-in links, 20 failed sign-ins; 10 links per address in 24 h; 50 Shows/Events per account in 7 days) only colour the view and raise a dashboard item — nothing is blocked automatically. Recording never fails or slows the request that caused it. "Pause anonymous creation" arrives with 11e; until then act from the account page.
+
 ### 5.7 Audit
 
 Search the platform audit trail and per-scope audit together: filters on actor (staff, account, system), target, action, period; impersonated actions marked; CSV export of a filtered result (no secrets). Retention per §10 decision D8.
+
+**As implemented (11d):** filters source (platform / Shows & Events), actor family (staff, accounts, system, other = links, shares, Devices, API credentials), text (actor e-mail/id, target id, Show/Event id or title), action prefix, period; 50 per page. CSV export of at most 10,000 records, cells that would start a spreadsheet formula are prefixed with `'`; every export is itself audited (`support.audit.export` with its filters). Retention job: platform audit older than two years is deleted; a scope's own audit lives as long as the scope and is purged with it (which already lies 30 days after its soft delete).
 
 ### 5.8 System
 
@@ -143,7 +147,7 @@ All migrations additive; the worker gets purge jobs for deleted accounts and abu
 | **11a** ✓ | Staff model, roles/capabilities, TOTP + recovery codes, platform session, step-up, bootstrap, Staff page |
 | **11b** ✓ | Portal shell (rail, V2 chrome), Dashboard, Accounts list/detail and account actions (sign out everywhere, block/unblock, e-mail change, impersonate) |
 | **11c** ✓ | Shows/Events search + detail, ownership transfer, manual soft-delete/restore, **account deletion** (moved from 11b: it needs transfer and soft-delete per owned scope), Devices & access view, bulk revoke |
-| **11d**  | Abuse signals, audit search/export, retention job                                             |
+| **11d** ✓ | Abuse signals, audit search/export, retention job                                             |
 | **11e**  | System (backups, outbox, warnings), Settings (maintenance banner, pause anonymous creation)   |
 | **11f**  | "MVP details" from V1.0 (§11), security review, E2E/a11y, docs                                |
 

@@ -15,6 +15,8 @@ import {
   platformAccessResponseSchema,
   platformScopeDetailSchema,
   platformScopesResponseSchema,
+  platformAbuseResponseSchema,
+  platformAuditSearchResponseSchema,
 } from '@klockr/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { base32Decode, hotp } from '../infra/totp';
@@ -677,5 +679,77 @@ describe('V1.1 slice 11c: Shows/Events, access and account deletion HTTP API', (
       reason: 'Mistake 9 9',
     });
     expect(restored.statusCode).toBe(200);
+  });
+});
+
+describe('V1.1 slice 11d: abuse signals and audit search HTTP API', () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('counts per hashed client, shows signals to staff only, searches and exports the audit', async () => {
+    server = await startTestServer({ platformAdmins: [ADMIN] });
+    const s = server;
+    const client = { 'cf-connecting-ip': '203.0.113.9' };
+    for (let i = 0; i < 2; i++) {
+      await s.app.inject({
+        method: 'POST',
+        url: '/api/v1/shows',
+        headers: client,
+        payload: { durationMs: 300_000 },
+      });
+    }
+    await s.app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/verify',
+      headers: client,
+      payload: { token: 'kml_not-a-real-token' },
+    });
+    // The sign-in link endpoint allows five per minute per client: the sixth is refused.
+    for (let i = 0; i < 6; i++) {
+      await s.app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/magic-link',
+        headers: client,
+        payload: { email: `probe${String(i)}@example.com` },
+      });
+    }
+    await settle();
+
+    expect((await s.app.inject({ method: 'GET', url: '/api/v1/platform/abuse' })).statusCode).toBe(
+      401,
+    );
+    const admin = await staffLogin(s, ADMIN);
+    const call = (url: string) => s.app.inject({ method: 'GET', url, headers: { cookie: admin } });
+    const res = await call('/api/v1/platform/abuse');
+    expect(res.body).not.toContain('203.0.113.9');
+    const abuse = platformAbuseResponseSchema.parse(res.json());
+    const row = abuse.clients.find((c) => c.counts.anonymous_show === 2);
+    expect(row).toMatchObject({
+      counts: { anonymous_show: 2, sign_in_failed: 1, magic_link: 5, rate_limited: 1 },
+      flags: [],
+    });
+    expect(abuse.emails.map((e) => e.email)).toContain('probe0@example.com');
+
+    // Audit search: a staff view of the Show and the Show's own trail, found by its id.
+    const { showId } = await createShow(s);
+    await call(`/api/v1/platform/scopes/show/${showId}`);
+    const found = platformAuditSearchResponseSchema.parse(
+      (await call(`/api/v1/platform/audit/search?query=${showId}`)).json(),
+    );
+    expect(found.rows[0]).toMatchObject({
+      source: 'platform',
+      action: 'support.scope.view',
+      actor: { family: 'staff', label: ADMIN },
+    });
+    expect((await call('/api/v1/platform/audit/search?actor=nope')).statusCode).toBe(400);
+
+    const csv = await call(`/api/v1/platform/audit/export?source=platform&query=${showId}`);
+    expect(csv.statusCode).toBe(200);
+    expect(csv.headers['content-type']).toContain('text/csv');
+    expect(csv.headers['content-disposition']).toMatch(/attachment; filename="klockr-audit-/);
+    expect(csv.body.split('\r\n')[0]).toMatch(/^at,source,actor_family/);
+    const exports = platformAuditSearchResponseSchema.parse(
+      (await call('/api/v1/platform/audit/search?action=support.audit.export')).json(),
+    );
+    expect(exports.total).toBe(1);
   });
 });

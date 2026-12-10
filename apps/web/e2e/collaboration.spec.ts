@@ -301,4 +301,26 @@ test('M6/V1.1: staff sets up two-factor sign-in, inspects, impersonates under a 
   await expect(page.getByTestId('support-banner')).toHaveCount(0);
   await expect(page.getByTestId('platform-audit')).toContainText('support.impersonation.end');
   await expect(page.getByTestId('platform-audit')).toContainText('E2E ticket 42');
+
+  // V1.1 slice 11d: the audit search finds the impersonation and the Show's own trail.
+  const nav = page.getByRole('navigation', { name: 'Platform sections' });
+  await nav.getByRole('link', { name: 'Audit' }).click();
+  await page.getByLabel('Search audit').fill(showId);
+  await page.getByLabel('Action').fill('show.');
+  await page.getByRole('button', { name: 'Search' }).click();
+  await expect(
+    page.locator('[data-testid="audit-row"][data-source="scope"]').first(),
+  ).toBeVisible();
+  await page.getByLabel('Search audit').fill('');
+  await page.getByLabel('Action').fill('support.impersonation.start');
+  await page.getByRole('button', { name: 'Search' }).click();
+  await expect(page.getByTestId('audit-row').first()).toContainText('E2E ticket 42');
+  await expect(page.getByRole('link', { name: 'Export CSV' })).toHaveAttribute(
+    'href',
+    /\/api\/v1\/platform\/audit\/export\?.*action=support.impersonation.start/,
+  );
+  // Abuse signals: the page renders the day counters (signals only, no addresses).
+  await nav.getByRole('link', { name: 'Abuse' }).click();
+  await expect(page.getByRole('heading', { name: 'Abuse signals' })).toBeVisible();
+  await expect(page.getByTestId('abuse-clients')).toBeVisible();
 });

@@ -853,7 +853,7 @@ describe('V1.1 slice 11c: Shows/Events administration and account deletion on Po
         id: randomUUID(),
         at: clock.now(),
         adminAccountId: null,
-        adminEmail: 'system',
+        adminEmail: 'system:worker',
         action: 'lifecycle.account.purge',
         target: { kind: 'account', id: jan.account.id },
         details: { reason: 'retention_passed' },

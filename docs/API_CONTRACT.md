@@ -288,3 +288,11 @@ Behind the platform session; every action needs a `reason` (5–200 characters) 
 - `POST /api/v1/platform/accounts/:accountId/delete` `{ reason, plan: [{ kind, id, action: 'delete' } | { kind, id, action: 'transfer', toEmail }] }` (`platform.account.manage`, step-up): one decision per Show/Event the account owns alone (400 otherwise); never oneself or staff.
 - `POST /api/v1/platform/accounts/:accountId/restore` `{ reason }` → `{ memberships, scopes }`.
 - `GET /api/v1/platform/accounts?status=deleted`; account detail gains `account.deletedAt`, `account.purgeAt` and `scopes[].soleOwner`. The lifecycle queue gains `ownership` (saved scopes deleted by staff) and a nullable `expiresAt`.
+
+## Implemented in V1.1 — slice 11d (abuse signals, audit search)
+
+Behind the platform session, `platform.read`.
+
+- `GET /api/v1/platform/abuse` → `{ thresholds: { perClientDay, magicLinksPerEmail24h, accountCreations7d }, days: [{ day, counts }], clients: [{ day, client, counts, flags }], accounts: [{ accountId, email, blockedAt, last24h, last7d, flagged }], emails: [{ email, requests, accountId, blockedAt, flagged }] }`. `client` is the first 12 characters of a day-salted hash; `counts` keys are `anonymous_show`, `anonymous_event`, `rate_limited`, `handshake_rejected`, `magic_link`, `sign_in_failed`. Never an address.
+- `GET /api/v1/platform/audit/search?source=all|platform|scope&actor=all|staff|account|system|other&query=&action=&from=&to=&offset=` → `{ rows: [{ source, id, at, actor: { family, kind, id, label, impersonatedBy }, action, target: { kind, id }, scope: { kind, id, title } | null, details }], total }`, newest first, 50 per page. `action` is a prefix; `from`/`to` epoch ms.
+- `GET /api/v1/platform/audit/export?…same filters…` → `text/csv` attachment (`klockr-audit-YYYY-MM-DD.csv`), at most 10,000 rows, headers `X-Klockr-Rows` / `X-Klockr-Total`; formula-like cells are prefixed with `'`. Audited as `support.audit.export`. Rate limit 10/min.

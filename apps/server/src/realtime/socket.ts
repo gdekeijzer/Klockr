@@ -6,6 +6,7 @@ import {
   getShowStateWithContext,
   readSharedBoard,
   recordDevicePresence,
+  type AbuseRecorder,
   type AccountDeps,
 } from '@klockr/application';
 import {
@@ -67,6 +68,8 @@ export function attachRealtime(
     readonly activity?: Pick<ActivityRecorder, 'connected'>;
     /** M7: connection/rejection counters for the platform System panel. */
     readonly metrics?: ServerMetrics;
+    /** V1.1 slice 11d: refused handshakes count as an abuse signal per hashed client. */
+    readonly abuse?: AbuseRecorder;
   } = {},
 ): KlockrServer {
   const { activity, metrics } = options;
@@ -141,6 +144,10 @@ export function attachRealtime(
       },
       (error: unknown) => {
         const reason = error instanceof Error ? error.message : 'unauthorized';
+        void options.abuse?.record(
+          'handshake_rejected',
+          clientAddress(socket.handshake.headers, socket.handshake.address),
+        );
         metrics?.rejected(
           ['rate_limited', 'invalid_auth', 'unauthorized'].includes(reason) ? reason : 'error',
         );

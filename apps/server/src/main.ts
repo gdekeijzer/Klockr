@@ -5,6 +5,7 @@ import {
   PgLifecycleStore,
   PgAccountAdminStore,
   PgScopeAdminStore,
+  PgAbuseAuditStore,
   PgPlatformStaffStore,
   PgPlatformStore,
   PgShowStore,
@@ -40,6 +41,8 @@ const bootstrapAdmins = parseBootstrapAdmins(config.KLOCKR_PLATFORM_ADMINS);
 const secretBox = config.KLOCKR_SECRET_KEY
   ? new AesGcmSecretBox(parseSecretKey(config.KLOCKR_SECRET_KEY))
   : null;
+// The logger exists only once the app is built; abuse counters are written after that.
+let logSignalError: (error: unknown) => void = () => undefined;
 const services = createServices({
   clock: systemClock,
   events: hub,
@@ -53,6 +56,10 @@ const services = createServices({
     staff: new PgPlatformStaffStore(database.db),
     accountAdmin: new PgAccountAdminStore(database.db),
     scopeAdmin: new PgScopeAdminStore(database.db),
+    signals: new PgAbuseAuditStore(database.db),
+  },
+  onSignalError: (error) => {
+    logSignalError(error);
   },
   publicUrl: config.KLOCKR_PUBLIC_URL ?? null,
   bootstrapAdmins,
@@ -70,6 +77,9 @@ const app = await buildApp({
   secureCookies: config.COOKIE_SECURE,
   checkDatabase: () => pingDatabase(database),
 });
+logSignalError = (error) => {
+  app.log.warn({ err: error }, 'abuse counter not written');
+};
 // M7: open connections protect anonymous Shows/Events from cleanup (sparse activity writes).
 const activity = startActivityHeartbeat(
   () => [...io.of('/').sockets.values()].map((socket) => socket.data.subscription),
@@ -78,7 +88,11 @@ const activity = startActivityHeartbeat(
     app.log.error({ err: error }, 'activity heartbeat failed');
   },
 );
-const io = attachRealtime(app.server, services, hub, app.log, { activity, metrics });
+const io = attachRealtime(app.server, services, hub, app.log, {
+  activity,
+  metrics,
+  abuse: services.abuseRecorder,
+});
 realtimeReady = true;
 
 async function shutdown(signal: string): Promise<void> {

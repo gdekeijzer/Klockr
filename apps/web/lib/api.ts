@@ -1,4 +1,7 @@
 import type {
+  PlatformAbuseResponse,
+  PlatformAuditSearchQuery,
+  PlatformAuditSearchResponse,
   AcceptInvitationResponse,
   AccessSnapshot,
   ApiCredentialsResponse,
@@ -683,4 +686,36 @@ export function staffAction(
     method: 'POST',
     body: '{}',
   });
+}
+
+// --- V1.1 slice 11d: abuse signals and audit search ---------------------------------------------
+
+export function fetchPlatformAbuse(): Promise<PlatformAbuseResponse> {
+  return request('/platform/abuse');
+}
+
+function auditParams(query: PlatformAuditSearchQuery): URLSearchParams {
+  const params = new URLSearchParams({
+    source: query.source,
+    actor: query.actor,
+    query: query.query,
+    action: query.action,
+    offset: String(query.offset),
+  });
+  if (query.from !== undefined) params.set('from', String(query.from));
+  if (query.to !== undefined) params.set('to', String(query.to));
+  return params;
+}
+
+export function searchPlatformAudit(
+  query: PlatformAuditSearchQuery,
+): Promise<PlatformAuditSearchResponse> {
+  return request(`/platform/audit/search?${auditParams(query).toString()}`);
+}
+
+/** Same-origin download link (the platform cookie goes along); the server audits the export. */
+export function auditExportUrl(query: PlatformAuditSearchQuery): string {
+  const params = auditParams({ ...query, offset: 0 });
+  params.delete('offset');
+  return `${API}/platform/audit/export?${params.toString()}`;
 }

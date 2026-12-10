@@ -5,6 +5,7 @@ import {
   createDatabase,
   PgAccountStore,
   PgLifecycleStore,
+  PgAbuseAuditStore,
   PgWorkerHeartbeatStore,
   type DatabaseHandle,
 } from '@klockr/db';
@@ -93,6 +94,7 @@ const jobs = createJobs(
   database
     ? {
         lifecycle: new PgLifecycleStore(database.db),
+        signals: new PgAbuseAuditStore(database.db),
         clock: systemClock,
         ids: { uuid: randomUUID },
       }

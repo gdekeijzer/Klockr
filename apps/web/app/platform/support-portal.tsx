@@ -14,6 +14,7 @@ import {
   fetchPlatformAudit,
   fetchPlatformOverview,
   fetchSystemHealth,
+  fetchPlatformAbuse,
   restoreLifecycleScope,
   fetchSupportAccounts,
 } from '../../lib/api';
@@ -76,11 +77,23 @@ export function Dashboard() {
   const { version, sessionEnded } = usePlatform();
   const [overview, setOverview] = useState<PlatformOverviewDto | null>(null);
   const [system, setSystem] = useState<SystemHealthDto | null>(null);
+  const [signals, setSignals] = useState(0);
   useEffect(() => {
     fetchPlatformOverview().then(setOverview, (e: unknown) => {
       if (sessionGone(e)) sessionEnded();
     });
     fetchSystemHealth().then(setSystem, () => undefined);
+    // V1.1 slice 11d: abuse signals (client-days, accounts, addresses over their threshold).
+    fetchPlatformAbuse().then(
+      (a) => {
+        setSignals(
+          a.clients.filter((c) => c.flags.length > 0).length +
+            a.accounts.filter((x) => x.flagged).length +
+            a.emails.filter((x) => x.flagged).length,
+        );
+      },
+      () => undefined,
+    );
   }, [version, sessionEnded]);
 
   const attention: string[] = [];
@@ -91,6 +104,7 @@ export function Dashboard() {
     else if (system.worker.lastCycle.some((c) => !c.ok)) attention.push('A worker job failed.');
     for (const w of system.warnings) attention.push(WARNINGS[w]);
   }
+  if (signals > 0) attention.push(`${String(signals)} abuse signal(s): see Abuse.`);
   const grants = overview
     ? Object.entries(overview.activeGrants).sort(([a], [b]) => a.localeCompare(b))
     : [];

@@ -1,9 +1,11 @@
 import type {
+  AbuseKind,
   AccessGrant,
   Account,
   AccountId,
   AccountSession,
   ActorRef,
+  AuditActorFamily,
   MagicLinkChallenge,
   MemberInvitation,
   BoardId,
@@ -903,4 +905,99 @@ export interface SecretBox {
   seal(plain: string): string;
   /** Null when the sealed value cannot be opened (wrong key or tampered). */
   open(sealed: string): string | null;
+}
+
+// --- V1.1 slice 11d: abuse signals and audit search ---------------------------------------------
+
+export type AbuseCounts = Partial<Readonly<Record<AbuseKind, number>>>;
+
+export interface AbuseClientDayRow {
+  readonly day: string;
+  readonly clientHash: string;
+  readonly counts: AbuseCounts;
+}
+
+export interface AbuseAccountRow {
+  readonly accountId: string;
+  readonly email: string;
+  readonly blockedAt: EpochMs | null;
+  readonly last24h: number;
+  readonly last7d: number;
+}
+
+export interface AbuseEmailRow {
+  readonly email: string;
+  readonly requests: number;
+  readonly accountId: string | null;
+  readonly blockedAt: EpochMs | null;
+}
+
+/**
+ * Day counters per hashed client (§5.6). The store holds a random salt per UTC day; once a day's
+ * salt is purged its hashes can no longer be matched to any address.
+ */
+export interface AbuseSignalRepository {
+  /** The random salt of a UTC day (`YYYY-MM-DD`), created on first use. */
+  daySalt(day: string): Promise<string>;
+  increment(day: string, clientHash: string, kind: AbuseKind): Promise<void>;
+  /** Totals per day from `fromDay` (inclusive), oldest first. */
+  dayTotals(fromDay: string): Promise<readonly { day: string; counts: AbuseCounts }[]>;
+  /** Client-days by total count, busiest first. */
+  busiestClientDays(fromDay: string, limit: number): Promise<readonly AbuseClientDayRow[]>;
+  /** Client-days where any kind reached its minimum. */
+  clientDaysReaching(
+    fromDay: string,
+    minimum: Readonly<Record<AbuseKind, number>>,
+    limit: number,
+  ): Promise<readonly AbuseClientDayRow[]>;
+  /** Accounts by Shows/Events created or claimed (owner grants) in the last 7 days. */
+  topAccountCreators(now: EpochMs, limit: number): Promise<readonly AbuseAccountRow[]>;
+  /** E-mail addresses by sign-in links requested since `since`. */
+  magicLinkRequests(since: EpochMs, limit: number): Promise<readonly AbuseEmailRow[]>;
+  /** Delete counters before `countersFrom` and salts before `saltsFrom` (days). */
+  purgeAbuse(countersFrom: string, saltsFrom: string): Promise<number>;
+}
+
+export interface AuditSearchQuery {
+  readonly source: 'all' | 'platform' | 'scope';
+  readonly actor: AuditActorFamily | 'all';
+  /** Lower-case; contains on actor e-mail/id, target id, scope id or title. Empty = all. */
+  readonly query: string;
+  /** Action prefix. Empty = all. */
+  readonly action: string;
+  readonly from: EpochMs | null;
+  readonly to: EpochMs | null;
+  readonly limit: number;
+  readonly offset: number;
+}
+
+export interface AuditSearchRow {
+  readonly source: 'platform' | 'scope';
+  readonly id: string;
+  readonly at: EpochMs;
+  readonly actor: {
+    readonly family: AuditActorFamily;
+    readonly kind: string;
+    readonly id: string | null;
+    readonly label: string | null;
+    readonly impersonatedBy: string | null;
+  };
+  readonly action: string;
+  readonly target: { readonly kind: string; readonly id: string };
+  readonly scope: {
+    readonly kind: 'show' | 'event';
+    readonly id: string;
+    readonly title: string | null;
+  } | null;
+  readonly details: Readonly<Record<string, unknown>>;
+}
+
+/** The platform audit trail and every scope's audit, searched together (§5.7). */
+export interface AuditSearchRepository {
+  /** Newest first. */
+  searchAudit(
+    query: AuditSearchQuery,
+  ): Promise<{ readonly rows: readonly AuditSearchRow[]; readonly total: number }>;
+  /** Decision D8: delete platform audit records older than `before`. */
+  purgePlatformAuditBefore(before: EpochMs): Promise<number>;
 }

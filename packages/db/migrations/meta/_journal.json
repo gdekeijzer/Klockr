@@ -120,6 +120,13 @@
       "when": 1796862162818,
       "tag": "0016_scope_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796892496944,
+      "tag": "0017_abuse_audit",
+      "breakpoints": true
     }
   ]
 }

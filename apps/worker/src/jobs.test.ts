@@ -1,6 +1,11 @@
 import { ManualClock, SECOND_MS } from '@klockr/domain';
 import { describe, expect, it } from 'vitest';
-import { InMemoryLifecycle, SequentialIds } from '@klockr/application/testing';
+import {
+  InMemoryLifecycle,
+  InMemorySignals,
+  InMemoryStore,
+  SequentialIds,
+} from '@klockr/application/testing';
 import { createJobs, runJobsOnce, type Job } from './jobs';
 
 const silent = { info: () => undefined, error: () => undefined };
@@ -62,10 +67,19 @@ describe('createJobs (M7)', () => {
     });
     const logged: object[] = [];
     const jobs = createJobs(
-      { lifecycle, clock, ids: new SequentialIds() },
+      {
+        lifecycle,
+        signals: new InMemorySignals(new InMemoryStore()),
+        clock,
+        ids: new SequentialIds(),
+      },
       { info: (obj) => logged.push(obj), error: () => undefined },
     );
-    expect(jobs.map((j) => j.name)).toEqual(['anonymous-cleanup', 'housekeeping']);
+    expect(jobs.map((j) => j.name)).toEqual([
+      'anonymous-cleanup',
+      'housekeeping',
+      'signal-retention',
+    ]);
     const reports = await runJobsOnce(jobs, clock, silent, new AbortController().signal);
     expect(reports.every((r) => r.ok)).toBe(true);
     expect(lifecycle.scopes.get('old')?.deletedAt).toBe(clock.now());

@@ -228,6 +228,12 @@ Additive.
 - Loaders (`getShow`, `loadShowAggregate`, `loadEvent`) and credential lookups (`findByTokenHash`, `findDeviceByCredentialHash`) ignore soft-deleted scopes.
 - Platform audit records may have no admin (`admin_account_id` null, `admin_email = 'system:worker'`) for automatic cleanup.
 
+## Implemented in V1.1 — slice 11d (migration `0017_abuse_audit`)
+
+- `abuse_salts` (day `YYYY-MM-DD` PK, random salt, created_at): one per UTC day; deleted by the worker once the day is over.
+- `abuse_counters` (day, client_hash, kind, count; PK day+client_hash+kind): `client_hash = sha256(salt:address)`; kept 14 days.
+- Indexes for the audit search: `audit_events (at)`, `(actor_id)`, `(action)`; `platform_audit_events (action)`, `(admin_account_id)`.
+
 ## Implemented in V1.1 — slice 11c (migration `0016_scope_admin`)
 
 - `accounts`: `deleted_at` (staff deletion, purged by the worker after 30 days), `deletion` (jsonb: the member grants and scopes the deletion revoked/deleted, for restore).

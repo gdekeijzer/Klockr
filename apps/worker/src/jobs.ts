@@ -2,6 +2,9 @@ import {
   DEFAULT_RETENTION,
   runAnonymousCleanup,
   runHousekeeping,
+  runSignalRetention,
+  type AbuseSignalRepository,
+  type AuditSearchRepository,
   type LifecycleRepository,
 } from '@klockr/application';
 import type { Clock, EpochMs } from '@klockr/domain';
@@ -61,10 +64,13 @@ export async function runJobsOnce(
  *   deletes after the retention period (docs/IDENTITY_AUTH_LIFECYCLE.md).
  * - `housekeeping`: delete expired short-lived records (magic links, sessions, pairings,
  *   outbox, invitations, idempotency records).
+ * - `signal-retention` (V1.1 slice 11d): abuse counters after 14 days, day salts after the day,
+ *   platform audit after two years (decision D8).
  */
 export function createJobs(
   deps: {
     readonly lifecycle: LifecycleRepository;
+    readonly signals: AbuseSignalRepository & AuditSearchRepository;
     readonly clock: Clock;
     readonly ids: { uuid(): string };
   } | null,
@@ -87,6 +93,19 @@ export function createJobs(
         const counts = await runHousekeeping(deps, DEFAULT_RETENTION);
         if (Object.values(counts).some((n) => n > 0)) {
           logger.info({ job: 'housekeeping', deleted: counts }, 'housekeeping');
+        }
+      },
+    },
+    {
+      name: 'signal-retention',
+      async run() {
+        const deleted = await runSignalRetention({
+          abuse: deps.signals,
+          auditSearch: deps.signals,
+          clock: deps.clock,
+        });
+        if (deleted.abuse + deleted.platformAudit > 0) {
+          logger.info({ job: 'signal-retention', deleted }, 'signal retention');
         }
       },
     },

@@ -11,7 +11,6 @@ import {
   timerCommandFromDto,
   toShowStateSnapshot,
   toTimerSnapshot,
-  type SupportDeps,
 } from '@klockr/application';
 import {
   createQuickTimerRequestSchema,
@@ -37,15 +36,17 @@ import {
   showPrincipalFromRequest,
 } from './auth';
 import { registerAccountRoutes } from './account-routes';
+import type { ServerServices } from '../services';
 import { registerCollaborationRoutes } from './collaboration-routes';
 import { registerM5Routes } from './m5-routes';
 import { registerPlatformRoutes } from './platform-routes';
 import { errorBody, httpStatusOf, unauthenticated } from './errors';
 import type { ServerMetrics } from '../infra/metrics';
 import { noteCommand } from './command-log';
+import { clientAddress } from '../infra/client-address';
 
 export interface ApiOptions {
-  readonly services: SupportDeps;
+  readonly services: ServerServices;
   /** Set the Secure attribute on credential cookies (true behind HTTPS). */
   readonly secureCookies: boolean;
   /** M7: server-side facts for the platform System panel. */
@@ -84,6 +85,10 @@ export function registerApiRoutes(app: FastifyInstance, options: ApiOptions): vo
       const created = await createQuickTimer(body.data, services);
       if (!created.ok)
         return reply.code(httpStatusOf(created.error)).send(errorBody(created.error));
+      void services.abuseRecorder.record(
+        'anonymous_show',
+        clientAddress(request.headers, request.ip),
+      );
 
       setOwnerCookie(
         reply,

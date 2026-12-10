@@ -598,6 +598,10 @@ export const auditEvents = pgTable(
   (t) => [
     index('audit_events_show_at_idx').on(t.showId, t.at),
     index('audit_events_event_at_idx').on(t.eventId, t.at),
+    // V1.1 slice 11d: platform-wide audit search (newest first, by actor, by action).
+    index('audit_events_at_idx').on(t.at),
+    index('audit_events_actor_idx').on(t.actorId),
+    index('audit_events_action_idx').on(t.action),
     check('audit_events_scope_check', sql`${t.showId} is not null or ${t.eventId} is not null`),
   ],
 );

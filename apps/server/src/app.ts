@@ -1,8 +1,8 @@
-import type { SupportDeps } from '@klockr/application';
 import type { HealthResponse } from '@klockr/contracts';
 import { systemClock, type Clock } from '@klockr/domain';
 import fastifyCookie from '@fastify/cookie';
 import fastifyRateLimit from '@fastify/rate-limit';
+import type { ServerServices } from './services';
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import { registerCommandLog } from './http/command-log';
 import { clientAddress } from './infra/client-address';
@@ -18,7 +18,7 @@ export interface AppOptions {
   /** M7: whether the realtime (Socket.IO) service is attached and accepting connections. */
   readonly checkRealtime?: () => boolean;
   /** Application services; when omitted only health endpoints are served. */
-  readonly services?: SupportDeps;
+  readonly services?: ServerServices;
   readonly secureCookies?: boolean;
   /** M7: in-process counters (realtime, commands) for the platform System panel. */
   readonly metrics?: ServerMetrics;
@@ -87,16 +87,21 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     done(null, payload);
   });
 
-  if (options.services) {
+  const { services } = options;
+  if (services) {
     await app.register(fastifyCookie);
     // Per real client behind the Cloudflare Tunnel (CF-Connecting-IP), see infra/client-address.
     await app.register(fastifyRateLimit, {
       global: false,
       keyGenerator: (request) => clientAddress(request.headers, request.ip),
+      // V1.1 slice 11d: every refusal counts as an abuse signal for the (hashed) client.
+      onExceeded: (request, key) => {
+        void services.abuseRecorder.record('rate_limited', key);
+      },
     });
     registerCommandLog(app, options.metrics);
     registerApiRoutes(app, {
-      services: options.services,
+      services,
       secureCookies: options.secureCookies ?? false,
       ...(options.metrics
         ? {

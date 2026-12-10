@@ -235,3 +235,11 @@ No configuration change.
 1. Pull and redeploy. `migrate` applies `0016_scope_admin` (adds `deleted_at`/`deletion` to accounts; drops the anonymous-only check on soft-deleted Shows/Events — existing rows all satisfy the new rule).
 2. Check: the rail has **Shows & Events** and **Access**; a Show page shows owners and live impact; **Lifecycle** lists deleted accounts.
 3. The worker now also purges accounts deleted more than 30 days ago (same job as the anonymous cleanup).
+
+## Upgrading ACC to V1.1 slice 11d (abuse signals, audit search)
+
+No configuration change.
+
+1. Pull and redeploy. `migrate` applies `0017_abuse_audit` (two new tables, five indexes on the audit tables; on a large audit trail the index build takes a moment).
+2. Check: the rail has **Abuse**; the **Audit** page searches and exports CSV; a Quick Timer created from a browser shows up as one count under today's busiest clients.
+3. The worker runs a new job `signal-retention` (visible in System → worker cycle).

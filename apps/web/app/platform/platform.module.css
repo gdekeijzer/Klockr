@@ -398,3 +398,51 @@
 .confirm .fullRow {
   flex-basis: 100%;
 }
+
+/* V1.1 slice 11d: compact numeric tables (abuse day totals, client-days). */
+.tableWrap {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  padding: var(--k-spacing-1) var(--k-spacing-2);
+  border-bottom: 1px solid var(--k-border-subtle);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.table th {
+  color: var(--k-text-secondary);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.table th:first-child,
+.table td:first-child {
+  text-align: left;
+}
+
+/* A count at or over its threshold: an operational warning, not decoration. */
+.flagged {
+  color: var(--k-state-warning);
+  font-weight: 700;
+}
+
+.badgeWarning {
+  display: inline-block;
+  padding: 2px var(--k-spacing-2);
+  border: 1px solid var(--k-state-warning);
+  border-radius: var(--k-radius-pill);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--k-state-warning);
+}

@@ -5,6 +5,7 @@ import {
   PgLifecycleStore,
   PgAccountAdminStore,
   PgScopeAdminStore,
+  PgAbuseAuditStore,
   PgPlatformStaffStore,
   PgPlatformStore,
   PgShowStore,
@@ -24,6 +25,7 @@ const persistence = () => ({
   staff: new PgPlatformStaffStore(handle.db),
   accountAdmin: new PgAccountAdminStore(handle.db),
   scopeAdmin: new PgScopeAdminStore(handle.db),
+  signals: new PgAbuseAuditStore(handle.db),
 });
 
 beforeAll(async () => {

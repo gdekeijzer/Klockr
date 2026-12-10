@@ -11,6 +11,9 @@ import {
   getSupportShow,
   inviteStaff,
   listPlatformAudit,
+  exportAudit,
+  getAbuseSignals,
+  searchAudit,
   listStaff,
   regenerateRecoveryCodes,
   removeStaff,
@@ -47,6 +50,7 @@ import {
 import {
   deleteAccountRequestSchema,
   platformAccessQuerySchema,
+  platformAuditSearchQuerySchema,
   platformScopesQuerySchema,
   revokeAllRequestSchema,
   transferOwnershipRequestSchema,
@@ -557,6 +561,45 @@ export function registerPlatformRoutes(app: FastifyInstance, options: ApiOptions
     );
     return result.ok ? { ok: true } : fail(reply, result.error);
   });
+
+  // --- V1.1 slice 11d: abuse signals and audit search ---------------------------------------
+
+  app.get('/api/v1/platform/abuse', async (request, reply) => {
+    const admin = await staffOf(request, reply);
+    if (!admin) return reply;
+    const result = await getAbuseSignals(admin, services);
+    return result.ok ? result.value : fail(reply, result.error);
+  });
+
+  app.get('/api/v1/platform/audit/search', async (request, reply) => {
+    const query = platformAuditSearchQuerySchema.safeParse(request.query);
+    if (!query.success) return badRequest(reply, query.error);
+    const admin = await staffOf(request, reply);
+    if (!admin) return reply;
+    const result = await searchAudit(admin, query.data, services);
+    return result.ok ? result.value : fail(reply, result.error);
+  });
+
+  /** CSV of the filtered audit (no secrets: audit details never hold any); the export is audited. */
+  app.get(
+    '/api/v1/platform/audit/export',
+    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const query = platformAuditSearchQuerySchema.safeParse(request.query);
+      if (!query.success) return badRequest(reply, query.error);
+      const admin = await staffOf(request, reply);
+      if (!admin) return reply;
+      const result = await exportAudit(admin, query.data, services);
+      if (!result.ok) return fail(reply, result.error);
+      const day = new Date(services.clock.now()).toISOString().slice(0, 10);
+      return reply
+        .header('Content-Type', 'text/csv; charset=utf-8')
+        .header('Content-Disposition', `attachment; filename="klockr-audit-${day}.csv"`)
+        .header('X-Klockr-Rows', String(result.value.rows))
+        .header('X-Klockr-Total', String(result.value.total))
+        .send(result.value.csv);
+    },
+  );
 
   app.get('/api/v1/platform/audit', async (request, reply) => {
     const admin = await staffOf(request, reply);

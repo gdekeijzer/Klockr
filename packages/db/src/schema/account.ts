@@ -177,6 +177,9 @@ export const platformAuditEvents = pgTable(
     index('platform_audit_events_at_idx').on(t.at),
     // V1.1: audit per target (account detail).
     index('platform_audit_events_target_idx').on(t.targetKind, t.targetId),
+    // V1.1 slice 11d: audit search by action and by staff member.
+    index('platform_audit_events_action_idx').on(t.action),
+    index('platform_audit_events_admin_idx').on(t.adminAccountId),
   ],
 );
 

@@ -1,4 +1,4 @@
-import { jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import { integer, jsonb, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
 
 /**
  * Infrastructure-only table that proves the migration toolchain in M0.
@@ -23,3 +23,27 @@ export const workerHeartbeats = pgTable('worker_heartbeats', {
     .$type<readonly { name: string; ok: boolean; durationMs: number }[]>()
     .notNull(),
 });
+
+/**
+ * V1.1 slice 11d (§5.6): one random salt per UTC day for hashing client addresses. Deleted by
+ * the worker once the day is over, after which that day's hashes match no address any more.
+ */
+export const abuseSalts = pgTable('abuse_salts', {
+  day: text('day').primaryKey(),
+  salt: text('salt').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date', precision: 3 })
+    .notNull()
+    .defaultNow(),
+});
+
+/** V1.1 slice 11d: day counters per hashed client and kind; kept 14 days by the worker. */
+export const abuseCounters = pgTable(
+  'abuse_counters',
+  {
+    day: text('day').notNull(),
+    clientHash: text('client_hash').notNull(),
+    kind: text('kind').notNull(),
+    count: integer('count').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.clientHash, t.kind] })],
+);

@@ -1,5 +1,11 @@
 import {
+  createAbuseRecorder,
   GrantAuthorizer,
+  type AbuseRecorder,
+  type AbuseSignalDeps,
+  type AbuseSignalRepository,
+  type AuditSearchDeps,
+  type AuditSearchRepository,
   type PlatformStaffRepository,
   type PlatformSupportRepository,
   type SecretBox,
@@ -49,7 +55,19 @@ export interface Persistence {
   readonly accountAdmin: AccountAdminRepository;
   /** V1.1 slice 11c: Shows/Events administration and the access view. */
   readonly scopeAdmin: ScopeAdminRepository;
+  /** V1.1 slice 11d: abuse day counters and the platform-wide audit search. */
+  readonly signals: AbuseSignalRepository & AuditSearchRepository;
 }
+
+/** Everything the HTTP API and realtime layer use. */
+export type ServerServices = SupportDeps &
+  AccountAdminDeps &
+  ScopeAdminDeps &
+  AbuseSignalDeps &
+  AuditSearchDeps & {
+    /** V1.1 slice 11d: counts abuse signals per hashed client; never fails a request. */
+    readonly abuseRecorder: AbuseRecorder;
+  };
 
 /** Composition root for the application layer. Adapters in, use-case dependencies out. */
 export function createServices(options: {
@@ -59,15 +77,27 @@ export function createServices(options: {
   /** Live Device presence (the realtime hub); defaults to "nobody connected". */
   readonly presence?: DevicePresence;
   readonly onPublishError?: (error: unknown) => void;
+  /** V1.1 slice 11d: an abuse counter could not be written (logged; the request goes on). */
+  readonly onSignalError?: (error: unknown) => void;
   /** Public origin for links in e-mails (`KLOCKR_PUBLIC_URL`); never the request Host. */
   readonly publicUrl?: string | null;
   /** V1.1 bootstrap list (`KLOCKR_PLATFORM_ADMINS`, normalized). */
   readonly bootstrapAdmins?: readonly string[];
   /** V1.1: seals staff TOTP secrets (`KLOCKR_SECRET_KEY`); null = platform login unavailable. */
   readonly secretBox?: SecretBox | null;
-}): SupportDeps & AccountAdminDeps & ScopeAdminDeps {
-  const { store, idempotency, accounts, platform, lifecycle, staff, accountAdmin, scopeAdmin } =
-    options.persistence;
+}): ServerServices {
+  const {
+    store,
+    idempotency,
+    accounts,
+    platform,
+    lifecycle,
+    staff,
+    accountAdmin,
+    scopeAdmin,
+    signals,
+  } = options.persistence;
+  const tokens = new NodeTokenService();
   return {
     clock: options.clock,
     shows: store,
@@ -81,7 +111,7 @@ export function createServices(options: {
     presence: options.presence ?? { isConnected: () => false },
     idempotency,
     events: options.events,
-    tokens: new NodeTokenService(),
+    tokens,
     ids: { uuid: () => randomUUID() },
     authorizer: new GrantAuthorizer({ grants: store, locator: store, clock: options.clock }),
     accounts,
@@ -93,6 +123,12 @@ export function createServices(options: {
     staff,
     accountAdmin,
     scopeAdmin,
+    abuse: signals,
+    auditSearch: signals,
+    abuseRecorder: createAbuseRecorder(
+      { abuse: signals, tokens, clock: options.clock },
+      options.onSignalError,
+    ),
     totp: new NodeTotpService(),
     secretBox: options.secretBox ?? null,
     bootstrapAdmins: options.bootstrapAdmins ?? [],

@@ -2,6 +2,7 @@ import type { SecretBox } from '@klockr/application';
 import {
   InMemoryIdempotencyStore,
   InMemoryLifecycle,
+  InMemorySignals,
   InMemoryStore,
 } from '@klockr/application/testing';
 import {
@@ -45,6 +46,7 @@ export async function startTestServer(
     staff: store,
     accountAdmin: store,
     scopeAdmin: store,
+    signals: new InMemorySignals(store),
   };
   const hub = new RealtimeHub(clock);
   const services = createServices({

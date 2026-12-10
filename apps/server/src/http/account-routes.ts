@@ -32,6 +32,7 @@ import {
 } from './auth';
 import { errorBody, httpStatusOf, unauthenticated } from './errors';
 import { badRequest, type ApiOptions } from './routes';
+import { clientAddress } from '../infra/client-address';
 
 const fail = (reply: FastifyReply, error: AppError) =>
   reply.code(httpStatusOf(error)).send(errorBody(error));
@@ -59,6 +60,7 @@ export function registerAccountRoutes(app: FastifyInstance, options: ApiOptions)
     async (request, reply) => {
       const body = magicLinkRequestSchema.safeParse(request.body);
       if (!body.success) return badRequest(reply, body.error);
+      void services.abuseRecorder.record('magic_link', clientAddress(request.headers, request.ip));
       const result = await requestMagicLink(body.data, services);
       if (!result.ok) return fail(reply, result.error);
       return reply.code(202).send({ ok: true });
@@ -72,7 +74,13 @@ export function registerAccountRoutes(app: FastifyInstance, options: ApiOptions)
       const body = magicLinkVerifySchema.safeParse(request.body);
       if (!body.success) return badRequest(reply, body.error);
       const result = await verifyMagicLink(body.data.token, services);
-      if (!result.ok) return fail(reply, result.error);
+      if (!result.ok) {
+        void services.abuseRecorder.record(
+          'sign_in_failed',
+          clientAddress(request.headers, request.ip),
+        );
+        return fail(reply, result.error);
+      }
       setSession(reply, result.value.sessionToken);
       const { account } = result.value;
       const response: MagicLinkVerifyResponse = {

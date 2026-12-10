@@ -43,6 +43,7 @@ import {
 import { errorBody, httpStatusOf, unauthenticated } from './errors';
 import { badRequest, setOwnerCookie, type ApiOptions } from './routes';
 import { noteCommand } from './command-log';
+import { clientAddress } from '../infra/client-address';
 
 const eventParams = z.object({ eventId: idSchema });
 const showParams = z.object({ showId: idSchema });
@@ -88,6 +89,10 @@ export function registerM5Routes(app: FastifyInstance, options: ApiOptions): voi
       if (!body.success) return badRequest(reply, body.error);
       const created = await createEvent(body.data, services);
       if (!created.ok) return fail(reply, created.error);
+      void services.abuseRecorder.record(
+        'anonymous_event',
+        clientAddress(request.headers, request.ip),
+      );
       setOwnerCookie(
         reply,
         eventCookieName(created.value.eventId),

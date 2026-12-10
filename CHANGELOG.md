@@ -1,5 +1,16 @@
 # Changelog
 
+## V1.1 slice 11d — 2026-12-10 — abuse signals, audit search and export, retention
+
+- domain: `abuse` (`ABUSE_KINDS`, thresholds, `abuseDay`, `abuseFlags`, `abuseRetentionStart`, `auditActorFamily`, `PLATFORM_AUDIT_RETENTION_MS`);
+- application: `createAbuseRecorder` (day-salted hash, never throws), `getAbuseSignals`, `searchAudit`, `exportAudit` (CSV with formula neutralising, audited), `runSignalRetention`; ports `AbuseSignalRepository`, `AuditSearchRepository`;
+- contracts: abuse response, audit search query/response;
+- db: migration `0017_abuse_audit` (abuse salts and counters, audit search indexes); `PgAbuseAuditStore`;
+- server: counts rate-limit refusals, refused handshakes, anonymous Show/Event creation, sign-in links and failed sign-ins per hashed client; `/api/v1/platform/abuse`, `/platform/audit/search`, `/platform/audit/export`;
+- worker: job `signal-retention` (counters 14 days, salts after the day, platform audit 2 years);
+- web: Abuse page, audit search page with CSV export, abuse signals on the dashboard;
+- docs: V1_1_PLATFORM_ADMIN, ADMIN_PORTAL, API_CONTRACT, DATA_MODEL, SECURITY_MODEL, OPEN_QUESTIONS #28.
+
 ## V1.1 slice 11c — 2026-12-10 — Shows/Events, access view, account deletion
 
 - domain: `scope-admin` (`checkScopeDeletion`, `checkOwnershipTransfer`, `checkAccountDeletion`); `Account.deletedAt`, `isAccountDeleted`, `canAccountSignIn`;
