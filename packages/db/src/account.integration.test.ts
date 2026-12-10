@@ -23,8 +23,6 @@ import {
   restoreScope,
   deleteAccount,
   restoreAccount,
-  getLifecycleQueue,
-  runAnonymousCleanup,
   blockAccount,
   unblockAccount,
   signOutEverywhere,
@@ -801,8 +799,9 @@ describe('V1.1 slice 11c: Shows/Events administration and account deletion on Po
     // Soft delete a saved Show (the old anonymous-only constraint is gone) and restore it.
     expect((await softDeleteScope(admin, { ...ref, reason: 'Abuse 1 2' }, deps)).ok).toBe(true);
     expect(await deps.shows.getShow(showId)).toBeNull();
-    const queue = await getLifecycleQueue(admin, deps);
-    expect(queue.ok && queue.value.scopes.find((s) => s.id === showId)?.ownership).toBe('account');
+    // The lifecycle view finds a saved scope deleted by staff (looked up directly: the queue's
+    // first page depends on what other tests left in the shared database).
+    expect((await lifecycle.findLifecycleScope('show', showId))?.ownership).toBe('account');
     expect((await restoreScope(admin, { ...ref, reason: 'Mistake 1' }, deps)).ok).toBe(true);
     const back = must(await deps.shows.getShow(showId));
     expect(back.expiresAt).toBeNull();
@@ -845,8 +844,21 @@ describe('V1.1 slice 11c: Shows/Events administration and account deletion on Po
       ).ok,
     ).toBe(true);
     clock.advance(31 * 24 * 60 * MINUTE_MS);
-    const report = await runAnonymousCleanup({ lifecycle, clock, ids: deps.ids });
-    expect(report.purged).toBeGreaterThanOrEqual(1);
+    // Purge only this account: the platform-wide cleanup would also remove the anonymous
+    // Shows other integration files create in parallel on the same database.
+    const purgeable = await lifecycle.findPurgeableAccounts(clock.now(), 1000);
+    expect(purgeable.map((r) => r.id)).toContain(jan.account.id);
+    expect(
+      await lifecycle.purgeAccount(jan.account.id, clock.now(), {
+        id: randomUUID(),
+        at: clock.now(),
+        adminAccountId: null,
+        adminEmail: 'system',
+        action: 'lifecycle.account.purge',
+        target: { kind: 'account', id: jan.account.id },
+        details: { reason: 'retention_passed' },
+      }),
+    ).toBe(true);
     expect(await deps.accounts.findAccountById(jan.account.id)).toBeNull();
     const trail = await deps.accountAdmin.listPlatformAuditFor(
       { kind: 'account', id: jan.account.id },
