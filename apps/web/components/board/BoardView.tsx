@@ -18,6 +18,7 @@ import {
   timerDigitColor,
   timerStatusChip,
 } from '@klockr/ui';
+import type { CSSProperties } from 'react';
 import { Logo } from '../brand/Logo';
 import { Chip } from '../Chip';
 import { LockIcon } from '../LockIcon';
@@ -264,6 +265,7 @@ function TimerDigits(props: {
 }) {
   const view = deriveTimer(props.timer, props.now);
   const phase = timerPhase(view, props.queue.warning);
+  const text = formatTimer(view);
   const label =
     props.timer.status === 'paused'
       ? 'PAUSED'
@@ -275,13 +277,13 @@ function TimerDigits(props: {
       <div
         className={`${styles.digits} mono`}
         data-size={props.size}
-        style={{ color: timerDigitColor(phase) }}
+        style={{ color: timerDigitColor(phase), '--chars': text.length } as CSSProperties}
         data-testid="board-timer"
         data-status={props.timer.status}
         data-revision={props.timer.revision}
         data-phase={phase}
       >
-        {formatTimer(view)}
+        {text}
       </div>
       <div className={styles.state}>
         {label && <span data-testid="board-state-label">{label}</span>}

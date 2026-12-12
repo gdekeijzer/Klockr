@@ -233,6 +233,8 @@ V1 configuration should cover at minimum:
 - low-light settings;
 - message region.
 
+Sizing (2026-12-12): the Board is a CSS size container; all Board typography and spacing use container units (`cqw`/`cqh`), so the scaled preview in the Boards view and a full-screen output render identically. Timer digits are also capped by their character count (`--chars`), so long values such as `136:40:42` (hours, long overtime) always fit the Board width.
+
 ## 14. Ad-hoc Message Overlay
 
 For urgent operator messages such as `WRAP UP`.

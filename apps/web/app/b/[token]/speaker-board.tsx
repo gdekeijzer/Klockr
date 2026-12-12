@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import { BoardView } from '../../../components/board/BoardView';
+import { usePointerActivity, useWakeLock } from '../../../lib/board-display';
 import { useBoardRealtime } from '../../../lib/use-realtime';
 import { useServerNow } from '../../../lib/use-server-now';
 import styles from './board.module.css';
@@ -65,47 +65,4 @@ export function SpeakerBoard({ token }: { token: string }) {
       </button>
     </>
   );
-}
-
-/** Keep a display awake while the board is open (where supported). */
-function useWakeLock(): void {
-  useEffect(() => {
-    let lock: WakeLockSentinel | null = null;
-    const acquire = () => {
-      if (document.visibilityState !== 'visible' || !('wakeLock' in navigator)) return;
-      navigator.wakeLock.request('screen').then(
-        (l) => {
-          lock = l;
-        },
-        () => undefined,
-      );
-    };
-    acquire();
-    document.addEventListener('visibilitychange', acquire);
-    return () => {
-      document.removeEventListener('visibilitychange', acquire);
-      void lock?.release();
-    };
-  }, []);
-}
-
-/** Show the fullscreen control only briefly after pointer movement, to keep the board clean. */
-function usePointerActivity(hideAfterMs = 2_500): boolean {
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const show = () => {
-      setVisible(true);
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        setVisible(false);
-      }, hideAfterMs);
-    };
-    window.addEventListener('pointermove', show);
-    return () => {
-      window.removeEventListener('pointermove', show);
-      clearTimeout(timer);
-    };
-  }, [hideAfterMs]);
-  return visible;
 }

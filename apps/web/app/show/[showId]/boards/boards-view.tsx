@@ -156,7 +156,21 @@ export function BoardsView({ showId }: { showId: string }) {
         </section>
 
         <section className={styles.panel} aria-label="Preview">
-          <span className="label">Preview</span>
+          <div className={boards.previewHead}>
+            <span className="label">Preview</span>
+            {board && (
+              <a
+                className={styles.link}
+                href={`/show/${showId}/board/${board.id}`}
+                target="_blank"
+                rel="noopener"
+                data-testid="board-open"
+                title="Open this Board full screen in a new tab, without creating a share link"
+              >
+                Open Board in new tab ↗
+              </a>
+            )}
+          </div>
           {board && state ? (
             <BoardPreview showId={showId} board={board} revision={state.show.revision} now={now} />
           ) : (

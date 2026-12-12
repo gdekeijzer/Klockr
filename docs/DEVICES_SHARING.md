@@ -12,6 +12,8 @@ A Board can expose a scoped share link/QR for quick display use.
 - opaque/unpredictable;
 - optional expiry/PIN later.
 
+**Open in own tab (2026-12-12):** someone who already has the Show open in Boards can open a Board full screen in a new tab (`/show/{showId}/board/{boardId}`) without creating a share link. It uses that browser's own Show access (same permission as the Boards preview), creates no grant and works only in that browser; another screen still uses a Board share link or a Device. The route is `noindex` like every product route.
+
 ### Temporary role link
 
 A temporary role link is different from a Board share. It may grant scoped Operator-style control for a limited period without requiring an account. It is permission checked, expirable and revocable.

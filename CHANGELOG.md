@@ -1,5 +1,12 @@
 # Changelog
 
+## Boards — 2026-12-12 — long timers fit, open a Board in its own tab
+
+- web: the Board renderer is a CSS size container (`cqw`/`cqh` instead of `vw`/`vh`), so the Boards preview matches the real output; timer digits are capped by their character count, so long values (`136:40:42`, long overtime) no longer run off the screen;
+- web: "Open Board in new tab" in the Boards view opens `/show/{showId}/board/{boardId}` full screen from the browser's own Show access, without creating a share link (no new grant); updates follow the Show's realtime revision, last state keeps running during a brief disconnect; shared display hooks in `lib/board-display`;
+- tests: E2E for a 136-hour timer in preview and tab, and that opening the tab creates no share link;
+- docs: UI_COMPONENTS §13, DEVICES_SHARING.
+
 ## SEO basics — 2026-12-10
 
 - web: own `/robots.txt` and `/sitemap.xml` (`lib/seo`), indexing only with `KLOCKR_ALLOW_INDEXING=true` and a valid `KLOCKR_PUBLIC_URL` (same image on ACC and PRD; no hardcoded domain); otherwise robots.txt disallows everything and the landing page is `noindex`;

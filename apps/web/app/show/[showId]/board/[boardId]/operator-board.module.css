@@ -1,0 +1,36 @@
+.page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: var(--k-background-canvas);
+}
+
+.message {
+  color: var(--k-text-secondary);
+  font-size: 20px;
+}
+
+.fullscreen {
+  position: fixed;
+  right: 2vw;
+  bottom: 2vh;
+  padding: 8px 14px;
+  background: var(--k-background-control);
+  border: 1px solid var(--k-border-subtle);
+  border-radius: var(--k-radius-control);
+  color: var(--k-text-secondary);
+  opacity: 0;
+  transition: opacity 200ms;
+  cursor: pointer;
+}
+
+.fullscreen[data-visible='true'],
+.fullscreen:focus-visible {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fullscreen {
+    transition: none;
+  }
+}

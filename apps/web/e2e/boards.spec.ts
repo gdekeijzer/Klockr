@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { ApiServer } from './server';
 
 test.use({ timezoneId: 'Europe/Amsterdam' });
@@ -299,4 +299,56 @@ test('M4 Boards: presets, scoped sources/audiences, Messages, disconnect + resyn
   expect(attempt).toBe(401);
 
   for (const b of [speaker, production, lobby]) await b.context.close();
+});
+
+test('long timers fit the Board; a Board opens in its own tab without a share link', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/');
+  await page.getByLabel('Duration (mm:ss)').fill('136:40:42');
+  await page.getByRole('button', { name: 'Create Quick Timer' }).click();
+  await expect(page).toHaveURL(/\/show\/[0-9a-f-]{36}$/);
+  await expect(page.getByTestId('connection-status')).toHaveText('LIVE');
+  const showId = page.url().split('/show/')[1] ?? '';
+
+  // The digits stay inside the Board, in the scaled preview and full screen.
+  const inside = async (frame: Locator, digits: Locator) => {
+    const f = await frame.boundingBox();
+    const d = await digits.boundingBox();
+    expect(f && d).toBeTruthy();
+    if (!f || !d) return;
+    expect(d.x).toBeGreaterThanOrEqual(f.x - 1);
+    expect(d.x + d.width).toBeLessThanOrEqual(f.x + f.width + 1);
+    expect(d.y + d.height).toBeLessThanOrEqual(f.y + f.height + 1);
+  };
+  await page.goto(`/show/${showId}/boards`);
+  const preview = page.getByTestId('board-preview');
+  await expect(preview.getByTestId('board-timer')).toHaveText('136:40:42');
+  await inside(preview, preview.getByTestId('board-timer'));
+
+  const shares = await page.evaluate(
+    async (id) => await (await fetch(`/api/v1/shows/${id}/board-shares`)).text(),
+    showId,
+  );
+  const [tab] = await Promise.all([
+    context.waitForEvent('page'),
+    page.getByTestId('board-open').click(),
+  ]);
+  await expect(tab).toHaveURL(new RegExp(`/show/${showId}/board/[0-9a-f-]{36}$`));
+  const digits = tab.getByTestId('board-timer');
+  await expect(digits).toHaveText('136:40:42');
+  await tab.setViewportSize({ width: 900, height: 600 });
+  await inside(tab.locator('main'), digits);
+
+  // Starting from the Operator reaches the opened tab, and no share link was created.
+  await page.goto(`/show/${showId}`);
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(digits).toHaveAttribute('data-status', 'running');
+  expect(
+    await page.evaluate(
+      async (id) => await (await fetch(`/api/v1/shows/${id}/board-shares`)).text(),
+      showId,
+    ),
+  ).toBe(shares);
 });

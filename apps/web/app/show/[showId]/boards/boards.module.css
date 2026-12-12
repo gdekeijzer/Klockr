@@ -32,6 +32,14 @@
   outline-offset: -2px;
 }
 
+/* Preview heading with the "open in new tab" link. */
+.previewHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--k-spacing-2);
+}
+
 /* Preview: the real renderer, scaled into a 16:9 frame. */
 .previewFrame {
   position: relative;
@@ -49,8 +57,14 @@
   left: 0;
   width: 1600px;
   height: 900px;
+  container-type: size;
   transform-origin: top left;
   pointer-events: none;
+}
+
+/* The Board fills the 1600×900 frame (its sizes are relative to itself, not the window). */
+.previewInner > * {
+  height: 100%;
 }
 
 .components {
