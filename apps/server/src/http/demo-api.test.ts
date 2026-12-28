@@ -74,6 +74,33 @@ describe('demo Events (ADR-0015)', () => {
     await runSelfServiceDemo(server, clock);
   });
 
+  it('speaks the language staff chose, also in the mail and after a restart', async () => {
+    const clock = new ManualClock(START);
+    const { app, services, store } = (server = await startTestServer({
+      clock,
+      demos: true,
+      publicUrl: 'https://demo.example',
+    }));
+    const made = await createDemo(
+      staffContext(clock.now()),
+      { customer: 'The Quay', email: 'crew@quay.example', language: 'en' },
+      services,
+    );
+    if (!made.ok) throw new Error(made.error.message);
+    expect(made.value.demo.language).toBe('en');
+    const mail = store.outbox.at(-1)?.email;
+    expect(mail?.subject).toBe('Your KLOCKR demo is ready');
+    expect(mail?.text).toContain('A demo event is ready for The Quay');
+    // The first opening plans the day again: still English.
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/demos/open',
+      payload: { token: made.value.token },
+    });
+    const event = await store.loadEvent(made.value.demo.eventId as never);
+    expect(event?.rooms.map((r) => r.name)).toContain('Main Hall');
+  });
+
   it('self-service is limited per client and in total, and can be paused', async () => {
     const clock = new ManualClock(START);
     const s = (server = await startTestServer({ clock, demos: true }));
@@ -114,7 +141,7 @@ describe('demo Events (ADR-0015)', () => {
     ).toMatchObject({ ok: false, error: { code: 'forbidden' } });
 
     for (let i = 6; i < 50; i++) {
-      await startSelfServiceDemo(services, () => true);
+      await startSelfServiceDemo('en', services, () => true);
     }
     expect((await start('203.0.113.4')).statusCode).toBe(429);
     clock.advance(48 * 3_600_000);
@@ -133,6 +160,7 @@ describe('demo Events (ADR-0015)', () => {
       ['POST', '/api/v1/platform/demos/00000000-0000-4000-8000-000000000001/withdraw'],
       ['POST', '/api/v1/demos'],
       ['POST', '/api/v1/demos/open'],
+      ['POST', '/api/v1/demos/018f0000-0000-7000-8000-000000000000/own-event'],
       ['GET', '/api/v1/demos/00000000-0000-4000-8000-000000000001'],
       ['POST', '/api/v1/demos/00000000-0000-4000-8000-000000000001/restart'],
     ] as const) {

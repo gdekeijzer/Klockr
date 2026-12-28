@@ -1,5 +1,7 @@
 import type {
   CreateDemoResponse,
+  DemoLanguageDto,
+  OwnEventRequest,
   DemoState,
   ExtendDemoResponse,
   OpenDemoResponse,
@@ -787,8 +789,12 @@ export function fetchPlatformDemos(): Promise<PlatformDemosResponse> {
 export function createPlatformDemo(
   customer: string,
   email: string | null,
+  language: DemoLanguageDto,
 ): Promise<CreateDemoResponse> {
-  return request('/platform/demos', { method: 'POST', body: JSON.stringify({ customer, email }) });
+  return request('/platform/demos', {
+    method: 'POST',
+    body: JSON.stringify({ customer, email, language }),
+  });
 }
 
 /** A new link for the same demo; the previous one stops working. */
@@ -811,8 +817,13 @@ export function withdrawPlatformDemo(id: string): Promise<void> {
 export const demoUrl = (token: string): string => `${window.location.origin}/demo#token=${token}`;
 
 /** Start a demo from the homepage, or go on with the one this browser has. */
-export function startDemo(): Promise<OpenDemoResponse> {
-  return request('/demos', { method: 'POST', body: '{}' });
+export function startDemo(language: DemoLanguageDto): Promise<OpenDemoResponse> {
+  return request('/demos', { method: 'POST', body: JSON.stringify({ language }) });
+}
+
+/** A new Event of this browser's own, begun from the demo as it is now. */
+export function createOwnEvent(eventId: string, input: OwnEventRequest): Promise<OpenDemoResponse> {
+  return request(`/demos/${eventId}/own-event`, { method: 'POST', body: JSON.stringify(input) });
 }
 
 export function openDemo(token: string): Promise<OpenDemoResponse> {

@@ -1,6 +1,6 @@
 # ADR-0015 — Demo Events
 
-**Status:** Accepted (decided 2026-12; steps 1, 2 and 3 implemented 2026-12-28)
+**Status:** Accepted (decided 2026-12; steps 1 to 4 implemented 2026-12-28)
 
 ## Context
 
@@ -25,16 +25,15 @@ The product owner wants to show a complete production (rooms, speakers, workshop
 14. **Self-service (step 3).** Where demos are on, the landing page offers one: a line under the main actions, the Quick Timer stays first. A click makes the visitor's own copy, already under way, without an account or address. The link secret exists only in that browser's cookie. It lives once, 48 hours, and is then closed; the data follows the normal clean-up. The same browser goes on with the demo it has instead of getting a second one.
 15. **Limits (step 3).** Five new demos per client address per 24 hours (in the memory of the one server, so a restart clears it) and 50 self-service demos alive at a time; beyond that the page says to try later. Every start counts as an abuse signal. A visitor who shares an address with many others (a venue, an office) shares the five.
 16. **Off switch (step 3).** Settings has "Self-service demos" (`platform.settings`, reason, step-up, audited), on by default where demos are on. Pausing anonymous creation closes it too. Demos that run continue. Staff sees self-service demos after the customer demos, without a name, and can only withdraw them.
+17. **Language (step 4).** A demo is in Dutch or English: staff chooses, the homepage follows the browser. The language is on the marking and covers the content and the mail; the interface of KLOCKR stays English. The English texts are a translation of the one template, so keys, times and people are the same, and a test fails when a text has no translation.
+18. **Own Event (step 4).** From the demo page a visitor may begin a real Event: a new anonymous Event with the Rooms, Shows, Queues, relations and Boards as they are in the demo at that moment, clean and idle, with every planned time moved to the chosen start. Links, Devices, locks, messages and the marking are not copied, so it is not a demo and cannot be restarted. The demo does not change. It follows the rules of any anonymous Event (creating browser, 7 days, can be claimed, "Pause anonymous creation", abuse signal `anonymous_event`).
+19. **All-rooms timeline (step 4).** Not a demo feature: every Event has a Timeline tab, a read-only view of the Primary Queue of each Show in Room order. See UI_COMPONENTS.
 
 ## Consequences
 
 - The demo bar shows only on management views, recognised by a readable marker cookie without a secret. Boards look exactly like real Boards.
 - A lost link cannot be shown again: make a new link for the demo.
 - Everyone with a customer's link shares that customer's copy, with Master rights in it.
-
-## Not yet
-
-All-rooms timeline, a demo as the start of an own Event, English content (step 4).
 
 ## Alternatives considered
 

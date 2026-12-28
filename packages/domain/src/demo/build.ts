@@ -8,6 +8,7 @@ import { DEFAULT_SHOW_SCHEDULE } from '../schedule/settings';
 import type { QueueState, ShowAggregate } from '../show/aggregate';
 import type { EpochMs } from '../time';
 import { DEFAULT_TIMER_THRESHOLDS, type TimerState } from '../timer';
+import { demoTemplate, type DemoLanguage } from './demo';
 import { LICHTSPOOR, type DemoBoard, type DemoItem, type DemoShow } from './lichtspoor';
 
 const MINUTE_MS = 60_000;
@@ -35,8 +36,9 @@ export function buildDemo(
   dayStart: EpochMs,
   now: EpochMs,
   ids: DemoIds,
+  language: DemoLanguage,
 ): BuiltDemo {
-  const t = LICHTSPOOR;
+  const t = demoTemplate(language);
   const roomId = (key: string) => RoomId(ids(`room/${key}`));
   const rooms = t.rooms.map((r, position): Room => ({
     id: roomId(r.key),

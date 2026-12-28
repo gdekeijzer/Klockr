@@ -4,7 +4,16 @@ import { EventId } from '../ids';
 import { calculateShowSchedule } from '../schedule';
 import { deriveTimer } from '../timer';
 import { buildDemo, restartEvent, restartShow } from './build';
-import { demoBoardIds, demoDayStart, isDemoResetDue, normalizeDemoCustomer } from './demo';
+import {
+  demoBoardIds,
+  demoDayStart,
+  demoTemplate,
+  isDemoResetDue,
+  normalizeDemoCustomer,
+} from './demo';
+import { ENGLISH } from './english';
+import { ownEventFromDemo } from './own-event';
+import { createEvent } from '../event';
 
 const MIN = 60_000;
 const OPENED = Date.UTC(2026, 11, 28, 9, 42, 18); // 10:42:18 in Amsterdam
@@ -19,7 +28,8 @@ function ids() {
   };
 }
 const EVENT = EventId('00000000-0000-4000-9000-000000000001');
-const build = (now = OPENED, idFor = ids()) => buildDemo(EVENT, demoDayStart(now), now, idFor);
+const build = (now = OPENED, idFor = ids()) =>
+  buildDemo(EVENT, demoDayStart(now), now, idFor, 'nl');
 
 describe('demo day', () => {
   it('starts on a round five minutes, about 72 minutes before it is opened', () => {
@@ -160,4 +170,120 @@ it('normalizes the customer name', () => {
   expect(normalizeDemoCustomer('  Theater   De Kade ')).toBe('Theater De Kade');
   expect(normalizeDemoCustomer('   ')).toBeNull();
   expect(normalizeDemoCustomer('x'.repeat(81))).toBeNull();
+});
+
+describe('English content', () => {
+  /** Every text a visitor can read. */
+  const texts = (language: 'nl' | 'en') => {
+    const t = demoTemplate(language);
+    return [
+      t.description,
+      ...t.rooms.flatMap((r) => [r.name, r.description]),
+      ...t.eventBoards.map((b) => b.name),
+      ...t.shows.flatMap((s) => [
+        s.title,
+        ...s.boards.map((b) => b.name),
+        ...s.queues.flatMap((q) => [
+          q.name,
+          ...q.items.flatMap((i) => [i.title, i.subtitle ?? '', i.notes ?? '']),
+        ]),
+      ]),
+    ].filter((text) => text !== '');
+  };
+
+  it('translates every text except names and words that are the same', () => {
+    const same = [...new Set(texts('nl').filter((text) => !(text in ENGLISH)))];
+    expect(same.sort()).toEqual([
+      'Audio',
+      'Aylin Demirtas',
+      'Backstage',
+      'Bo Lindeman',
+      'FOH',
+      'Foyer',
+      'Ilse Roemer',
+      'Joris Haverkamp',
+      'Keynote · Daan Okkerse',
+      'Lunch',
+      'Mirthe Kolk',
+      'Opening',
+      'Rigging basics',
+      'Sanne Verhulst',
+      'Slides keynote',
+      'Trio Kwint',
+      'Workshop · Casper Nijboer',
+      'Workshop · Femke Olthof',
+      'Workshop · Rik van Elzen',
+      'Workshops',
+    ]);
+    // No translation for a text that is no longer in the template.
+    expect(Object.keys(ENGLISH).filter((text) => !texts('nl').includes(text))).toEqual([]);
+  });
+
+  it('is the same show: ids and times do not depend on the language', () => {
+    const idFor = ids();
+    const at = demoDayStart(OPENED);
+    const nl = buildDemo(EVENT, at, OPENED, idFor, 'nl');
+    const en = buildDemo(EVENT, at, OPENED, idFor, 'en');
+    const shape = (d: typeof nl) =>
+      d.shows.map(({ show }) =>
+        show.queues.map((q) => q.items.map((i) => [i.id, i.plannedStartAt, i.actualStartAt])),
+      );
+    expect(shape(en)).toEqual(shape(nl));
+    expect(en.event.rooms[0]?.name).toBe('Main Hall');
+  });
+});
+
+describe('a demo as the beginning of an own Event', () => {
+  it('copies content and planning to another day, clean and with new ids', () => {
+    const { event: demo, shows } = build();
+    const now = OPENED + 90 * MIN;
+    const startsAt = Date.UTC(2027, 5, 10, 8);
+    const base = createEvent(
+      EventId('00000000-0000-4000-9000-000000000002'),
+      { name: 'Vakdag', description: null, startsAt, endsAt: null, timeZone: 'Europe/London' },
+      now,
+    );
+    if (!base.ok) throw new Error('invalid event');
+    let n = 0;
+    const own = ownEventFromDemo(demo, new Map(shows.map((s) => [s.show.showId, s.show])), {
+      event: base.value,
+      dayStartsAt: demoDayStart(OPENED),
+      startsAt,
+      newId: () => `10000000-0000-4000-8000-${String(++n).padStart(12, '0')}`,
+      now,
+    });
+    expect(own.event.event).toMatchObject({
+      name: 'Vakdag',
+      startsAt,
+      endsAt: startsAt + 300 * MIN,
+      timeZone: 'Europe/London',
+      ownership: 'anonymous',
+    });
+    expect(own.event.rooms.map((r) => r.name)).toEqual(demo.rooms.map((r) => r.name));
+    expect(own.event.shows.map((p) => p.roomId)).toEqual(own.event.rooms.map((r) => r.id));
+    expect(own.event.boards[0]?.sources).toEqual({
+      kind: 'room',
+      roomId: own.event.rooms[2]?.id,
+    });
+    const main = own.shows[0];
+    const keynote = main?.queues[0]?.items[2];
+    expect(keynote).toMatchObject({
+      title: 'Rust op de vloer',
+      plannedStartAt: startsAt + 45 * MIN,
+      actualStartAt: null,
+      timer: { status: 'idle', durationMs: 40 * MIN },
+    });
+    expect(main?.showSchedule).toMatchObject({
+      timeZone: 'Europe/London',
+      scheduleDate: '2027-06-10',
+    });
+    expect(own.shows.every((s) => s.queues.every((q) => q.queue.currentItemId === null))).toBe(
+      true,
+    );
+    // Nothing of the copy points at the demo.
+    const text = JSON.stringify(own);
+    for (const { show } of shows) expect(text).not.toContain(show.showId);
+    for (const r of demo.rooms) expect(text).not.toContain(r.id);
+    expect(text).not.toContain(EVENT);
+  });
 });

@@ -7,6 +7,7 @@ import { renderSVG } from 'uqr';
 import { BoardView } from '../../../components/board/BoardView';
 import { Logo } from '../../../components/brand/Logo';
 import { AccessNotice } from '../../../components/chrome/AppHeader';
+import { OwnEvent } from '../../../components/demo/OwnEvent';
 import { RestartDemo } from '../../../components/demo/RestartDemo';
 import { ApiError, fetchDemo } from '../../../lib/api';
 import { useBoardRealtime } from '../../../lib/use-realtime';
@@ -123,7 +124,21 @@ export function DemoStage({ eventId }: { readonly eventId: string }) {
           <Link className={styles.secondary} href={`/event/${eventId}`}>
             Open Event Dashboard
           </Link>
+          <Link className={styles.secondary} href={`/event/${eventId}/timeline`}>
+            Open timeline of all rooms
+          </Link>
         </span>
+      </section>
+      <section className={styles.plan} aria-labelledby="demo-own">
+        <h2 id="demo-own" className={styles.tileTitle}>
+          Start your own Event from this demo
+        </h2>
+        <p className={styles.tileText}>
+          You get a copy with these rooms, sessions and Boards, including your changes, on a day you
+          choose. No timer runs in it, and it does not end with the demo. This browser keeps it for
+          7 days; sign in to keep it for good.
+        </p>
+        <OwnEvent eventId={eventId} />
       </section>
       <p className={styles.muted}>
         All names in this demo are fictional.{' '}

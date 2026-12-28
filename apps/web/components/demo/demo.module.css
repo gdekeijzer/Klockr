@@ -71,3 +71,15 @@
   cursor: default;
   text-decoration: none;
 }
+
+.own {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  align-items: end;
+  gap: var(--k-spacing-3);
+}
+
+.own .error {
+  grid-column: 1 / -1;
+  margin: 0;
+}

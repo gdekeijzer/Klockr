@@ -25,7 +25,7 @@ import ev from './event.module.css';
  */
 export function EventFrame(props: {
   eventId: string;
-  view: 'dashboard' | 'devices' | 'room' | 'people';
+  view: 'dashboard' | 'timeline' | 'devices' | 'room' | 'people';
   rt: EventRealtime;
   now: number;
   roomName?: string | undefined;
@@ -60,6 +60,7 @@ export function EventFrame(props: {
         active={props.view === 'room' ? 'dashboard' : props.view}
         tabs={[
           { key: 'dashboard', label: 'Event Dashboard', href: `/event/${eventId}` },
+          { key: 'timeline', label: 'Timeline', href: `/event/${eventId}/timeline` },
           { key: 'devices', label: 'Devices & Boards', href: `/event/${eventId}/devices` },
           ...(access === null ||
           can(access, 'role_link.manage') ||

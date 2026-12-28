@@ -28,7 +28,7 @@ export function StartDemo() {
     setBusy(true);
     setError(null);
     try {
-      const { eventId } = await startDemo();
+      const { eventId } = await startDemo(navigator.language.startsWith('nl') ? 'nl' : 'en');
       router.push(`/demo/${eventId}`);
     } catch (e) {
       setBusy(false);

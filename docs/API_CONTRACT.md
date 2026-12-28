@@ -326,3 +326,6 @@ Behind the platform session, `platform.read`.
 - `POST /api/v1/demos/open` 48 hours or more after the last start begins the day again.
 - Step 3: `POST /api/v1/demos` (public) → `201 { eventId }` and the cookies of an opened demo, or `200` with the self-service demo this browser already has. Paused → `503 creation_paused`; five per client per 24 hours or 50 alive → `429 rate_limited`. `customer` is `null` for a self-service demo; `…/link` and `…/extend` refuse it (`400`).
 - `PUT /api/v1/platform/settings/self-service-demos` `{ paused, reason }` (`platform.settings`, step-up) → the settings, with `selfServiceDemosPaused` and `changed.selfServiceDemos`. `GET /api/v1/notice` also returns `selfServiceDemos` (offered here and now).
+- Step 4: `POST /api/v1/platform/demos` takes `language` (`nl` default, `en`), `POST /api/v1/demos` takes `language` (`en` default); demo and demo state return it.
+- `POST /api/v1/demos/{eventId}/own-event` `{ name, startsAt, timeZone }` (demo link cookie, `event.manage`) → `201 { eventId }` and the owner cookie of the new Event. Anonymous creation paused and not signed in → `503 creation_paused`; unknown timezone → `400`.
+- Event state: `shows[].agenda[]` also has `plannedEnd` and `projectedEnd` (nullable).

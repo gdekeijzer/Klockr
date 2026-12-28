@@ -307,3 +307,13 @@ Quick Timer first-run should not present an empty enterprise dashboard. It shoul
 ## 21. Component implementation rule
 
 Before introducing a new visual component, Claude should check whether the concept belongs in this component contract or composes existing primitives. Avoid one-off UI variants that encode business rules differently per screen.
+- Own Event (`components/demo/OwnEvent`): on the demo page, behind a button; name, start and timezone. Leads to the Event Dashboard of the new Event.
+
+## 21. Event Timeline
+
+`/event/{eventId}/timeline`: all Rooms on one time axis, for everyone who may read the Event.
+
+- One lane per Show (its Primary Queue), in Room order, then Shows without a Room; an active Room without a Show keeps an empty lane. The label has Room, Show and the ahead/behind chip.
+- Same visual language as the Master timeline: dashed outline = planned, filled = projected, CURRENT, DONE and FIXED in words, a blue line for now. An item opens the Operator view of its Show; nothing on this page changes a Show.
+- Times are the server's projection, refreshed on every change and every 30 seconds; offline, the last confirmed state stays. An overrunning current item reaches to now.
+- One day at a time in the Event timezone; a day choice appears when the Event has more days. It opens on today, else on the next day with items, and brings now into view once.

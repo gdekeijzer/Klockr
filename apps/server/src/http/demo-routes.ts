@@ -4,6 +4,7 @@ import {
   getDemoState,
   listDemos,
   openDemo,
+  ownEventOfDemo,
   renewDemoLink,
   restartDemo,
   resumeSelfServiceDemo,
@@ -16,7 +17,9 @@ import {
   createDemoRequestSchema,
   idSchema,
   openDemoRequestSchema,
+  ownEventRequestSchema,
   renewDemoLinkRequestSchema,
+  startDemoRequestSchema,
   type OpenDemoResponse,
 } from '@klockr/contracts';
 import { SELF_SERVICE_DEMOS_PER_CLIENT } from '@klockr/domain';
@@ -24,9 +27,15 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { clientAddress } from '../infra/client-address';
 import { FixedWindowLimiter } from '../infra/rate-limiter';
-import { DEMO_MARKER_PREFIX, demoMarkerCookieName, roleLinkCookieName } from './auth';
+import {
+  DEMO_MARKER_PREFIX,
+  demoMarkerCookieName,
+  eventCookieName,
+  roleLinkCookieName,
+  sessionFromCookies,
+} from './auth';
 import { errorBody, httpStatusOf } from './errors';
-import { badRequest, type ApiOptions } from './routes';
+import { badRequest, setOwnerCookie, type ApiOptions } from './routes';
 
 const fail = (reply: FastifyReply, error: AppError) =>
   reply.code(httpStatusOf(error)).send(errorBody(error));
@@ -126,6 +135,8 @@ export function registerDemoRoutes(
   );
 
   app.post('/api/v1/demos', limit, async (request, reply) => {
+    const body = startDemoRequestSchema.safeParse(request.body ?? {});
+    if (!body.success) return badRequest(reply, body.error);
     // The demo this browser already has, instead of a second one.
     const mine = Object.keys(request.cookies).flatMap((name) => {
       if (!name.startsWith(DEMO_MARKER_PREFIX)) return [];
@@ -135,7 +146,9 @@ export function registerDemoRoutes(
     const resumed = await resumeSelfServiceDemo(mine, services);
     if (resumed) return { eventId: resumed.eventId } satisfies OpenDemoResponse;
     const client = clientAddress(request.headers, request.ip);
-    const result = await startSelfServiceDemo(services, () => starts.allow(client));
+    const result = await startSelfServiceDemo(body.data.language, services, () =>
+      starts.allow(client),
+    );
     if (!result.ok) return fail(reply, result.error);
     void services.abuseRecorder.record('self_service_demo', client);
     return welcome(reply.code(201), result.value.token, result.value);
@@ -158,4 +171,33 @@ export function registerDemoRoutes(
     const result = await restartDemo(eventId, token, services);
     return result.ok ? result.value : fail(reply, result.error);
   });
+
+  /** Step 4: a new Event of this browser's own, begun from the demo. */
+  app.post(
+    '/api/v1/demos/:eventId/own-event',
+    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const params = eventParams.safeParse(request.params);
+      if (!params.success) return badRequest(reply, params.error);
+      const body = ownEventRequestSchema.safeParse(request.body);
+      if (!body.success) return badRequest(reply, body.error);
+      const { eventId } = params.data;
+      const signedIn = (await sessionFromCookies(request.cookies, services)) !== null;
+      const result = await ownEventOfDemo(
+        eventId,
+        request.cookies[roleLinkCookieName(eventId)],
+        body.data,
+        signedIn,
+        services,
+      );
+      if (!result.ok) return fail(reply, result.error);
+      void services.abuseRecorder.record(
+        'anonymous_event',
+        clientAddress(request.headers, request.ip),
+      );
+      const own = result.value;
+      setOwnerCookie(reply, eventCookieName(own.eventId), own.ownerToken, options);
+      return reply.code(201).send({ eventId: own.eventId } satisfies OpenDemoResponse);
+    },
+  );
 }

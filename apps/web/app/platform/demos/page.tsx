@@ -1,6 +1,6 @@
 'use client';
 
-import type { CreateDemoResponse, PlatformDemo } from '@klockr/contracts';
+import type { CreateDemoResponse, DemoLanguageDto, PlatformDemo } from '@klockr/contracts';
 import { useEffect, useState } from 'react';
 import {
   createPlatformDemo,
@@ -42,6 +42,7 @@ export default function PlatformDemosPage() {
   const [error, setError] = useState<string | null>(null);
   const [customer, setCustomer] = useState('');
   const [email, setEmail] = useState('');
+  const [language, setLanguage] = useState<DemoLanguageDto>('nl');
   const [busy, setBusy] = useState(false);
   const [issued, setIssued] = useState<IssuedLink | null>(null);
   const manage = can('platform.demo.manage');
@@ -86,7 +87,7 @@ export default function PlatformDemosPage() {
   const create = () =>
     run(async () => {
       const to = email.trim() || null;
-      await show(await createPlatformDemo(customer, to), to);
+      await show(await createPlatformDemo(customer, to, language), to);
       setCustomer('');
       setEmail('');
     }, 'Could not make the demo');
@@ -146,6 +147,17 @@ export default function PlatformDemosPage() {
                 setEmail(e.target.value);
               }}
             />
+            <select
+              className={home.textInput}
+              value={language}
+              aria-label="Language of the demo and the mail"
+              onChange={(e) => {
+                setLanguage(e.target.value as DemoLanguageDto);
+              }}
+            >
+              <option value="nl">Dutch</option>
+              <option value="en">English</option>
+            </select>
             <button type="submit" className={home.primary} disabled={busy}>
               {busy ? 'Working…' : email.trim() ? 'Create and send' : 'Create and copy link'}
             </button>
@@ -248,6 +260,7 @@ function DemoRow(props: {
       <span className={styles.muted}>
         {ended ? 'Link ended' : 'Link ends'} {time(demo.expiresAt)}
       </span>
+      <span className={styles.muted}>{demo.language === 'en' ? 'English' : 'Dutch'}</span>
       <span className={styles.muted}>
         {selfService ? 'Started from the homepage' : `Made by ${demo.createdBy}`}
       </span>

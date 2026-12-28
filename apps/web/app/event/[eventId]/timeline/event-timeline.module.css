@@ -1,0 +1,56 @@
+.lanes {
+  grid-template-columns: minmax(150px, 260px) minmax(0, 1fr);
+}
+
+.label {
+  justify-content: space-between;
+  gap: var(--k-spacing-2);
+}
+
+.names {
+  display: grid;
+  min-width: 0;
+}
+
+.room,
+.show {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.show {
+  color: var(--k-text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.block {
+  text-decoration: none;
+}
+
+/* Done: quieter by its surface, so the text keeps its contrast. */
+.block[data-completed='true'] {
+  opacity: 1;
+  background: var(--k-background-surface);
+  border-color: var(--k-border-subtle);
+}
+
+.block[data-completed='true'] > * {
+  color: var(--k-text-secondary);
+}
+
+.day {
+  width: auto;
+  margin-right: auto;
+}
+
+/* On a phone the names stay, the offset chips make room. */
+@media (max-width: 640px) {
+  .lanes {
+    grid-template-columns: 112px minmax(0, 1fr);
+  }
+
+  .offset {
+    display: none;
+  }
+}

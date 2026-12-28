@@ -173,11 +173,44 @@ test('a visitor starts a demo from the homepage and finds it back', async ({ pag
   await page.getByTestId('start-demo').click();
   await expect(page).toHaveURL(/\/demo\/[0-9a-f-]{36}$/);
   await expect(page.getByTestId('demo-context')).toContainText('Your demo');
-  await expect(page.getByTestId('demo-tile-speaker')).toContainText('Rust op de vloer');
+  // The language of the browser.
+  await expect(page.getByTestId('demo-tile-speaker')).toContainText('Calm on the floor');
   await expectAccessible(page);
   const url = page.url();
 
   await page.goto('/');
   await page.getByTestId('start-demo').click();
   await expect(page).toHaveURL(url);
+});
+
+test('all rooms on one timeline, and an own Event begun from the demo', async ({ browser }) => {
+  await db.query('update demos set expires_at = now() where customer is null');
+  const context = await browser.newContext({
+    locale: 'nl-NL',
+    timezoneId: 'Europe/Amsterdam',
+    viewport: { width: 1440, height: 900 },
+  });
+  const page = await context.newPage();
+  await page.goto('/');
+  await page.getByTestId('start-demo').click();
+  await page.getByRole('link', { name: 'Open timeline of all rooms' }).click();
+  await expect(page.getByTestId('room-lane')).toHaveCount(4);
+  await expect(page.getByTestId('room-lane').first()).toContainText('Grote Zaal');
+  const keynote = page.getByRole('link', { name: /^Rust op de vloer\s*CURRENT/ });
+  await expect(keynote).toBeVisible();
+  await expect(page.getByTestId('event-timeline-now')).toBeAttached();
+  await expectAccessible(page);
+
+  await page.goBack();
+  await page.getByRole('button', { name: 'Start my own Event…' }).click();
+  await page.getByLabel('Event name').fill('Techniekdag');
+  await page.getByLabel('Doors open').fill('2031-06-10T09:00');
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Create my Event' }).click();
+  await expect(page.getByTestId('event-name')).toHaveText('Techniekdag');
+  await expect(page.getByTestId('demo-bar')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Timeline', exact: true }).click();
+  await expect(page.getByRole('link', { name: /^Opening\s*09:30/ })).toBeVisible();
+  await expect(page.getByTestId('event-timeline-now')).toHaveCount(0);
+  await context.close();
 });

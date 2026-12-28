@@ -1,5 +1,13 @@
 # Changelog
 
+## Demo Events, step 4 — 2026-12-28 — grow on
+
+- web: Event Timeline (`/event/{eventId}/timeline`): all Rooms on one time axis, planned and projected, for every Event;
+- demo: content and mail in Dutch or English; staff chooses, the homepage follows the browser;
+- demo: "Start my own Event" copies the demo as it is now to a new, clean Event on a chosen day;
+- api: `language` on demos, `POST /api/v1/demos/{eventId}/own-event`, `plannedEnd`/`projectedEnd` in the Event agenda;
+- db: `demos.language` (migration `0023_demo_language`).
+
 ## Demo Events, step 3 — 2026-12-28 — self-service
 
 - web: "Step into a running demo" on the homepage: an own copy for 48 hours, no account or address; the same browser returns to its demo;

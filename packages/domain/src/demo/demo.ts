@@ -1,6 +1,7 @@
 import { BoardId, type EventId, type GrantId } from '../ids';
 import type { DurationMs, EpochMs } from '../time';
-import { LICHTSPOOR } from './lichtspoor';
+import { inEnglish } from './english';
+import { LICHTSPOOR, type DemoTemplate } from './lichtspoor';
 
 const MINUTE_MS = 60_000;
 /** The start of a demo day falls on a round five minutes. */
@@ -19,6 +20,16 @@ export const SELF_SERVICE_DEMO_LIMIT = 50;
 export const SELF_SERVICE_DEMOS_PER_CLIENT = 5;
 export const DEMO_CUSTOMER_MAX = 80;
 
+/** Language of the content of a demo. The interface of KLOCKR stays English. */
+export type DemoLanguage = 'nl' | 'en';
+
+const TEMPLATES: Readonly<Record<DemoLanguage, DemoTemplate>> = {
+  nl: LICHTSPOOR,
+  en: inEnglish(LICHTSPOOR),
+};
+/** The same show in each language: keys, times and people do not differ. */
+export const demoTemplate = (language: DemoLanguage): DemoTemplate => TEMPLATES[language];
+
 /**
  * The marking of a demo Event. Only an Event with this record can be opened through a demo link
  * or restarted; every other Event is refused, so a real Show can never be reset.
@@ -30,6 +41,7 @@ export interface Demo {
   readonly grantId: GrantId;
   /** Null for a demo a visitor started without staff (self-service). */
   readonly customer: string | null;
+  readonly language: DemoLanguage;
   /** Where staff mailed the link. Erased 30 days after the demo ends. */
   readonly customerEmail: string | null;
   readonly createdAt: EpochMs;

@@ -273,3 +273,4 @@ The web container serves its own `/robots.txt` and `/sitemap.xml`. With `KLOCKR_
 3. Open the link in another browser (or a private window) and choose **Open the demo**. The demo day is planned around that moment.
 4. Step 2 (migration `0021_demo_customer`): fill in an e-mail address to mail the link; try **New link…**, **Extend** and **Withdraw…** in the list.
 5. Step 3 (migration `0022_self_service_demos`): on the homepage choose **Step into a running demo**. Then pause **Self-service demos** in `/platform` → **Settings** and reload the homepage: the line is gone.
+6. Step 4 (migration `0023_demo_language`): make an English demo in the portal; on the demo page open the timeline of all rooms and start an own Event.

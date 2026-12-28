@@ -184,3 +184,4 @@ Rules:
 - Only an Event with a `demos` marking whose grant is the presented link can be restarted.
 - Step 2: opening the link 48 hours after the last start begins the day again; a demo can be extended (14 days from now), given a new link (the old one stops) or withdrawn (link revoked, Event soft-deleted). The cleanup leaves a demo alone until it has ended; the customer's address is erased 30 days after that.
 - Step 3: a self-service demo has the same grant, for 48 hours; its secret is only in the visitor's HttpOnly cookie. It cannot be extended or get a new link.
+- Step 4: an own Event begun from a demo is an ordinary anonymous Event with its own `anonymous_event_owner` grant; no credential of the demo works on it, or the other way round.

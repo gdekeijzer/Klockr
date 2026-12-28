@@ -189,6 +189,54 @@ export async function runSelfServiceDemo(server: Server, clock: ManualClock): Pr
   expect(Math.abs(clock.now() - state.dayStartsAt - 72 * MIN)).toBeLessThanOrEqual(2.5 * MIN);
   expect(state.boards).toHaveLength(5);
 
+  // Step 4: an own Event from the demo, with what the visitor changed, on another day.
+  const startsAt = clock.now() + 30 * 24 * HOUR;
+  const copy = (cookie: string, payload: Record<string, unknown>) =>
+    app.inject({
+      method: 'POST',
+      url: `/api/v1/demos/${first.body.eventId}/own-event`,
+      headers: { cookie },
+      payload,
+    });
+  const wish = { name: 'Techniekdag', startsAt, timeZone: 'Europe/London' };
+  expect((await copy('', wish)).statusCode).toBe(404);
+  expect((await copy(first.cookie, { ...wish, timeZone: 'Mars/Base' })).statusCode).toBe(400);
+  const made = await copy(first.cookie, wish);
+  expect(made.statusCode).toBe(201);
+  const ownId = made.json<{ eventId: string }>().eventId;
+  const ownCookie = cookies(made.headers['set-cookie']).join('; ');
+  const own = eventStateSnapshotSchema.parse(
+    (
+      await app.inject({
+        method: 'GET',
+        url: `/api/v1/events/${ownId}/state`,
+        headers: { cookie: ownCookie },
+      })
+    ).json(),
+  );
+  expect(own.event).toMatchObject({ name: 'Techniekdag', startsAt, ownership: 'anonymous' });
+  expect(own.rooms).toHaveLength(4);
+  expect(own.shows).toHaveLength(4);
+  expect(own.boards).toHaveLength(2);
+  expect(own.shows.every((s) => s.current === null && s.runningTimers === 0)).toBe(true);
+  expect(own.shows[0]?.agenda[0]?.plannedStart).toBe(startsAt);
+  // Not a demo: the demo cookie does not open it, and it cannot be restarted.
+  for (const cookie of [first.cookie, ownCookie]) {
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/v1/demos/${ownId}/restart`,
+      headers: { cookie },
+    });
+    expect(res.statusCode).toBe(404);
+  }
+  // Its owner manages the Shows in it.
+  const ownShow = await app.inject({
+    method: 'GET',
+    url: `/api/v1/shows/${own.shows[0]?.id ?? ''}/state`,
+    headers: { cookie: ownCookie },
+  });
+  expect(ownShow.statusCode).toBe(200);
+
   // The same browser goes on with its demo; another one gets its own.
   clock.advance(HOUR);
   const again = await start(first.cookie);

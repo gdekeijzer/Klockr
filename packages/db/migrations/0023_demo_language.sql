@@ -1,0 +1,1 @@
+ALTER TABLE "demos" ADD COLUMN "language" text DEFAULT 'nl' NOT NULL;

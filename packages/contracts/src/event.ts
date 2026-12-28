@@ -129,6 +129,8 @@ export const eventAgendaItemSchema = z.object({
   title: z.string(),
   plannedStart: epochMsSchema.nullable(),
   projectedStart: epochMsSchema.nullable(),
+  plannedEnd: epochMsSchema.nullable(),
+  projectedEnd: epochMsSchema.nullable(),
   durationMs: z.int().nullable(),
   state: z.enum(['completed', 'current', 'upcoming', 'skipped']),
   fixedAnchor: z.boolean(),

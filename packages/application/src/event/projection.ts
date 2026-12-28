@@ -119,6 +119,8 @@ export function showSummary(
         title: i.title,
         plannedStart: s?.plannedStart ?? null,
         projectedStart: s?.projectedStart ?? null,
+        plannedEnd: s?.plannedEnd ?? null,
+        projectedEnd: s?.projectedEnd ?? null,
         durationMs: i.timer?.durationMs ?? i.plannedDurationMs,
         state:
           i.id === current?.id

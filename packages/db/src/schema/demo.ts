@@ -21,6 +21,8 @@ export const demos = pgTable(
     customer: text('customer'),
     /** Step 2: where the link was mailed; erased 30 days after the demo ends. */
     customerEmail: text('customer_email'),
+    /** Step 4: language of the content, `nl` or `en`. */
+    language: text('language').$type<'nl' | 'en'>().notNull().default('nl'),
     createdBy: text('created_by').notNull(),
     createdAt: tstz('created_at').notNull(),
     expiresAt: tstz('expires_at').notNull(),

@@ -1,9 +1,11 @@
-import type { DemoState, PlatformDemo } from '@klockr/contracts';
+import type { DemoState, OwnEventRequest, PlatformDemo } from '@klockr/contracts';
 import {
   BoardId,
   canStartDemo,
+  ANONYMOUS_SHOW_TTL_MS,
   buildDemo,
   commitEvent,
+  createEvent as createEventAggregate,
   DEMO_CUSTOMER_MAX,
   DEMO_SHARE_LABEL,
   DEMO_DAY_MS,
@@ -19,6 +21,7 @@ import {
   normalizeDemoCustomer,
   normalizeEmail,
   ok,
+  ownEventFromDemo,
   restartEvent,
   SELF_SERVICE_DEMO_LIMIT,
   SELF_SERVICE_DEMO_TTL_MS,
@@ -28,6 +31,7 @@ import {
   type BuiltDemo,
   type Demo,
   type DemoIds,
+  type DemoLanguage,
   type EpochMs,
   type EventAggregate,
   type PlatformAuditRecord,
@@ -37,7 +41,9 @@ import {
 import { authenticateToken } from '../auth';
 import type { Actor } from '../command';
 import { appError, type AppError, type CommandResult } from '../errors';
-import type { PlatformDeps } from '../event';
+import { loadEventView, type PlatformDeps } from '../event';
+import { guardShowCreation } from '../platform/system-service';
+import { newGrant } from '../show';
 import { platformAuditRecord } from '../platform/platform-audit';
 import { requirePlatform, type StaffContext, type StaffDeps } from '../platform/staff-service';
 import type {
@@ -74,6 +80,7 @@ const toPlatformDemo = (d: Demo): PlatformDemo => ({
   eventId: d.eventId,
   customer: d.customer,
   customerEmail: d.customerEmail,
+  language: d.language,
   createdAt: d.createdAt,
   createdBy: d.createdBy,
   expiresAt: d.expiresAt,
@@ -135,15 +142,16 @@ const newShow = (aggregate: ShowAggregate, expiresAt: EpochMs, now: EpochMs): Sh
 
 // --- Staff -------------------------------------------------------------------------------------
 
-/** The mail that brings a customer their demo. In Dutch, like the content of the demo. */
+/** The mail that brings a customer their demo, in the language of its content. */
 function demoMail(
-  demo: { readonly customer: string; readonly expiresAt: EpochMs },
+  demo: Pick<Demo, 'expiresAt' | 'language'> & { readonly customer: string },
   to: string,
   token: string,
   publicUrl: string,
   deps: DemoDeps,
 ): OutgoingEmail {
-  const until = new Date(demo.expiresAt).toLocaleDateString('nl-NL', {
+  const english = demo.language === 'en';
+  const until = new Date(demo.expiresAt).toLocaleDateString(english ? 'en-GB' : 'nl-NL', {
     day: 'numeric',
     month: 'long',
     year: 'numeric',
@@ -152,22 +160,39 @@ function demoMail(
   return {
     id: deps.ids.uuid(),
     to,
-    subject: 'Je KLOCKR-demo staat klaar',
-    text: [
-      'Hallo,',
-      '',
-      `Voor ${demo.customer} staat een demo-event klaar: een vakdag met vier zalen, sprekers en`,
-      'workshops. De show loopt al als je binnenkomt.',
-      '',
-      'Open de demo:',
-      `${publicUrl}/demo#token=${token}`,
-      '',
-      'Je kunt alles aanpassen, er gaat niets stuk. Open je de link na 48 uur opnieuw, dan begint',
-      `de demo weer schoon. De link werkt tot ${until}. Iedereen met deze link kan`,
-      'jullie demo openen.',
-      '',
-      'Tip: open het sprekersbord op je telefoon en bedien de timer op je laptop.',
-    ].join('\n'),
+    subject: english ? 'Your KLOCKR demo is ready' : 'Je KLOCKR-demo staat klaar',
+    text: (english
+      ? [
+          'Hello,',
+          '',
+          `A demo event is ready for ${demo.customer}: a trade day with four rooms, speakers and`,
+          'workshops. The show is already running when you come in.',
+          '',
+          'Open the demo:',
+          `${publicUrl}/demo#token=${token}`,
+          '',
+          'You can change everything; nothing can break. Open the link again after 48 hours and',
+          `the demo starts afresh. The link works until ${until}. Everyone with this link can`,
+          'open your demo.',
+          '',
+          'Tip: open the Speaker Board on your phone and run the timer on your laptop.',
+        ]
+      : [
+          'Hallo,',
+          '',
+          `Voor ${demo.customer} staat een demo-event klaar: een vakdag met vier zalen, sprekers en`,
+          'workshops. De show loopt al als je binnenkomt.',
+          '',
+          'Open de demo:',
+          `${publicUrl}/demo#token=${token}`,
+          '',
+          'Je kunt alles aanpassen, er gaat niets stuk. Open je de link na 48 uur opnieuw, dan begint',
+          `de demo weer schoon. De link werkt tot ${until}. Iedereen met deze link kan`,
+          'jullie demo openen.',
+          '',
+          'Tip: open het sprekersbord op je telefoon en bedien de timer op je laptop.',
+        ]
+    ).join('\n'),
     createdAt: deps.clock.now(),
   };
 }
@@ -203,7 +228,7 @@ const auditOf = (
 
 /** Build the template Event with its Shows, link and Board shares, and mark it as a demo. */
 async function storeDemo(
-  input: Pick<Demo, 'customer' | 'customerEmail' | 'createdBy' | 'openedAt'> & {
+  input: Pick<Demo, 'customer' | 'customerEmail' | 'language' | 'createdBy' | 'openedAt'> & {
     readonly ttlMs: number;
     readonly issued: { readonly token: string; readonly hash: string };
   },
@@ -218,7 +243,7 @@ async function storeDemo(
   const expiresAt = now + input.ttlMs;
   const ids: Record<string, string> = {};
   const dayStartsAt = demoDayStart(now);
-  const built = buildDemo(eventId, dayStartsAt, now, idsFrom(ids, deps));
+  const built = buildDemo(eventId, dayStartsAt, now, idsFrom(ids, deps), input.language);
 
   const grant: AccessGrant = {
     id: GrantId(deps.ids.uuid()),
@@ -239,6 +264,7 @@ async function storeDemo(
     grantId: grant.id,
     customer: input.customer,
     customerEmail: input.customerEmail,
+    language: input.language,
     createdAt: now,
     createdBy: input.createdBy,
     expiresAt,
@@ -268,7 +294,11 @@ async function storeDemo(
 /** Make a demo for a customer. The link secret is returned once, and mailed when asked. */
 export async function createDemo(
   ctx: StaffContext,
-  input: { readonly customer: string; readonly email?: string | null | undefined },
+  input: {
+    readonly customer: string;
+    readonly email?: string | null | undefined;
+    readonly language?: DemoLanguage | undefined;
+  },
   deps: DemoDeps,
 ): Promise<CommandResult<{ demo: PlatformDemo; token: string }>> {
   const refused = requirePlatform(ctx, 'platform.demo.manage', deps);
@@ -284,6 +314,7 @@ export async function createDemo(
     {
       customer,
       customerEmail: target?.to ?? null,
+      language: input.language ?? 'nl',
       createdBy: ctx.account.email,
       ttlMs: DEMO_TTL_MS,
       // The day is planned at the first opening.
@@ -483,7 +514,7 @@ async function claimRestart(
     ),
   );
   const dayStartsAt = demoDayStart(now);
-  const built = buildDemo(demo.eventId, dayStartsAt, now, idsFrom(ids, deps));
+  const built = buildDemo(demo.eventId, dayStartsAt, now, idsFrom(ids, deps), demo.language);
   const next: Demo = {
     ...demo,
     ids,
@@ -602,6 +633,7 @@ const stateOf = (demo: Demo, event: EventAggregate, token: string, deps: DemoDep
   eventId: demo.eventId,
   name: event.event.name,
   customer: demo.customer,
+  language: demo.language,
   expiresAt: demo.expiresAt,
   dayStartsAt: demo.dayStartsAt,
   dayEndsAt: demo.dayStartsAt + DEMO_DAY_MS,
@@ -621,6 +653,7 @@ const stateOf = (demo: Demo, event: EventAggregate, token: string, deps: DemoDep
  * secret only goes into this browser's cookie. The caller limits how many one client starts.
  */
 export async function startSelfServiceDemo(
+  language: DemoLanguage,
   deps: DemoDeps,
   allowClient: () => boolean,
 ): Promise<CommandResult<OpenedDemo & { readonly token: string }>> {
@@ -639,6 +672,7 @@ export async function startSelfServiceDemo(
     {
       customer: null,
       customerEmail: null,
+      language,
       createdBy: 'self-service',
       ttlMs: SELF_SERVICE_DEMO_TTL_MS,
       openedAt: now,
@@ -703,4 +737,70 @@ export async function restartDemo(
   const restarted = await restart(found.demo, found.actor, found.token, deps);
   if (!restarted.ok) return restarted;
   return getDemoState(eventId, token, deps);
+}
+
+/**
+ * The demo as the beginning of a real Event (step 4): a new anonymous Event for this browser,
+ * with everything as it is in the demo now, clean and on another day. The demo itself does not
+ * change, and nothing connects the two afterwards.
+ */
+export async function ownEventOfDemo(
+  eventId: string,
+  token: string | undefined,
+  input: OwnEventRequest,
+  signedIn: boolean,
+  deps: DemoDeps,
+): Promise<CommandResult<{ readonly eventId: EventId; readonly ownerToken: string }>> {
+  const found = await demoOf(token, deps, eventId);
+  const source = found ? await loadEventView(eventId, deps) : null;
+  if (!found || !source) return appError('not_found', GONE);
+  const resource = { kind: 'event' as const, id: eventId };
+  if (!(await deps.authorizer.can(found.actor, 'event.manage', resource))) {
+    return appError('forbidden', 'Not permitted to copy this demo');
+  }
+  const allowed = await guardShowCreation(signedIn, deps);
+  if (!allowed.ok) return allowed;
+
+  const now = deps.clock.now();
+  const ownId = EventId(deps.ids.uuid());
+  const base = createEventAggregate(
+    ownId,
+    {
+      name: input.name,
+      description: null,
+      startsAt: input.startsAt,
+      endsAt: null,
+      timeZone: input.timeZone,
+    },
+    now,
+  );
+  if (!base.ok) return appError('validation_failed', base.error.reason);
+  const own = ownEventFromDemo(source.agg, source.shows, {
+    event: base.value,
+    dayStartsAt: found.demo.dayStartsAt,
+    startsAt: input.startsAt,
+    newId: () => deps.ids.uuid(),
+    now,
+  });
+  // Same order as a demo: Rooms, Shows, then placement and Event Boards.
+  const owner = newGrant(deps, 'anonymous_event_owner', { showId: null, eventId: ownId }, null);
+  const empty: EventAggregate = { ...own.event, shows: [], boards: [] };
+  await deps.eventStore.createEvent(empty, [owner.record]);
+  for (const show of own.shows) {
+    await deps.shows.createShow(newShow(show, now + ANONYMOUS_SHOW_TTL_MS, now), show, []);
+  }
+  const placed = await deps.eventStore.saveEvent(empty, commitEvent(own.event, now), [
+    {
+      id: deps.ids.uuid(),
+      showId: null,
+      eventId: ownId,
+      actor: { kind: found.actor.kind, id: found.actor.id },
+      at: now,
+      action: 'event.create_from_demo',
+      resource: { kind: 'event', id: ownId },
+      details: { name: own.event.event.name },
+    },
+  ]);
+  if (!placed.ok) return placed;
+  return ok({ eventId: ownId, ownerToken: owner.token });
 }

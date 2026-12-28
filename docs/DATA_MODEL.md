@@ -275,3 +275,4 @@ Additive.
 - `demos` (id PK, event_id unique → events, cascade, grant_id, customer, created_by, created_at, expires_at, day_starts_at, opened_at, last_opened_at, revision, ids jsonb): the marking of a demo Event. `ids` maps template keys to object ids, so that a restart reuses them. Additive; no existing table changes.
 - Migration `0021_demo_customer`: `demos.customer_email` (nullable), erased by housekeeping 30 days after `expires_at`.
 - Migration `0022_self_service_demos`: `demos.customer` is nullable; null = started by a visitor. `platform_settings` key `self_service_demos` (`{ paused }`).
+- Migration `0023_demo_language`: `demos.language` (`nl` | `en`, default `nl`).
