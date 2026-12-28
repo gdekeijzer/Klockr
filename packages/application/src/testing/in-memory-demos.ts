@@ -31,10 +31,22 @@ export class InMemoryDemos implements DemoRepository {
     return Promise.resolve([...this.demos.values()].find((d) => d.eventId === eventId) ?? null);
   }
 
-  async listDemos(limit: number): Promise<readonly Demo[]> {
+  async #alive(): Promise<Demo[]> {
     const alive: Demo[] = [];
     for (const d of this.demos.values()) if (await this.store.loadEvent(d.eventId)) alive.push(d);
-    return alive.sort((a, b) => b.createdAt - a.createdAt).slice(0, limit);
+    return alive;
+  }
+
+  async listDemos(limit: number, now: EpochMs): Promise<readonly Demo[]> {
+    const own = (d: Demo) => Number(d.customer === null);
+    return (await this.#alive())
+      .filter((d) => d.customer !== null || d.expiresAt > now)
+      .sort((a, b) => own(a) - own(b) || b.createdAt - a.createdAt)
+      .slice(0, limit);
+  }
+
+  async countSelfServiceDemos(now: EpochMs): Promise<number> {
+    return (await this.#alive()).filter((d) => d.customer === null && d.expiresAt > now).length;
   }
 
   saveDemo(prev: Demo, next: Demo): Promise<boolean> {

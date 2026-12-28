@@ -324,3 +324,5 @@ Behind the platform session, `platform.read`.
 - Step 2: `POST /api/v1/platform/demos` also takes `email` (optional): the link is mailed; `demo` has `customerEmail`.
 - `POST /api/v1/platform/demos/{demoId}/link` `{ email? }` → `{ demo, token }`; the previous link stops. `POST …/extend` → `{ demo }`; `POST …/withdraw` → `204` (all `platform.demo.manage`). Changed meanwhile → `409 revision_conflict`.
 - `POST /api/v1/demos/open` 48 hours or more after the last start begins the day again.
+- Step 3: `POST /api/v1/demos` (public) → `201 { eventId }` and the cookies of an opened demo, or `200` with the self-service demo this browser already has. Paused → `503 creation_paused`; five per client per 24 hours or 50 alive → `429 rate_limited`. `customer` is `null` for a self-service demo; `…/link` and `…/extend` refuse it (`400`).
+- `PUT /api/v1/platform/settings/self-service-demos` `{ paused, reason }` (`platform.settings`, step-up) → the settings, with `selfServiceDemosPaused` and `changed.selfServiceDemos`. `GET /api/v1/notice` also returns `selfServiceDemos` (offered here and now).

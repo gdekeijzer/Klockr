@@ -302,6 +302,7 @@ Quick Timer first-run should not present an empty enterprise dashboard. It shoul
 - Demo bar (`components/demo/DemoBar`): one line under the header of Show and Event management views, neutral surface with a blue edge (information, not an operational state), with a link to the demo page and "Start the day again". Never on Boards.
 - "Start the day again" always asks for confirmation in place, and says that the changes are undone.
 - Demo page (`/demo/{eventId}`): one tile per place to stand, with the real Board renderer as a live preview, "Open", and a QR code on request. Previews are decorative for assistive technology; the tile text carries the meaning.
+- Landing line (`components/demo/StartDemo`): "Want to see a full event first? Step into a running demo" under the main actions, as a text link, never a second primary button. Shown only while the server offers demos; its place is reserved, so the page does not jump.
 
 ## 21. Component implementation rule
 

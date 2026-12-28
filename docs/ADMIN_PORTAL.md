@@ -91,3 +91,4 @@ Slice 11f (2026-12-10): changing a Setting asks for a fresh second factor; after
 
 `/platform/demos`, only where `KLOCKR_DEMOS` is on: make a demo Event for a customer and copy its link (shown once, valid 14 days); the list shows when each demo was last opened and when its link ends.
 Step 2: mail the link instead of copying it, make a new link (the old one stops), extend to 14 days from now, or withdraw at once.
+Step 3: demos that visitors start from the homepage are listed as **Self-service** while they work, and can be withdrawn. **Settings** → Self-service demos pauses the offer; **Abuse** counts the demos started.

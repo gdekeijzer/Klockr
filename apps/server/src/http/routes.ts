@@ -79,7 +79,7 @@ export function badRequest(reply: FastifyReply, issues: z.ZodError) {
 export function registerApiRoutes(app: FastifyInstance, options: ApiOptions): void {
   const { services } = options;
 
-  /** V1.1 slice 11e: public — the maintenance banner and whether anonymous creation is paused. */
+  /** V1.1 slice 11e: public — the maintenance banner and what a visitor may start here now. */
   app.get('/api/v1/notice', async () => getPublicNotice(services));
 
   app.post(

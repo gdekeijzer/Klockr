@@ -41,3 +41,33 @@
 .error {
   color: var(--k-state-warning);
 }
+
+.start {
+  min-height: 3.2em;
+  margin-top: var(--k-spacing-4);
+}
+
+.start p {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.startNote {
+  color: var(--k-text-secondary);
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--k-accent-blue-strong);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.link:disabled {
+  cursor: default;
+  text-decoration: none;
+}

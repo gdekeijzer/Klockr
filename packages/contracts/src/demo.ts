@@ -16,7 +16,8 @@ export const renewDemoLinkRequestSchema = z.object({ email: demoEmailSchema });
 export const platformDemoSchema = z.object({
   id: idSchema,
   eventId: idSchema,
-  customer: z.string(),
+  /** Null: started by a visitor (self-service). */
+  customer: z.string().nullable(),
   customerEmail: z.string().nullable(),
   createdAt: epochMsSchema,
   createdBy: z.string(),
@@ -37,6 +38,7 @@ export type CreateDemoResponse = z.infer<typeof createDemoResponseSchema>;
 export const extendDemoResponseSchema = z.object({ demo: platformDemoSchema });
 export type ExtendDemoResponse = z.infer<typeof extendDemoResponseSchema>;
 
+/** POST /api/v1/demos (self-service) answers like opening a link. */
 /** POST /api/v1/demos/open — the secret moves into the scoped HttpOnly role cookie. */
 export const openDemoRequestSchema = z.object({ token: z.string().min(20).max(200) });
 export const openDemoResponseSchema = z.object({ eventId: idSchema });
@@ -46,7 +48,7 @@ export type OpenDemoResponse = z.infer<typeof openDemoResponseSchema>;
 export const demoStateSchema = z.object({
   eventId: idSchema,
   name: z.string(),
-  customer: z.string(),
+  customer: z.string().nullable(),
   expiresAt: epochMsSchema,
   dayStartsAt: epochMsSchema,
   dayEndsAt: epochMsSchema,

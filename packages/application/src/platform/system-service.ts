@@ -3,6 +3,7 @@ import {
   activeBanner,
   backupHealth,
   canCreateShows,
+  canStartDemo,
   normalizeBannerText,
   normalizeStaffReason,
   ok,
@@ -42,9 +43,11 @@ export async function getPlatformSettings(
   return ok({
     maintenance: s.maintenance ? { ...s.maintenance } : null,
     anonymousCreationPaused: s.anonymousCreationPaused,
+    selfServiceDemosPaused: s.selfServiceDemosPaused,
     changed: {
       maintenance: s.changed.maintenance ? { ...s.changed.maintenance } : null,
       anonymousCreation: s.changed.anonymousCreation ? { ...s.changed.anonymousCreation } : null,
+      selfServiceDemos: s.changed.selfServiceDemos ? { ...s.changed.selfServiceDemos } : null,
     },
   });
 }
@@ -110,16 +113,42 @@ export async function setAnonymousCreationPaused(
   return getPlatformSettings(ctx, deps);
 }
 
-/** What every visitor may know: the active banner and whether anonymous creation is paused. */
+/** Pause or resume demos that visitors start themselves; running demos continue (ADR-0015). */
+export async function setSelfServiceDemosPaused(
+  ctx: StaffContext,
+  input: { readonly paused: boolean; readonly reason: string },
+  deps: SettingsDeps,
+): Promise<CommandResult<PlatformSettingsDto>> {
+  const refused = requirePlatform(ctx, 'platform.settings', deps, { stepUp: true });
+  if (refused) return appError(refused.code, refused.message);
+  const reason = normalizeStaffReason(input.reason);
+  if (!reason) return REASON_ERROR;
+  await deps.settings.saveSelfServiceDemosPaused(
+    input.paused,
+    change(ctx, deps),
+    platformAuditRecord(
+      deps,
+      { id: ctx.account.id, email: ctx.account.email },
+      input.paused ? 'settings.self_service_demos.pause' : 'settings.self_service_demos.resume',
+      { kind: 'setting', id: 'self_service_demos' },
+      { reason },
+    ),
+  );
+  return getPlatformSettings(ctx, deps);
+}
+
+/** What every visitor may know: the active banner, and what may be started here now. */
 export async function getPublicNotice(deps: {
   readonly settings: PlatformSettingsRepository;
   readonly clock: Clock;
+  readonly demosEnabled?: boolean;
 }): Promise<PublicNotice> {
   const s = await deps.settings.loadSettings();
   const banner = activeBanner(s, deps.clock.now());
   return {
     banner: banner ? { ...banner } : null,
     anonymousCreationPaused: s.anonymousCreationPaused,
+    selfServiceDemos: deps.demosEnabled === true && canStartDemo(s),
   };
 }
 

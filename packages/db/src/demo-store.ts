@@ -13,7 +13,19 @@ import {
   type EpochMs,
   type PlatformAuditRecord,
 } from '@klockr/domain';
-import { and, desc, eq, getTableColumns, inArray, isNull, sql } from 'drizzle-orm';
+import {
+  and,
+  count,
+  desc,
+  eq,
+  getTableColumns,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { outboxRow, platformAuditRow } from './account-store';
 import type { Database } from './client';
 import { grantColumns } from './repositories';
@@ -101,15 +113,31 @@ export class PgDemoStore implements DemoRepository {
     return row ? fromRow(row) : null;
   }
 
-  async listDemos(limit: number): Promise<readonly Demo[]> {
+  async listDemos(limit: number, now: EpochMs): Promise<readonly Demo[]> {
     const rows = await this.db
       .select(getTableColumns(demos))
       .from(demos)
       .innerJoin(events, eq(events.id, demos.eventId))
-      .where(isNull(events.deletedAt))
-      .orderBy(desc(demos.createdAt))
+      .where(
+        and(
+          isNull(events.deletedAt),
+          or(isNotNull(demos.customer), gt(demos.expiresAt, new Date(now))),
+        ),
+      )
+      .orderBy(sql`${demos.customer} is null`, desc(demos.createdAt))
       .limit(limit);
     return rows.map(fromRow);
+  }
+
+  async countSelfServiceDemos(now: EpochMs): Promise<number> {
+    const [row] = await this.db
+      .select({ n: count() })
+      .from(demos)
+      .innerJoin(events, eq(events.id, demos.eventId))
+      .where(
+        and(isNull(demos.customer), gt(demos.expiresAt, new Date(now)), isNull(events.deletedAt)),
+      );
+    return row?.n ?? 0;
   }
 
   async saveDemo(prev: Demo, next: Demo): Promise<boolean> {

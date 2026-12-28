@@ -126,8 +126,13 @@ export interface DemoRepository {
   createDemo(demo: Demo, audit: PlatformAuditRecord, email: OutgoingEmail | null): Promise<void>;
   findDemo(id: string): Promise<Demo | null>;
   findDemoByEvent(eventId: EventId): Promise<Demo | null>;
-  /** Newest first. Demos whose Event was deleted are left out. */
-  listDemos(limit: number): Promise<readonly Demo[]>;
+  /**
+   * Demos for customers first, then the self-service ones that still work; newest first. Demos
+   * whose Event was deleted are left out.
+   */
+  listDemos(limit: number, now: EpochMs): Promise<readonly Demo[]>;
+  /** Self-service demos that still work. */
+  countSelfServiceDemos(now: EpochMs): Promise<number>;
   /** Compare-and-set on `revision`: false when another restart won. */
   saveDemo(prev: Demo, next: Demo): Promise<boolean>;
   touchDemo(id: string, openedAt: EpochMs): Promise<void>;
@@ -1073,10 +1078,11 @@ export interface StoredPlatformSettings extends PlatformSettings {
   readonly changed: {
     readonly maintenance: SettingChange | null;
     readonly anonymousCreation: SettingChange | null;
+    readonly selfServiceDemos: SettingChange | null;
   };
 }
 
-/** The two operational switches (§5.9). Every change carries its platform audit record (one tx). */
+/** The operational switches (§5.9). Every change carries its platform audit record (one tx). */
 export interface PlatformSettingsRepository {
   loadSettings(): Promise<StoredPlatformSettings>;
   saveMaintenance(
@@ -1085,6 +1091,11 @@ export interface PlatformSettingsRepository {
     audit: PlatformAuditRecord,
   ): Promise<void>;
   saveAnonymousCreationPaused(
+    paused: boolean,
+    change: SettingChange,
+    audit: PlatformAuditRecord,
+  ): Promise<void>;
+  saveSelfServiceDemosPaused(
     paused: boolean,
     change: SettingChange,
     audit: PlatformAuditRecord,

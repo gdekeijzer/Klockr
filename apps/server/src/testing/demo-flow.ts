@@ -161,6 +161,71 @@ export async function runDemoOffer(
   });
 }
 
+/** Step 3, against any persistence: a visitor starts a demo, comes back to it, and it ends. */
+export async function runSelfServiceDemo(server: Server, clock: ManualClock): Promise<string> {
+  const { app, services } = server;
+  const HOUR = 60 * MIN;
+  const start = async (cookie = '') => {
+    const res = await app.inject({ method: 'POST', url: '/api/v1/demos', headers: { cookie } });
+    return {
+      status: res.statusCode,
+      body: res.json<{ eventId: string }>(),
+      cookie: cookies(res.headers['set-cookie']).join('; '),
+    };
+  };
+  const before = await services.demos.countSelfServiceDemos(clock.now());
+  const first = await start();
+  expect(first.status).toBe(201);
+  expect(await services.demos.countSelfServiceDemos(clock.now())).toBe(before + 1);
+  const page = () =>
+    app.inject({
+      method: 'GET',
+      url: `/api/v1/demos/${first.body.eventId}`,
+      headers: { cookie: first.cookie },
+    });
+  const state = demoStateSchema.parse((await page()).json());
+  expect(state).toMatchObject({ customer: null, expiresAt: clock.now() + 48 * HOUR });
+  // Already under way, and complete.
+  expect(Math.abs(clock.now() - state.dayStartsAt - 72 * MIN)).toBeLessThanOrEqual(2.5 * MIN);
+  expect(state.boards).toHaveLength(5);
+
+  // The same browser goes on with its demo; another one gets its own.
+  clock.advance(HOUR);
+  const again = await start(first.cookie);
+  expect(again).toMatchObject({ status: 200, body: { eventId: first.body.eventId } });
+  const other = await start();
+  expect(other.body.eventId).not.toBe(first.body.eventId);
+
+  // Staff sees it without a name, and can only withdraw it.
+  const staff = await staffAccount(server, clock);
+  const as = () => staffContext(clock.now(), 'admin', staff.id);
+  const listed = async () => {
+    const list = await listDemos(as(), services);
+    return list.ok ? list.value.demos : [];
+  };
+  const row = (await listed()).find((d) => d.eventId === first.body.eventId);
+  expect(row).toMatchObject({ customer: null, customerEmail: null });
+  const second = (await listed()).find((d) => d.eventId === other.body.eventId);
+  if (!row || !second) throw new Error('self-service demos not listed');
+  for (const result of [
+    await extendDemo(as(), row.id, services),
+    await renewDemoLink(as(), row.id, {}, services),
+  ]) {
+    expect(result).toMatchObject({ ok: false, error: { code: 'validation_failed' } });
+  }
+  expect(await withdrawDemo(as(), second.id, services)).toMatchObject({ ok: true });
+  expect(await services.demos.countSelfServiceDemos(clock.now())).toBe(before + 1);
+
+  // After 48 hours it is over, and the same browser may start a new one.
+  clock.advance(47 * HOUR + MIN);
+  expect((await page()).statusCode).toBe(404);
+  expect((await listed()).map((d) => d.id)).not.toContain(row.id);
+  const fresh = await start(first.cookie);
+  expect(fresh.status).toBe(201);
+  expect(fresh.body.eventId).not.toBe(first.body.eventId);
+  return first.body.eventId;
+}
+
 /**
  * The whole life of a demo through the public API, against any persistence: open it later than
  * it was made, look at the Boards, change and break things as the visitor, start the day again.

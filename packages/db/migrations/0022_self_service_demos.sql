@@ -1,0 +1,1 @@
+ALTER TABLE "demos" ALTER COLUMN "customer" DROP NOT NULL;

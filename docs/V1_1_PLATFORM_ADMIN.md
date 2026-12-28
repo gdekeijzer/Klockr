@@ -110,6 +110,7 @@ Today's System panel, plus: **backups** (last successful backup and restore test
 
 - **Maintenance banner:** a short text shown in Operator/Master/Event views (never on Speaker/Public Boards), with optional end time.
 - **Pause anonymous creation:** temporarily refuse new anonymous Quick Timers/Events (abuse emergency); existing Shows keep working; signed-in users can still create.
+- **Self-service demos** (ADR-0015, step 3; only where demos are on): temporarily stop offering visitors a demo on the homepage; running demos continue. Audited as `settings.self_service_demos.pause|resume`.
 
 **As implemented (11e, step-up added in 11f):** both live in `platform_settings` with who changed them and when; every change needs `platform.settings` (Admin+), a reason and a fresh second factor (ADR-0014), and is audited (`settings.maintenance.set|clear`, `settings.anonymous_creation.pause|resume`). Banner text is 1–200 characters, control characters removed, rendered as plain text; the end time must lie in the future. The public `GET /api/v1/notice` serves the active banner; the Show and Event frames fetch it on load and every 5 minutes (Boards never do). While creation is paused `POST /shows` and `POST /events` answer `503 creation_paused` unless the request carries a valid Account session.
 

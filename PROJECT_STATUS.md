@@ -8,7 +8,7 @@
 
 - Product decisions needed: Event-wide room timeline (new view), Board corner room label (which name is public).
 - Candidates before wider use: OPEN_QUESTIONS #22 (public API rate limits), #20 (Device credential rotation / offline validity), #29 (PRD RPO/RTO).
-- Demo Events (ADR-0015): step 1 (template, portal page, demo page with QR codes, restart) accepted on ACC and step 2 (customer mail, new link, 48-hour reset on opening, extend, withdraw) delivered 2026-12-28; on ACC via `KLOCKR_DEMOS`, off on PRD until the product owner switches it on. Next steps, on request: 3 self-service; 4 all-rooms timeline, English content.
+- Demo Events (ADR-0015): step 1 (template, portal page, demo page with QR codes, restart) accepted on ACC and step 2 (customer mail, new link, 48-hour reset on opening, extend, withdraw) delivered 2026-12-28; step 3 (self-service from the homepage, 48 hours, limits, switch in Settings) delivered 2026-12-28, to be accepted on ACC; on ACC via `KLOCKR_DEMOS`, off on PRD until the product owner switches it on. Next steps, on request: 4 all-rooms timeline, English content.
 - SEO basics (2026-12-10): own robots.txt/sitemap, only `/` indexable on PRD (`KLOCKR_ALLOW_INDEXING`), product routes always noindex; operator adds the variable to the PRD/ACC Composer projects and turns off Cloudflare's managed robots.txt.
 - Boards (2026-12-12): long timers fit the Board (container units, digits capped by length); a Board opens full screen in its own tab without a share link.
 - PRD follow-up by the operator: bootstrap Owner set up and `KLOCKR_PLATFORM_ADMINS` cleared, restore test, off-NAS copy of the backups, SPF/DKIM for the sender domain.

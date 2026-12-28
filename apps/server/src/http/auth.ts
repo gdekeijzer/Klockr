@@ -29,9 +29,11 @@ export const eventCookieName = (eventId: string): string =>
 export const roleLinkCookieName = (scopeId: string): string =>
   `klockr_role_${scopeId.replaceAll('-', '')}`;
 
+export const DEMO_MARKER_PREFIX = 'klockr_demo_';
+
 /** ADR-0015: readable marker (no secret) next to the role link cookie of a demo Event. */
 export const demoMarkerCookieName = (eventId: string): string =>
-  `klockr_demo_${eventId.replaceAll('-', '')}`;
+  `${DEMO_MARKER_PREFIX}${eventId.replaceAll('-', '')}`;
 
 async function roleLinkFromCookies(
   cookies: Cookies,

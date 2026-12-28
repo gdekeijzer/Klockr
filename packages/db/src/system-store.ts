@@ -24,6 +24,7 @@ const ms = (d: Date | null): EpochMs | null => (d === null ? null : d.getTime())
 
 const MAINTENANCE = 'maintenance';
 const ANONYMOUS_CREATION = 'anonymous_creation';
+const SELF_SERVICE_DEMOS = 'self_service_demos';
 
 function readBanner(value: Record<string, unknown> | undefined): MaintenanceBanner | null {
   const text = value?.text;
@@ -44,13 +45,20 @@ export class PgSystemStore implements PlatformSettingsRepository, SystemOpsRepos
     const of = (key: string) => rows.find((r) => r.key === key);
     const maintenance = of(MAINTENANCE);
     const anonymous = of(ANONYMOUS_CREATION);
+    const selfService = of(SELF_SERVICE_DEMOS);
     const changed = (row: typeof maintenance): SettingChange | null =>
       row ? { at: row.updatedAt.getTime(), by: row.updatedBy } : null;
     return {
       maintenance: readBanner(maintenance?.value),
       anonymousCreationPaused:
         anonymous?.value.paused === true || DEFAULT_PLATFORM_SETTINGS.anonymousCreationPaused,
-      changed: { maintenance: changed(maintenance), anonymousCreation: changed(anonymous) },
+      selfServiceDemosPaused:
+        selfService?.value.paused === true || DEFAULT_PLATFORM_SETTINGS.selfServiceDemosPaused,
+      changed: {
+        maintenance: changed(maintenance),
+        anonymousCreation: changed(anonymous),
+        selfServiceDemos: changed(selfService),
+      },
     };
   }
 
@@ -89,6 +97,14 @@ export class PgSystemStore implements PlatformSettingsRepository, SystemOpsRepos
     audit: PlatformAuditRecord,
   ): Promise<void> {
     return this.save(ANONYMOUS_CREATION, { paused }, change, audit);
+  }
+
+  saveSelfServiceDemosPaused(
+    paused: boolean,
+    change: SettingChange,
+    audit: PlatformAuditRecord,
+  ): Promise<void> {
+    return this.save(SELF_SERVICE_DEMOS, { paused }, change, audit);
   }
 
   async backupStatus(): Promise<readonly BackupStatus[]> {

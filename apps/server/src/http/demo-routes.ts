@@ -6,6 +6,8 @@ import {
   openDemo,
   renewDemoLink,
   restartDemo,
+  resumeSelfServiceDemo,
+  startSelfServiceDemo,
   withdrawDemo,
   type AppError,
   type StaffContext,
@@ -17,9 +19,12 @@ import {
   renewDemoLinkRequestSchema,
   type OpenDemoResponse,
 } from '@klockr/contracts';
+import { SELF_SERVICE_DEMOS_PER_CLIENT } from '@klockr/domain';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { demoMarkerCookieName, roleLinkCookieName } from './auth';
+import { clientAddress } from '../infra/client-address';
+import { FixedWindowLimiter } from '../infra/rate-limiter';
+import { DEMO_MARKER_PREFIX, demoMarkerCookieName, roleLinkCookieName } from './auth';
 import { errorBody, httpStatusOf } from './errors';
 import { badRequest, type ApiOptions } from './routes';
 
@@ -87,6 +92,24 @@ export function registerDemoRoutes(
     return result.ok ? reply.code(204).send() : fail(reply, result.error);
   });
 
+  /** The link secret goes into the cookies of this browser. */
+  const welcome = (
+    reply: FastifyReply,
+    token: string,
+    { eventId, expiresAt }: { readonly eventId: string; readonly expiresAt: number },
+  ): OpenDemoResponse => {
+    const cookie = {
+      sameSite: 'strict' as const,
+      secure: options.secureCookies,
+      path: '/',
+      maxAge: Math.max(1, Math.floor((expiresAt - services.clock.now()) / 1000)),
+    };
+    reply.setCookie(roleLinkCookieName(eventId), token, { ...cookie, httpOnly: true });
+    // No secret: only tells the web client to show the demo bar on management views.
+    reply.setCookie(demoMarkerCookieName(eventId), '1', { ...cookie, httpOnly: false });
+    return { eventId };
+  };
+
   const limit = { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } };
 
   app.post('/api/v1/demos/open', limit, async (request, reply) => {
@@ -94,18 +117,28 @@ export function registerDemoRoutes(
     if (!body.success) return badRequest(reply, body.error);
     const result = await openDemo(body.data.token, services);
     if (!result.ok) return fail(reply, result.error);
-    const { eventId, expiresAt } = result.value;
-    const cookie = {
-      sameSite: 'strict' as const,
-      secure: options.secureCookies,
-      path: '/',
-      maxAge: Math.max(1, Math.floor((expiresAt - services.clock.now()) / 1000)),
-    };
-    reply.setCookie(roleLinkCookieName(eventId), body.data.token, { ...cookie, httpOnly: true });
-    // No secret: only tells the web client to show the demo bar on management views.
-    reply.setCookie(demoMarkerCookieName(eventId), '1', { ...cookie, httpOnly: false });
-    const response: OpenDemoResponse = { eventId };
-    return response;
+    return welcome(reply, body.data.token, result.value);
+  });
+
+  // One client starts a few demos a day at most; the total is limited in the use case.
+  const starts = new FixedWindowLimiter(SELF_SERVICE_DEMOS_PER_CLIENT, 86_400_000, () =>
+    services.clock.now(),
+  );
+
+  app.post('/api/v1/demos', limit, async (request, reply) => {
+    // The demo this browser already has, instead of a second one.
+    const mine = Object.keys(request.cookies).flatMap((name) => {
+      if (!name.startsWith(DEMO_MARKER_PREFIX)) return [];
+      const token = request.cookies[roleLinkCookieName(name.slice(DEMO_MARKER_PREFIX.length))];
+      return token ? [token] : [];
+    });
+    const resumed = await resumeSelfServiceDemo(mine, services);
+    if (resumed) return { eventId: resumed.eventId } satisfies OpenDemoResponse;
+    const client = clientAddress(request.headers, request.ip);
+    const result = await startSelfServiceDemo(services, () => starts.allow(client));
+    if (!result.ok) return fail(reply, result.error);
+    void services.abuseRecorder.record('self_service_demo', client);
+    return welcome(reply.code(201), result.value.token, result.value);
   });
 
   app.get('/api/v1/demos/:eventId', async (request, reply) => {

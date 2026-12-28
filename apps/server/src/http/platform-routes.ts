@@ -17,6 +17,7 @@ import {
   getSystemOps,
   retryEmails,
   setAnonymousCreationPaused,
+  setSelfServiceDemosPaused,
   updateMaintenanceBanner,
   searchAudit,
   listStaff,
@@ -58,6 +59,7 @@ import {
   platformAuditSearchQuerySchema,
   retryEmailsRequestSchema,
   setAnonymousCreationRequestSchema,
+  setSelfServiceDemosRequestSchema,
   updateMaintenanceRequestSchema,
   platformScopesQuerySchema,
   revokeAllRequestSchema,
@@ -613,6 +615,15 @@ export function registerPlatformRoutes(app: FastifyInstance, options: ApiOptions
     const admin = await staffOf(request, reply);
     if (!admin) return reply;
     const result = await setAnonymousCreationPaused(admin, body.data, services);
+    return result.ok ? result.value : fail(reply, result.error);
+  });
+
+  app.put('/api/v1/platform/settings/self-service-demos', async (request, reply) => {
+    const body = setSelfServiceDemosRequestSchema.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    const admin = await staffOf(request, reply);
+    if (!admin) return reply;
+    const result = await setSelfServiceDemosPaused(admin, body.data, services);
     return result.ok ? result.value : fail(reply, result.error);
   });
 

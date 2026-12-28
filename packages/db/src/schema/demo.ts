@@ -17,7 +17,8 @@ export const demos = pgTable(
       .references(() => events.id, { onDelete: 'cascade' }),
     /** The Event-scoped role link in the customer's demo link (`access_grants.id`). */
     grantId: uuid('grant_id').notNull(),
-    customer: text('customer').notNull(),
+    /** Null: a visitor started it from the homepage (self-service, step 3). */
+    customer: text('customer'),
     /** Step 2: where the link was mailed; erased 30 days after the demo ends. */
     customerEmail: text('customer_email'),
     createdBy: text('created_by').notNull(),

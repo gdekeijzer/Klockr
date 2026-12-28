@@ -1,7 +1,7 @@
 import type { EpochMs } from '../time';
 
 /**
- * V1.1 slice 11e (docs/V1_1_PLATFORM_ADMIN.md §5.8–5.9): the two operational switches and the
+ * V1.1 slice 11e (docs/V1_1_PLATFORM_ADMIN.md §5.8–5.9): the operational switches and the
  * operational facts of the System page. Not a feature-flag framework (decision D9).
  */
 
@@ -18,11 +18,14 @@ export interface PlatformSettings {
   readonly maintenance: MaintenanceBanner | null;
   /** Abuse emergency: refuse new anonymous Quick Timers/Events (signed-in users still create). */
   readonly anonymousCreationPaused: boolean;
+  /** Hides and refuses demos that visitors start themselves (ADR-0015, step 3). */
+  readonly selfServiceDemosPaused: boolean;
 }
 
 export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   maintenance: null,
   anonymousCreationPaused: false,
+  selfServiceDemosPaused: false,
 };
 
 /**
@@ -51,6 +54,10 @@ export function activeBanner(settings: PlatformSettings, now: EpochMs): Maintena
 export function canCreateShows(settings: PlatformSettings, signedIn: boolean): boolean {
   return signedIn || !settings.anonymousCreationPaused;
 }
+
+/** Whether a visitor may start a demo: neither switch may be paused, signed in or not. */
+export const canStartDemo = (settings: PlatformSettings): boolean =>
+  !settings.anonymousCreationPaused && !settings.selfServiceDemosPaused;
 
 // --- backups -------------------------------------------------------------------------------------
 

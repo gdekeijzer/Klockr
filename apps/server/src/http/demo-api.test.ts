@@ -5,11 +5,14 @@ import {
   listDemos,
   renewDemoLink,
   restartDemo,
+  setAnonymousCreationPaused,
+  setSelfServiceDemosPaused,
+  startSelfServiceDemo,
   withdrawDemo,
 } from '@klockr/application';
 import { ManualClock } from '@klockr/domain';
 import { afterEach, describe, expect, it } from 'vitest';
-import { runDemoFlow, runDemoOffer, staffContext } from '../testing/demo-flow';
+import { runDemoFlow, runDemoOffer, runSelfServiceDemo, staffContext } from '../testing/demo-flow';
 import { startTestServer } from '../testing/harness';
 
 const START = Date.UTC(2026, 11, 28, 9, 42);
@@ -65,6 +68,61 @@ describe('demo Events (ADR-0015)', () => {
     }
   });
 
+  it('self-service: start, come back, end', async () => {
+    const clock = new ManualClock(START);
+    server = await startTestServer({ clock, demos: true });
+    await runSelfServiceDemo(server, clock);
+  });
+
+  it('self-service is limited per client and in total, and can be paused', async () => {
+    const clock = new ManualClock(START);
+    const s = (server = await startTestServer({ clock, demos: true }));
+    const { services, store } = s;
+    const start = (address: string) =>
+      s.app.inject({
+        method: 'POST',
+        url: '/api/v1/demos',
+        headers: { 'cf-connecting-ip': address },
+      });
+    const offered = async () =>
+      (await s.app.inject({ method: 'GET', url: '/api/v1/notice' })).json<{
+        selfServiceDemos: boolean;
+      }>().selfServiceDemos;
+    expect(await offered()).toBe(true);
+    for (let i = 0; i < 5; i++) expect((await start('203.0.113.1')).statusCode).toBe(201);
+    expect((await start('203.0.113.1')).statusCode).toBe(429);
+    expect((await start('203.0.113.2')).statusCode).toBe(201);
+
+    // Either switch closes it; demos that run stay.
+    const staff = staffContext(clock.now());
+    for (const pause of [setSelfServiceDemosPaused, setAnonymousCreationPaused]) {
+      const set = (paused: boolean) => pause(staff, { paused, reason: 'Spam wave' }, services);
+      expect(await set(true)).toMatchObject({ ok: true });
+      expect(await offered()).toBe(false);
+      expect((await start('203.0.113.3')).json()).toMatchObject({
+        error: { code: 'creation_paused' },
+      });
+      expect(await set(false)).toMatchObject({ ok: true });
+    }
+    expect(await services.demos.countSelfServiceDemos(clock.now())).toBe(6);
+    expect(
+      await setSelfServiceDemosPaused(
+        staffContext(clock.now(), 'support'),
+        { paused: true, reason: 'Spam wave' },
+        services,
+      ),
+    ).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+
+    for (let i = 6; i < 50; i++) {
+      await startSelfServiceDemo(services, () => true);
+    }
+    expect((await start('203.0.113.4')).statusCode).toBe(429);
+    clock.advance(48 * 3_600_000);
+    expect((await start('203.0.113.4')).statusCode).toBe(201);
+    // Nothing about the visitor is in the audit trail.
+    expect(JSON.stringify(store.platformAudit)).not.toContain('203.0.113');
+  });
+
   it('does not exist where demos are off', async () => {
     server = await startTestServer();
     for (const [method, url] of [
@@ -73,6 +131,7 @@ describe('demo Events (ADR-0015)', () => {
       ['POST', '/api/v1/platform/demos/00000000-0000-4000-8000-000000000001/extend'],
       ['POST', '/api/v1/platform/demos/00000000-0000-4000-8000-000000000001/link'],
       ['POST', '/api/v1/platform/demos/00000000-0000-4000-8000-000000000001/withdraw'],
+      ['POST', '/api/v1/demos'],
       ['POST', '/api/v1/demos/open'],
       ['GET', '/api/v1/demos/00000000-0000-4000-8000-000000000001'],
       ['POST', '/api/v1/demos/00000000-0000-4000-8000-000000000001/restart'],
@@ -81,6 +140,8 @@ describe('demo Events (ADR-0015)', () => {
     }
     const me = await server.app.inject({ method: 'GET', url: '/api/v1/platform/me' });
     expect(me.json()).toMatchObject({ demos: false });
+    const notice = await server.app.inject({ method: 'GET', url: '/api/v1/notice' });
+    expect(notice.json()).toMatchObject({ selfServiceDemos: false });
   });
 
   it('needs platform staff with the capability, and is audited', async () => {

@@ -1,5 +1,13 @@
 # Changelog
 
+## Demo Events, step 3 — 2026-12-28 — self-service
+
+- web: "Step into a running demo" on the homepage: an own copy for 48 hours, no account or address; the same browser returns to its demo;
+- application/server: `POST /api/v1/demos`; at most five per client per 24 hours and 50 at a time; counted on the Abuse page; staff can withdraw, not extend;
+- platform: Settings switch "Self-service demos" (reason, step-up, audited); pausing anonymous creation closes it too;
+- db: `demos.customer` nullable (migration `0022_self_service_demos`);
+- only where `KLOCKR_DEMOS` is on (ACC; PRD still off).
+
 ## Demo Events, step 2 — 2026-12-28 — offer to customers
 
 - domain/application: opening a demo link 48 hours after the last start begins the day again (never while someone is using it); mail the link (Dutch), new link for the same demo, extend to 14 days from now, withdraw at once; audited without the customer's address;

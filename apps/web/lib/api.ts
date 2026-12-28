@@ -766,6 +766,13 @@ export function setAnonymousCreation(
   });
 }
 
+export function setSelfServiceDemos(paused: boolean, reason: string): Promise<PlatformSettingsDto> {
+  return request('/platform/settings/self-service-demos', {
+    method: 'PUT',
+    body: JSON.stringify({ paused, reason }),
+  });
+}
+
 /** Public: the maintenance banner and whether creating without an account is paused. */
 export function fetchNotice(): Promise<PublicNotice> {
   return request('/notice');
@@ -802,6 +809,11 @@ export function withdrawPlatformDemo(id: string): Promise<void> {
 
 /** The secret travels in the fragment: never sent to a server, never logged. */
 export const demoUrl = (token: string): string => `${window.location.origin}/demo#token=${token}`;
+
+/** Start a demo from the homepage, or go on with the one this browser has. */
+export function startDemo(): Promise<OpenDemoResponse> {
+  return request('/demos', { method: 'POST', body: '{}' });
+}
 
 export function openDemo(token: string): Promise<OpenDemoResponse> {
   return request('/demos/open', { method: 'POST', body: JSON.stringify({ token }) });

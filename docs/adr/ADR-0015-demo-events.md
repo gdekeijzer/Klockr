@@ -1,6 +1,6 @@
 # ADR-0015 — Demo Events
 
-**Status:** Accepted (decided 2026-12; steps 1 and 2 implemented 2026-12-28)
+**Status:** Accepted (decided 2026-12; steps 1, 2 and 3 implemented 2026-12-28)
 
 ## Context
 
@@ -22,6 +22,9 @@ The product owner wants to show a complete production (rooms, speakers, workshop
 11. **Mail (step 2).** Staff may mail the link, through the existing outbox, in Dutch like the content. The customer's address is on the marking for the portal list, is erased 30 days after the demo ends, and is not in the audit trail.
 12. **New link (step 2).** For a link that got lost or never arrived: the same demo gets a new secret. The old link, its sessions, Board links and QR codes stop, because the old secret is not stored and cannot be sent again.
 13. **Extend and withdraw (step 2).** Extending moves the end to 14 days from now, also for an ended demo that is not cleaned up yet; the link stays the same. Withdrawing revokes the link and soft-deletes the Event at once; open screens are cut off. Both need `platform.demo.manage` and are audited (`demo.extend`, `demo.withdraw`, `demo.link`). No step-up: a demo holds no customer data of value and a new one takes seconds.
+14. **Self-service (step 3).** Where demos are on, the landing page offers one: a line under the main actions, the Quick Timer stays first. A click makes the visitor's own copy, already under way, without an account or address. The link secret exists only in that browser's cookie. It lives once, 48 hours, and is then closed; the data follows the normal clean-up. The same browser goes on with the demo it has instead of getting a second one.
+15. **Limits (step 3).** Five new demos per client address per 24 hours (in the memory of the one server, so a restart clears it) and 50 self-service demos alive at a time; beyond that the page says to try later. Every start counts as an abuse signal. A visitor who shares an address with many others (a venue, an office) shares the five.
+16. **Off switch (step 3).** Settings has "Self-service demos" (`platform.settings`, reason, step-up, audited), on by default where demos are on. Pausing anonymous creation closes it too. Demos that run continue. Staff sees self-service demos after the customer demos, without a name, and can only withdraw them.
 
 ## Consequences
 
@@ -31,7 +34,7 @@ The product owner wants to show a complete production (rooms, speakers, workshop
 
 ## Not yet
 
-Self-service on the landing page (step 3); all-rooms timeline, a demo as the start of an own Event, English content (step 4).
+All-rooms timeline, a demo as the start of an own Event, English content (step 4).
 
 ## Alternatives considered
 

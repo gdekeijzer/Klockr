@@ -164,3 +164,20 @@ test('a demo for a customer: make, open, operate, start the day again', async ({
   await phone.close();
   await customer.close();
 });
+
+test('a visitor starts a demo from the homepage and finds it back', async ({ page }) => {
+  // The E2E database is shared between runs: make room under the limit.
+  await db.query('update demos set expires_at = now() where customer is null');
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Create Quick Timer' })).toBeVisible();
+  await page.getByTestId('start-demo').click();
+  await expect(page).toHaveURL(/\/demo\/[0-9a-f-]{36}$/);
+  await expect(page.getByTestId('demo-context')).toContainText('Your demo');
+  await expect(page.getByTestId('demo-tile-speaker')).toContainText('Rust op de vloer');
+  await expectAccessible(page);
+  const url = page.url();
+
+  await page.goto('/');
+  await page.getByTestId('start-demo').click();
+  await expect(page).toHaveURL(url);
+});

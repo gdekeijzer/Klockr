@@ -80,7 +80,7 @@ export default function PlatformDemosPage() {
   async function show(r: CreateDemoResponse, mailedTo: string | null) {
     const url = demoUrl(r.token);
     const copied = mailedTo === null && (await copyText(url));
-    setIssued({ customer: r.demo.customer, url, mailedTo, copied });
+    setIssued({ customer: r.demo.customer ?? '', url, mailedTo, copied });
   }
 
   const create = () =>
@@ -231,6 +231,8 @@ function DemoRow(props: {
   readonly onRenew: (email: string | null) => Promise<boolean>;
 }) {
   const { demo, busy, ended } = props;
+  const selfService = demo.customer === null;
+  const name = demo.customer ?? 'Self-service';
   const [asking, setAsking] = useState<'link' | 'withdraw' | null>(null);
   const [to, setTo] = useState('');
   const close = (done: boolean) => {
@@ -238,7 +240,7 @@ function DemoRow(props: {
   };
   return (
     <li className={styles.row} data-testid="demo-row">
-      <strong>{demo.customer}</strong>
+      <strong>{name}</strong>
       {demo.customerEmail && <span className={styles.muted}>{demo.customerEmail}</span>}
       <span className={styles.muted}>
         {demo.lastOpenedAt === null ? 'Not opened yet' : `Last opened ${time(demo.lastOpenedAt)}`}
@@ -246,25 +248,29 @@ function DemoRow(props: {
       <span className={styles.muted}>
         {ended ? 'Link ended' : 'Link ends'} {time(demo.expiresAt)}
       </span>
-      <span className={styles.muted}>Made by {demo.createdBy}</span>
+      <span className={styles.muted}>
+        {selfService ? 'Started from the homepage' : `Made by ${demo.createdBy}`}
+      </span>
       {props.manage && asking === null && (
         <span className={styles.rowActions}>
-          <button
-            type="button"
-            className={home.secondary}
-            disabled={busy}
-            aria-label={`Extend the demo for ${demo.customer}`}
-            title="14 days from today"
-            onClick={() => void props.onExtend()}
-          >
-            Extend
-          </button>
-          {!ended && (
+          {!selfService && (
             <button
               type="button"
               className={home.secondary}
               disabled={busy}
-              aria-label={`New link… for ${demo.customer}`}
+              aria-label={`Extend the demo for ${name}`}
+              title="14 days from today"
+              onClick={() => void props.onExtend()}
+            >
+              Extend
+            </button>
+          )}
+          {!selfService && !ended && (
+            <button
+              type="button"
+              className={home.secondary}
+              disabled={busy}
+              aria-label={`New link… for ${name}`}
               onClick={() => {
                 setTo(demo.customerEmail ?? '');
                 setAsking('link');
@@ -277,7 +283,7 @@ function DemoRow(props: {
             type="button"
             className={home.secondary}
             disabled={busy}
-            aria-label={`Withdraw… the demo for ${demo.customer}`}
+            aria-label={`Withdraw… the demo for ${name}`}
             onClick={() => {
               setAsking('withdraw');
             }}

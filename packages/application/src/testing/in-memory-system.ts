@@ -22,7 +22,7 @@ const MAX_ATTEMPTS = 5;
 export class InMemorySystem implements PlatformSettingsRepository, SystemOpsRepository {
   settings: StoredPlatformSettings = {
     ...DEFAULT_PLATFORM_SETTINGS,
-    changed: { maintenance: null, anonymousCreation: null },
+    changed: { maintenance: null, anonymousCreation: null, selfServiceDemos: null },
   };
   readonly backups: BackupStatus[] = [];
   /** Per outbox index: when it was last retried by staff. */
@@ -57,6 +57,20 @@ export class InMemorySystem implements PlatformSettingsRepository, SystemOpsRepo
       ...this.settings,
       anonymousCreationPaused: paused,
       changed: { ...this.settings.changed, anonymousCreation: change },
+    };
+    this.store.platformAudit.push(audit);
+    return Promise.resolve();
+  }
+
+  saveSelfServiceDemosPaused(
+    paused: boolean,
+    change: SettingChange,
+    audit: PlatformAuditRecord,
+  ): Promise<void> {
+    this.settings = {
+      ...this.settings,
+      selfServiceDemosPaused: paused,
+      changed: { ...this.settings.changed, selfServiceDemos: change },
     };
     this.store.platformAudit.push(audit);
     return Promise.resolve();

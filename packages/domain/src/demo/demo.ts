@@ -11,6 +11,12 @@ export const DEMO_TTL_MS: DurationMs = 14 * 24 * 60 * MINUTE_MS;
 export const DEMO_DAY_MS: DurationMs = LICHTSPOOR.dayMinutes * MINUTE_MS;
 /** A demo that was started this long ago begins again at the next opening (ADR-0015, step 2). */
 export const DEMO_RESET_MS: DurationMs = 48 * 60 * MINUTE_MS;
+/** A demo a visitor started from the homepage lives once this long (ADR-0015, step 3). */
+export const SELF_SERVICE_DEMO_TTL_MS: DurationMs = 48 * 60 * MINUTE_MS;
+/** Self-service demos that may live at the same time. */
+export const SELF_SERVICE_DEMO_LIMIT = 50;
+/** New self-service demos per client address per 24 hours. */
+export const SELF_SERVICE_DEMOS_PER_CLIENT = 5;
 export const DEMO_CUSTOMER_MAX = 80;
 
 /**
@@ -22,11 +28,12 @@ export interface Demo {
   readonly eventId: EventId;
   /** The Event-scoped role link the customer's demo link carries. */
   readonly grantId: GrantId;
-  readonly customer: string;
+  /** Null for a demo a visitor started without staff (self-service). */
+  readonly customer: string | null;
   /** Where staff mailed the link. Erased 30 days after the demo ends. */
   readonly customerEmail: string | null;
   readonly createdAt: EpochMs;
-  /** E-mail address of the staff member who made it. */
+  /** E-mail address of the staff member who made it, or `self-service`. */
   readonly createdBy: string;
   readonly expiresAt: EpochMs;
   readonly dayStartsAt: EpochMs;

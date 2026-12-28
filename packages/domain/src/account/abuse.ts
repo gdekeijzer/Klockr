@@ -11,6 +11,8 @@ export const ABUSE_KINDS = [
   'anonymous_show',
   /** A new anonymous Event. */
   'anonymous_event',
+  /** A demo Event started from the homepage (ADR-0015). */
+  'self_service_demo',
   /** An HTTP request refused by a rate limit (429). */
   'rate_limited',
   /** A realtime handshake refused (rate limit or bad credentials). */
@@ -33,6 +35,7 @@ export const ABUSE_RETENTION_DAYS = 14;
 export const ABUSE_THRESHOLDS: Readonly<Record<AbuseKind, number>> = {
   anonymous_show: 30,
   anonymous_event: 10,
+  self_service_demo: 5,
   rate_limited: 100,
   handshake_rejected: 500,
   magic_link: 20,

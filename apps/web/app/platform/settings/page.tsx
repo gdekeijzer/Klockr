@@ -2,7 +2,12 @@
 
 import type { PlatformSettingsDto } from '@klockr/contracts';
 import { useEffect, useState } from 'react';
-import { fetchPlatformSettings, setAnonymousCreation, updateMaintenance } from '../../../lib/api';
+import {
+  fetchPlatformSettings,
+  setAnonymousCreation,
+  setSelfServiceDemos,
+  updateMaintenance,
+} from '../../../lib/api';
 import home from '../../home.module.css';
 import { message, sessionGone, time, usePlatform } from '../platform-context';
 import styles from '../platform.module.css';
@@ -14,16 +19,16 @@ const fromLocal = (value: string) => (value === '' ? null : new Date(value).getT
 
 /**
  * V1.1 slice 11e: Settings (§5.9) — operational switches only, not a feature-flag framework
- * (D9). A maintenance banner for Operator/Master/Event views (never on Speaker or Public Boards)
+ * (D9). Self-service demos (ADR-0015) can be paused where demos exist. A maintenance banner for Operator/Master/Event views (never on Speaker or Public Boards)
  * and "pause anonymous creation" for an abuse emergency. Changing is `platform.settings`.
  */
 export default function PlatformSettingsPage() {
-  const { version, sessionEnded, can, refresh } = usePlatform();
+  const { version, sessionEnded, can, refresh, me } = usePlatform();
   const [settings, setSettings] = useState<PlatformSettingsDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [endsAt, setEndsAt] = useState('');
-  const [confirming, setConfirming] = useState<'banner' | 'clear' | 'pause' | null>(null);
+  const [confirming, setConfirming] = useState<'banner' | 'clear' | 'pause' | 'demos' | null>(null);
   const { withStepUp, dialog } = useStepUp();
 
   useEffect(() => {
@@ -55,6 +60,7 @@ export default function PlatformSettingsPage() {
   const editable = can('platform.settings');
   const banner = settings.maintenance;
   const paused = settings.anonymousCreationPaused;
+  const demosPaused = settings.selfServiceDemosPaused;
   const changed = (c: PlatformSettingsDto['changed']['maintenance']) =>
     c ? `Last changed ${time(c.at)} by ${c.by}` : 'Never changed';
 
@@ -188,6 +194,53 @@ export default function PlatformSettingsPage() {
           />
         )}
       </section>
+
+      {me.demos && (
+        <section
+          className={styles.panel}
+          aria-label="Self-service demos"
+          data-testid="settings-demos"
+        >
+          <span className="label">Self-service demos</span>
+          <p data-testid="demos-state" data-state={demosPaused ? 'paused' : 'open'}>
+            {demosPaused ? (
+              <span className={styles.badgeWarning}>Paused</span>
+            ) : (
+              'Open: the homepage offers visitors a demo of their own for 48 hours.'
+            )}
+          </p>
+          <p className={styles.muted}>
+            Pausing takes the line off the homepage. Demos that are running continue, and staff can
+            still make demos. Pausing anonymous creation also stops new self-service demos.{' '}
+            {changed(settings.changed.selfServiceDemos)}
+          </p>
+          {editable && confirming !== 'demos' && (
+            <div className={styles.actionsRow}>
+              <button
+                type="button"
+                className={demosPaused ? home.primary : home.secondary}
+                onClick={() => {
+                  setConfirming('demos');
+                }}
+              >
+                {demosPaused ? 'Resume self-service demos…' : 'Pause self-service demos…'}
+              </button>
+            </div>
+          )}
+          {confirming === 'demos' && (
+            <ReasonForm
+              testId="demos-confirm"
+              submitLabel={demosPaused ? 'Resume' : 'Pause now'}
+              onSubmit={(reason) => {
+                done(() => setSelfServiceDemos(!demosPaused, reason));
+              }}
+              onCancel={() => {
+                setConfirming(null);
+              }}
+            />
+          )}
+        </section>
+      )}
     </>
   );
 }

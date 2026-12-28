@@ -72,5 +72,6 @@ Off by default. To offer demos to customers, after acceptance on ACC:
 1. Check that mail works (System panel) and that `KLOCKR_PUBLIC_URL` is `https://klockr.live`: the mail and the QR codes use the public address.
 2. Set `KLOCKR_DEMOS: 'true'` on service `server` in the Composer and deploy, outside a live show.
 3. Make a demo for yourself in `/platform` → **Demos**, open it in a private window, and withdraw it.
+4. The homepage now also offers visitors a demo of their own (step 3). To offer demos to customers only, pause **Self-service demos** in `/platform` → **Settings** right after the deploy.
 
 To stop: set it back to `'false'` and deploy. Demo links and the demo page then stop working; Board and role links that are already open keep working until their demo ends, so withdraw the demos first.

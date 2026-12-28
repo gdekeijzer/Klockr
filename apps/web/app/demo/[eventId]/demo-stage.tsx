@@ -69,7 +69,8 @@ export function DemoStage({ eventId }: { readonly eventId: string }) {
       <header className={styles.header}>
         <Logo height={22} />
         <span data-testid="demo-context">
-          <strong>{demo.name}</strong> · Demo for {demo.customer}
+          <strong>{demo.name}</strong> ·{' '}
+          {demo.customer === null ? 'Your demo' : `Demo for ${demo.customer}`}
         </span>
         <span className={styles.restart}>
           <RestartDemo eventId={eventId} onRestarted={setDemo} />
@@ -125,9 +126,10 @@ export function DemoStage({ eventId }: { readonly eventId: string }) {
         </span>
       </section>
       <p className={styles.muted}>
-        All names in this demo are fictional. Your changes stay for 48 hours; open your link after
-        that, and the day starts again. The link works until{' '}
-        {new Date(demo.expiresAt).toLocaleDateString([], { dateStyle: 'long' })}.
+        All names in this demo are fictional.{' '}
+        {demo.customer === null
+          ? `This demo is yours, in this browser, until ${new Date(demo.expiresAt).toLocaleString([], { dateStyle: 'long', timeStyle: 'short' })}. After that it is gone.`
+          : `Your changes stay for 48 hours; open your link after that, and the day starts again. The link works until ${new Date(demo.expiresAt).toLocaleDateString([], { dateStyle: 'long' })}.`}
       </p>
     </main>
   );

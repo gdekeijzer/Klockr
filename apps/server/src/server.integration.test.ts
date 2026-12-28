@@ -16,7 +16,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_RETENTION } from '@klockr/application';
 import { ManualClock } from '@klockr/domain';
-import { runDemoFlow, runDemoOffer } from './testing/demo-flow';
+import { runDemoFlow, runDemoOffer, runSelfServiceDemo } from './testing/demo-flow';
 import { cookieFrom, nextEvent, startTestServer } from './testing/harness';
 
 const url = process.env.DATABASE_URL ?? 'postgres://klockr:klockr@localhost:54329/klockr_dev';
@@ -79,6 +79,23 @@ describe('server + PostgreSQL (requires PostgreSQL)', () => {
       expect(await count()).toBe(0);
     } finally {
       await handle.pool.query('delete from email_outbox where recipient = $1', [address]);
+      await server.close();
+    }
+  });
+
+  it('runs a self-service demo, which the ordinary cleanup removes', async () => {
+    const day = 86_400_000;
+    const clock = new ManualClock(Date.UTC(2013, 2, 3, 9, 42));
+    const server = await startTestServer({ persistence: persistence(), clock, demos: true });
+    const lifecycle = new PgLifecycleStore(handle.db);
+    const made = clock.now();
+    try {
+      const id = await runSelfServiceDemo(server, clock);
+      const due = async (at: number) =>
+        (await lifecycle.findCleanupCandidates(at, 10_000)).some((c) => c.id === id);
+      expect(await due(made + 13 * day)).toBe(false);
+      expect(await due(made + 14 * day + 3_600_000)).toBe(true);
+    } finally {
       await server.close();
     }
   });

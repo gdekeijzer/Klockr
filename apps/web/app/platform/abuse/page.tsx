@@ -12,6 +12,7 @@ const ABUSE_LABEL: Readonly<Record<AbuseKindDto, string>> = {
   anonymous_show: 'Anonymous Shows',
   anonymous_event: 'Anonymous Events',
   rate_limited: 'Rate limited',
+  self_service_demo: 'Demos started',
   handshake_rejected: 'Handshakes refused',
   magic_link: 'Sign-in links',
   sign_in_failed: 'Failed sign-ins',

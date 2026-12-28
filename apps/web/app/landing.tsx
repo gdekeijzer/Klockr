@@ -3,6 +3,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Logo } from '../components/brand/Logo';
 import { Icon, type IconName } from '../components/Icon';
+import { StartDemo } from '../components/demo/StartDemo';
 import { QuickTimerCard } from './new-quick-timer';
 import styles from './landing.module.css';
 
@@ -60,6 +61,7 @@ export function Landing() {
                 Explore KLOCKR
               </a>
             </div>
+            <StartDemo />
             <ul className={styles.proof}>
               <li>
                 <Icon name="check" size={16} />

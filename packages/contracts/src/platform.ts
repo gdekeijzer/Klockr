@@ -528,6 +528,7 @@ export const deleteAccountRequestSchema = z.object({
 export const abuseKindSchema = z.enum([
   'anonymous_show',
   'anonymous_event',
+  'self_service_demo',
   'rate_limited',
   'handshake_rejected',
   'magic_link',
@@ -629,7 +630,12 @@ const settingChangeSchema = z.object({ at: epochMsSchema, by: z.string() }).null
 export const platformSettingsSchema = z.object({
   maintenance: maintenanceBannerSchema.nullable(),
   anonymousCreationPaused: z.boolean(),
-  changed: z.object({ maintenance: settingChangeSchema, anonymousCreation: settingChangeSchema }),
+  selfServiceDemosPaused: z.boolean(),
+  changed: z.object({
+    maintenance: settingChangeSchema,
+    anonymousCreation: settingChangeSchema,
+    selfServiceDemos: settingChangeSchema,
+  }),
 });
 export type PlatformSettingsDto = z.infer<typeof platformSettingsSchema>;
 
@@ -646,10 +652,15 @@ export const setAnonymousCreationRequestSchema = z.object({
   reason: z.string().trim().min(5).max(200),
 });
 
-/** GET /api/v1/notice — public: the active banner and whether anonymous creation is paused. */
+/** PUT /api/v1/platform/settings/self-service-demos */
+export const setSelfServiceDemosRequestSchema = setAnonymousCreationRequestSchema;
+
+/** GET /api/v1/notice — public: the active banner, and what a visitor may start here now. */
 export const publicNoticeSchema = z.object({
   banner: maintenanceBannerSchema.nullable(),
   anonymousCreationPaused: z.boolean(),
+  /** A visitor may start a demo from the homepage. */
+  selfServiceDemos: z.boolean(),
 });
 export type PublicNotice = z.infer<typeof publicNoticeSchema>;
 
