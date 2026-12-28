@@ -16,6 +16,8 @@ interface NavItem {
   readonly label: string;
   /** Shown only with this capability (the server checks regardless). */
   readonly needs: PlatformCapabilityDto;
+  /** Only where this environment offers demo Events (KLOCKR_DEMOS). */
+  readonly demosOnly?: boolean;
 }
 
 /** Portal sections (docs/V1_1_PLATFORM_ADMIN.md §5). */
@@ -23,6 +25,7 @@ const NAV: readonly NavItem[] = [
   { href: '/platform', label: 'Dashboard', needs: 'platform.read' },
   { href: '/platform/accounts', label: 'Accounts', needs: 'platform.read' },
   { href: '/platform/shows', label: 'Shows & Events', needs: 'platform.read' },
+  { href: '/platform/demos', label: 'Demos', needs: 'platform.read', demosOnly: true },
   { href: '/platform/access', label: 'Access', needs: 'platform.read' },
   { href: '/platform/lifecycle', label: 'Lifecycle', needs: 'platform.read' },
   { href: '/platform/abuse', label: 'Abuse', needs: 'platform.read' },
@@ -98,7 +101,7 @@ export function PlatformFrame(props: {
           </span>
         </header>
         <nav className={styles.rail} aria-label="Platform sections">
-          {NAV.filter((n) => value.can(n.needs)).map((n) => (
+          {NAV.filter((n) => value.can(n.needs) && (!n.demosOnly || me.demos)).map((n) => (
             <Link
               key={n.href}
               href={n.href}

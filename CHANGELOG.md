@@ -1,5 +1,13 @@
 # Changelog
 
+## Demo Events, step 1 — 2026-12-28 — ACC only
+
+- domain: template "Lichtspoor 2027" (four rooms, four Shows, parallel Queues for sound, light and crew, Boards for speaker, FOH, backstage, room sign and hall; fictional names) that plans itself around the moment of opening; ADR-0015;
+- application/db/server: make a demo per customer with a 14-day link, open it, "Start the day again" in place; Board links derived from the link secret; capability `platform.demo.manage`; migration `0020_demos`; only with `KLOCKR_DEMOS=true`;
+- web: portal page Demos, `/demo` and the demo page with live previews and QR codes (`uqr`), demo bar on management views; all noindex;
+- deploy: `KLOCKR_DEMOS` on `server` (`'true'` on ACC, `'false'` on PRD);
+- tests: domain, API in memory and on PostgreSQL, E2E from portal to phone.
+
 ## Boards — 2026-12-12 — long timers fit, open a Board in its own tab
 
 - web: the Board renderer is a CSS size container (`cqw`/`cqh` instead of `vw`/`vh`), so the Boards preview matches the real output; timer digits are capped by their character count, so long values (`136:40:42`, long overtime) no longer run off the screen;

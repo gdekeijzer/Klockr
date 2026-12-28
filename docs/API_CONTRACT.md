@@ -312,3 +312,12 @@ Behind the platform session, `platform.read`.
 - `GET /api/v1/platform/abuse` → `{ thresholds: { perClientDay, magicLinksPerEmail24h, accountCreations7d }, days: [{ day, counts }], clients: [{ day, client, counts, flags }], accounts: [{ accountId, email, blockedAt, last24h, last7d, flagged }], emails: [{ email, requests, accountId, blockedAt, flagged }] }`. `client` is the first 12 characters of a day-salted hash; `counts` keys are `anonymous_show`, `anonymous_event`, `rate_limited`, `handshake_rejected`, `magic_link`, `sign_in_failed`. Never an address.
 - `GET /api/v1/platform/audit/search?source=all|platform|scope&actor=all|staff|account|system|other&query=&action=&from=&to=&offset=` → `{ rows: [{ source, id, at, actor: { family, kind, id, label, impersonatedBy }, action, target: { kind, id }, scope: { kind, id, title } | null, details }], total }`, newest first, 50 per page. `action` is a prefix; `from`/`to` epoch ms.
 - `GET /api/v1/platform/audit/export?…same filters…` → `text/csv` attachment (`klockr-audit-YYYY-MM-DD.csv`), at most 10,000 rows, headers `X-Klockr-Rows` / `X-Klockr-Total`; formula-like cells are prefixed with `'`. Audited as `support.audit.export`. Rate limit 10/min.
+
+## Demo Events (ADR-0015, step 1; only with `KLOCKR_DEMOS=true`, otherwise `404`)
+
+- `GET /api/v1/platform/me` also returns `demos` (whether this environment offers demos).
+- `GET /api/v1/platform/demos` (`platform.read`) → `{ demos: [{ id, eventId, customer, createdAt, createdBy, expiresAt, lastOpenedAt }] }`.
+- `POST /api/v1/platform/demos` `{ customer }` (`platform.demo.manage`) → `201 { demo, token }`; the token is returned once.
+- `POST /api/v1/demos/open` `{ token }` → `{ eventId }` and the role link cookie; the first opening plans the day around now. Dead link → `410 expired`.
+- `GET /api/v1/demos/{eventId}` (demo link cookie) → `{ eventId, name, customer, expiresAt, dayStartsAt, dayEndsAt, timeZone, mainShowId, boards: [{ key, name, token }] }`; any other Event or role link → `404`.
+- `POST /api/v1/demos/{eventId}/restart` (demo link cookie) → the same state, planned around now.

@@ -10,6 +10,7 @@ import {
   OfflineBanner,
   chromeStyles,
 } from '../../../components/chrome/AppHeader';
+import { DemoBar } from '../../../components/demo/DemoBar';
 import { MaintenanceBanner } from '../../../components/chrome/MaintenanceBanner';
 import { connectionChip } from '../../../components/connection';
 import { accessChip, can } from '../../../lib/access';
@@ -96,6 +97,7 @@ export function EventFrame(props: {
         })}
       />
       <MaintenanceBanner />
+      <DemoBar eventId={eventId} />
       {!live && rt.status !== 'connecting' && (
         <OfflineBanner>
           <strong>Connection to the KLOCKR server lost.</strong> Changes are disabled until the

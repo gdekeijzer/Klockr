@@ -226,3 +226,10 @@ Review: `docs/reviews/2026-12-09-m7-security-review.md`.
 - Form-encoded or malformed bodies on commands are refused (415/400), covered by tests (CSRF boundary).
 - Rate limits (HTTP and realtime handshakes) are keyed per real client via `CF-Connecting-IP`, not the tunnel's socket address or the client-controllable `X-Forwarded-For` (slice 7d).
 - Accepted risks: Board token in the URL path, rate-limit header trusted on LAN-reachable ports (restrict to the tunnel), inline scripts in the CSP (Next.js), dev-only lint advisories.
+
+## Demo Events (ADR-0015, step 1)
+
+- Off unless `KLOCKR_DEMOS=true`: the routes are not registered.
+- The link secret is in the URL fragment, stored as a hash, and shown once. Board links are derived from it with HMAC-SHA256 per Board; only their hashes are stored. QR codes are drawn in the browser, without another service.
+- A restart is refused for every Event without a demo marking and for every other role link; it never deletes a Show and never writes to one outside the Event.
+- Open and restart are limited to 30 requests a minute per client. The marker cookie `klockr_demo_…` is readable and holds no secret. Demo pages are noindex.

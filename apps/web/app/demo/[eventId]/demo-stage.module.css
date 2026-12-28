@@ -1,0 +1,134 @@
+.page {
+  max-width: 80rem;
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: var(--k-spacing-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--k-spacing-6);
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--k-spacing-3) var(--k-spacing-5);
+}
+
+.restart {
+  margin-left: auto;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.75rem;
+}
+
+.lead {
+  margin: var(--k-spacing-2) 0 0;
+}
+
+.muted,
+.tileText {
+  margin: 0;
+  color: var(--k-text-secondary);
+}
+
+.over {
+  margin: 0;
+  color: var(--k-state-warning);
+}
+
+.tiles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr));
+  gap: var(--k-spacing-5);
+}
+
+.tile,
+.operator,
+.plan {
+  display: flex;
+  flex-direction: column;
+  gap: var(--k-spacing-3);
+  padding: var(--k-spacing-4);
+  background: var(--k-background-surface);
+  border: 1px solid var(--k-border-subtle);
+  border-radius: var(--k-radius-panel);
+}
+
+.operator {
+  border-color: var(--k-accent-blue);
+}
+
+.tileTitle {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--k-spacing-2);
+  margin-top: auto;
+}
+
+.primary,
+.secondary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 var(--k-spacing-4);
+  border: 1px solid var(--k-border-strong);
+  border-radius: var(--k-radius-control);
+  background: var(--k-background-control);
+  color: var(--k-text-primary);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.primary {
+  border-color: var(--k-accent-blue);
+  background: var(--k-accent-blue-dim);
+}
+
+.primary:hover,
+.secondary:hover {
+  background: var(--k-background-control-hover);
+}
+
+.frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid var(--k-border-strong);
+  border-radius: var(--k-radius-control);
+  background: var(--k-background-canvas);
+}
+
+/* The real renderer at 1600×900; its sizes are relative to this container. */
+.inner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1600px;
+  height: 900px;
+  container-type: size;
+  transform-origin: top left;
+}
+
+.inner > * {
+  height: 100%;
+}
+
+.qr {
+  align-self: center;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--k-radius-control);
+}

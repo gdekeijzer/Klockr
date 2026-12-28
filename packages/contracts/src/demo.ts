@@ -1,0 +1,45 @@
+import { z } from 'zod';
+import { epochMsSchema, idSchema } from './common';
+
+/** POST /api/v1/platform/demos */
+export const createDemoRequestSchema = z.object({ customer: z.string().trim().min(1).max(80) });
+
+export const platformDemoSchema = z.object({
+  id: idSchema,
+  eventId: idSchema,
+  customer: z.string(),
+  createdAt: epochMsSchema,
+  createdBy: z.string(),
+  expiresAt: epochMsSchema,
+  lastOpenedAt: epochMsSchema.nullable(),
+});
+export type PlatformDemo = z.infer<typeof platformDemoSchema>;
+
+/** GET /api/v1/platform/demos */
+export const platformDemosResponseSchema = z.object({ demos: z.array(platformDemoSchema) });
+export type PlatformDemosResponse = z.infer<typeof platformDemosResponseSchema>;
+
+/** The link secret is returned once. */
+export const createDemoResponseSchema = z.object({ demo: platformDemoSchema, token: z.string() });
+export type CreateDemoResponse = z.infer<typeof createDemoResponseSchema>;
+
+/** POST /api/v1/demos/open — the secret moves into the scoped HttpOnly role cookie. */
+export const openDemoRequestSchema = z.object({ token: z.string().min(20).max(200) });
+export const openDemoResponseSchema = z.object({ eventId: idSchema });
+export type OpenDemoResponse = z.infer<typeof openDemoResponseSchema>;
+
+/** GET /api/v1/demos/:eventId, POST /api/v1/demos/:eventId/restart */
+export const demoStateSchema = z.object({
+  eventId: idSchema,
+  name: z.string(),
+  customer: z.string(),
+  expiresAt: epochMsSchema,
+  dayStartsAt: epochMsSchema,
+  dayEndsAt: epochMsSchema,
+  timeZone: z.string(),
+  /** The Show the Operator and Master links open. */
+  mainShowId: idSchema,
+  /** Boards to look at, each with its read-only share secret (`/b/{token}`). */
+  boards: z.array(z.object({ key: z.string(), name: z.string(), token: z.string() })),
+});
+export type DemoState = z.infer<typeof demoStateSchema>;

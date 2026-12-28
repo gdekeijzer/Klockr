@@ -1,4 +1,5 @@
 import type {
+  Demo,
   AbuseKind,
   AccessGrant,
   Account,
@@ -117,6 +118,22 @@ export interface EventRepository {
     next: EventAggregate,
     audit?: readonly AuditRecord[],
   ): Promise<Result<void, AppError>>;
+}
+
+/** ADR-0015: the markings of demo Events and the credentials that belong to them. */
+export interface DemoRepository {
+  createDemo(demo: Demo, audit: PlatformAuditRecord): Promise<void>;
+  findDemoByEvent(eventId: EventId): Promise<Demo | null>;
+  /** Newest first. Demos whose Event was deleted are left out. */
+  listDemos(limit: number): Promise<readonly Demo[]>;
+  /** Compare-and-set on `revision`: false when another restart won. */
+  saveDemo(prev: Demo, next: Demo): Promise<boolean>;
+  touchDemo(id: string, openedAt: EpochMs): Promise<void>;
+  /**
+   * Create the Board shares of a demo, or put them back (revoked by the visitor, or gone with a
+   * deleted Board). Matched on the token hash.
+   */
+  putDemoShares(records: readonly NewGrantRecord[]): Promise<void>;
 }
 
 /** M5: Devices and pairing sessions. Only hashes of codes, secrets and credentials are stored. */
@@ -248,6 +265,15 @@ export type TokenKind =
  */
 export interface TokenService {
   issue(kind: TokenKind): { readonly token: string; readonly hash: string };
+  /**
+   * ADR-0015: a credential that follows from another secret (keyed one-way function), so the
+   * holder of `secret` can be shown it again without storing it. Same result every time.
+   */
+  derive(
+    secret: string,
+    purpose: string,
+    kind: TokenKind,
+  ): { readonly token: string; readonly hash: string };
   hash(token: string): string;
   /** Kind encoded in the token's prefix, or null when malformed. */
   kindOf(token: string): TokenKind | null;

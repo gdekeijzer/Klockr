@@ -297,6 +297,12 @@ First-run UI must preserve the IKEA-afwasborstel principle.
 
 Quick Timer first-run should not present an empty enterprise dashboard. It should ask for the minimum required information to run a timer.
 
-## 20. Component implementation rule
+## 20. Demo Events (ADR-0015)
+
+- Demo bar (`components/demo/DemoBar`): one line under the header of Show and Event management views, neutral surface with a blue edge (information, not an operational state), with a link to the demo page and "Start the day again". Never on Boards.
+- "Start the day again" always asks for confirmation in place, and says that the changes are undone.
+- Demo page (`/demo/{eventId}`): one tile per place to stand, with the real Board renderer as a live preview, "Open", and a QR code on request. Previews are decorative for assistive technology; the tile text carries the meaning.
+
+## 21. Component implementation rule
 
 Before introducing a new visual component, Claude should check whether the concept belongs in this component contract or composes existing primitives. Avoid one-off UI variants that encode business rules differently per screen.

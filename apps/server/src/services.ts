@@ -22,6 +22,8 @@ import {
   type ClaimRepository,
   type InvitationRepository,
   type AuditRepository,
+  type DemoDeps,
+  type DemoRepository,
   type DevicePresence,
   type DeviceRepository,
   type EventPublisher,
@@ -63,6 +65,8 @@ export interface Persistence {
   readonly signals: AbuseSignalRepository & AuditSearchRepository;
   /** V1.1 slice 11e: operational switches, backup status and outbox facts. */
   readonly system: PlatformSettingsRepository & SystemOpsRepository;
+  /** ADR-0015: demo Events. */
+  readonly demos: DemoRepository;
 }
 
 /** Everything the HTTP API and realtime layer use. */
@@ -72,7 +76,10 @@ export type ServerServices = SupportDeps &
   AbuseSignalDeps &
   AuditSearchDeps &
   SettingsDeps &
-  SystemOpsDeps & {
+  SystemOpsDeps &
+  DemoDeps & {
+    /** ADR-0015: demo Events are offered here (KLOCKR_DEMOS). */
+    readonly demosEnabled: boolean;
     /** V1.1 slice 11d: counts abuse signals per hashed client; never fails a request. */
     readonly abuseRecorder: AbuseRecorder;
   };
@@ -93,6 +100,8 @@ export function createServices(options: {
   readonly bootstrapAdmins?: readonly string[];
   /** V1.1: seals staff TOTP secrets (`KLOCKR_SECRET_KEY`); null = platform login unavailable. */
   readonly secretBox?: SecretBox | null;
+  /** ADR-0015: offer demo Events; default off. */
+  readonly demosEnabled?: boolean;
 }): ServerServices {
   const {
     store,
@@ -105,6 +114,7 @@ export function createServices(options: {
     scopeAdmin,
     signals,
     system,
+    demos,
   } = options.persistence;
   const tokens = new NodeTokenService();
   return {
@@ -136,6 +146,8 @@ export function createServices(options: {
     auditSearch: signals,
     settings: system,
     systemOps: system,
+    demos,
+    demosEnabled: options.demosEnabled ?? false,
     abuseRecorder: createAbuseRecorder(
       { abuse: signals, tokens, clock: options.clock },
       options.onSignalError,

@@ -86,6 +86,7 @@ import {
   SUPPORT_COOKIE,
   SUPPORT_MARKER_COOKIE,
 } from './auth';
+import { registerDemoRoutes } from './demo-routes';
 import { errorBody, httpStatusOf, unauthenticated } from './errors';
 import { badRequest, type ApiOptions } from './routes';
 
@@ -163,12 +164,14 @@ export function registerPlatformRoutes(app: FastifyInstance, options: ApiOptions
     return ctx;
   }
 
+  registerDemoRoutes(app, options, staffOf);
+
   const codeLimit = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
 
   /** Where this browser stands: sign in, not staff, set up 2FA, enter a code, or ready. */
   app.get('/api/v1/platform/me', async (request) => {
     const own = await ownSessionFromCookies(request.cookies, services);
-    return getPlatformMe(own, request.cookies[PLATFORM_COOKIE], services);
+    return getPlatformMe(own, request.cookies[PLATFORM_COOKIE], services, services.demosEnabled);
   });
 
   /** Start setting up the authenticator (invited staff, or the bootstrap Owner). */

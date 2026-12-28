@@ -7,6 +7,7 @@ import {
   PgScopeAdminStore,
   PgAbuseAuditStore,
   PgSystemStore,
+  PgDemoStore,
   PgPlatformStaffStore,
   PgPlatformStore,
   PgShowStore,
@@ -59,6 +60,7 @@ const services = createServices({
     scopeAdmin: new PgScopeAdminStore(database.db),
     signals: new PgAbuseAuditStore(database.db),
     system: new PgSystemStore(database.db),
+    demos: new PgDemoStore(database.db),
   },
   onSignalError: (error) => {
     logSignalError(error);
@@ -66,6 +68,7 @@ const services = createServices({
   publicUrl: config.KLOCKR_PUBLIC_URL ?? null,
   bootstrapAdmins,
   secretBox,
+  demosEnabled: config.KLOCKR_DEMOS,
 });
 
 const metrics = new ServerMetrics(systemClock.now());
@@ -121,6 +124,7 @@ app.log.info(
     publicUrl: config.KLOCKR_PUBLIC_URL ?? null,
     secureCookies: config.COOKIE_SECURE,
     platformBootstrapList: bootstrapAdmins.length,
+    demos: config.KLOCKR_DEMOS,
     platformLogin: secretBox ? 'configured' : 'missing KLOCKR_SECRET_KEY',
   },
   'configuration',

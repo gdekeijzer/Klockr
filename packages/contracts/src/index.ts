@@ -3,6 +3,7 @@ export * from './board';
 export * from './collaboration';
 export * from './commands';
 export * from './common';
+export * from './demo';
 export * from './event';
 export * from './health';
 export * from './platform';

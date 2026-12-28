@@ -167,6 +167,8 @@ services:
       SERVER_PORT: '4000'
       DATABASE_URL: *database-url
       KLOCKR_PUBLIC_URL: https://klockr.live
+      # Demo Events (ADR-0015): off on PRD until the product owner switches them on.
+      KLOCKR_DEMOS: 'false'
       # V1.1 platform portal (/platform, ADR-0014): e-mail address(es) that may set themselves
       # up as the FIRST platform Owner while no Owner exists. Remove once an Owner exists.
       KLOCKR_PLATFORM_ADMINS: ''

@@ -300,6 +300,7 @@ export const platformCapabilitySchema = z.enum([
   'platform.account.manage',
   'platform.ownership.transfer',
   'platform.settings',
+  'platform.demo.manage',
   'platform.staff.manage',
 ]);
 export type PlatformCapabilityDto = z.infer<typeof platformCapabilitySchema>;
@@ -326,6 +327,8 @@ export const platformMeResponseSchema = z.object({
   session: z.object({ expiresAt: epochMsSchema, stepUpFresh: z.boolean() }).nullable(),
   /** False when the environment lacks KLOCKR_SECRET_KEY (enrolment impossible). */
   configured: z.boolean(),
+  /** ADR-0015: whether this environment offers demo Events (KLOCKR_DEMOS). */
+  demos: z.boolean(),
 });
 export type PlatformMeResponse = z.infer<typeof platformMeResponseSchema>;
 

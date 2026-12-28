@@ -20,6 +20,7 @@ export const PRIVATE_PATHS = [
   '/api/',
   '/auth/',
   '/b/',
+  '/demo',
   '/device',
   '/event/',
   '/invite',

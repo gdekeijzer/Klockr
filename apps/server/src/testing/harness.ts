@@ -3,6 +3,7 @@ import {
   InMemoryIdempotencyStore,
   InMemoryLifecycle,
   InMemorySignals,
+  InMemoryDemos,
   InMemorySystem,
   InMemoryStore,
 } from '@klockr/application/testing';
@@ -34,6 +35,8 @@ export async function startTestServer(
     platformAdmins?: readonly string[];
     /** V1.1: seal staff secrets (default: a test key). Pass null to test "not configured". */
     secretBox?: SecretBox | null;
+    /** ADR-0015: offer demo Events (`KLOCKR_DEMOS`). */
+    demos?: boolean;
   } = {},
 ) {
   const clock = options.clock ?? systemClock;
@@ -49,6 +52,7 @@ export async function startTestServer(
     scopeAdmin: store,
     signals: new InMemorySignals(store),
     system: new InMemorySystem(store),
+    demos: new InMemoryDemos(store),
   };
   const hub = new RealtimeHub(clock);
   const services = createServices({
@@ -58,6 +62,7 @@ export async function startTestServer(
     persistence,
     publicUrl: options.publicUrl === undefined ? 'http://localhost:3000' : options.publicUrl,
     bootstrapAdmins: options.platformAdmins ?? [],
+    demosEnabled: options.demos ?? false,
     secretBox:
       options.secretBox === undefined
         ? new AesGcmSecretBox(Buffer.alloc(32, 1))

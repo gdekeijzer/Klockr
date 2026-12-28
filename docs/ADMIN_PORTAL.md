@@ -86,3 +86,7 @@ Slice 11d (2026-12-10): **Abuse** page — busiest clients per day (day-salted h
 Slice 11e (2026-12-10): **System** adds the last backup and weekly restore test (written by the backup service; OK / failed / overdue / never reported) and the e-mail outbox (queued, retrying, given up, sent, failing messages with their error; retry one or all, Admin+). New configuration warnings: no `KLOCKR_PUBLIC_URL`, and HTTPS while the worker does not send mail over SMTP. **Settings** (Admin+ to change, reason required, audited): a maintenance banner shown in Operator/Master/Event views — never on Boards — with an optional end time, and **pause anonymous creation** (new Quick Timers/Events need an account; running Shows are untouched).
 
 Slice 11f (2026-12-10): changing a Setting asks for a fresh second factor; after five wrong authenticator codes in a row a staff member's code entry is locked for 15 minutes (audited, cleared by a 2FA reset); every step-up appears in the platform audit. Security review: `docs/reviews/2026-12-10-v1-1-security-review.md`.
+
+## Demos (ADR-0015, step 1)
+
+`/platform/demos`, only where `KLOCKR_DEMOS` is on: make a demo Event for a customer and copy its link (shown once, valid 14 days); the list shows when each demo was last opened and when its link ends.

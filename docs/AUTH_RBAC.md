@@ -112,3 +112,8 @@ Decisions: ADR-0012.
 - Platform staff = Accounts with a `platform_staff` record: role `support` | `admin` | `owner`, status `invited` | `active` | `suspended`. Roles are bundles of platform capabilities (`platform.read`, `platform.impersonate`, `platform.access.revoke`, `platform.lifecycle`, `platform.account.manage`, `platform.ownership.transfer`, `platform.settings`, `platform.staff.manage`); code checks capabilities. Platform capabilities never become Show/Event permissions.
 - `KLOCKR_PLATFORM_ADMINS` is no longer the source of truth: it only lets a listed Account set itself up as Owner while no active Owner exists.
 - An impersonation session is valid only while its staff member holds `platform.impersonate` (active, enrolled).
+
+## Demo Events (ADR-0015)
+
+- Platform capability `platform.demo.manage` (Admin, Owner) makes demos; `platform.read` lists them.
+- A visitor acts with the Master bundle of the demo's role link; restarting the demo day needs `event.manage` on that Event.

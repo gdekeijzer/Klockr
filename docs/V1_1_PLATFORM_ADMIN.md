@@ -38,6 +38,7 @@ V1.1 (or V1.2) is the release that goes to PRD; the portal must therefore be saf
 | `platform.account.manage` — block/unblock, change e-mail, delete     |         |   ✓   |   ✓   |
 | `platform.ownership.transfer` — move a Show/Event to another account |         |   ✓   |   ✓   |
 | `platform.settings` — maintenance banner, emergency switches         |         |   ✓   |   ✓   |
+| `platform.demo.manage` — make demo Events (ADR-0015)                 |         |   ✓   |   ✓   |
 | `platform.staff.manage` — invite/remove staff, change staff roles    |         |       |   ✓   |
 
 Rules: there is always at least one active Owner; staff cannot change their own role; staff cannot impersonate other staff (as today); a staff member who is blocked as a customer loses staff access too.

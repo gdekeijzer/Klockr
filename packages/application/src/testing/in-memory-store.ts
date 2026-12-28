@@ -1680,6 +1680,11 @@ export class FakeTokenService implements TokenService {
     return { token, hash: this.hash(token) };
   }
 
+  derive(secret: string, purpose: string, kind: TokenKind): { token: string; hash: string } {
+    const token = `${TOKEN_PREFIX[kind]}_${this.hash(`${secret}:${purpose}`)}`;
+    return { token, hash: this.hash(token) };
+  }
+
   hash(token: string): string {
     return `fakehash:${token.split('').reverse().join('')}`;
   }

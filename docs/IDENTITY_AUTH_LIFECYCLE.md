@@ -176,3 +176,9 @@ Rules:
 - **Account deletion by staff (D5):** soft delete for 30 days — the account cannot sign in (no link is sent), its sessions end, its memberships are revoked. Every Show/Event it owns alone is first transferred to another account or soft-deleted with it. Restore within 30 days undoes the deletion (memberships, scopes deleted with it); transfers are final. The worker purges the account after 30 days.
 - **Saved Shows/Events** can now be soft-deleted by staff (same 30-day restore window and purge as the anonymous cleanup); a Show inside an Event only together with its Event.
 - **Ownership transfer** by staff moves the owner grant; the previous owner keeps Master or loses access; both are told by e-mail.
+
+## Demo Events (ADR-0015, step 1)
+
+- A demo link is an Event-scoped Master role link that the system makes with a demo; it lives 14 days (people's own role links keep the 7-day maximum). Opening it sets the normal role link cookie.
+- Demo Shows and Events are anonymous and expire with the link; the normal grace, soft delete and purge follow. They cannot be claimed through the link.
+- Only an Event with a `demos` marking whose grant is the presented link can be restarted.

@@ -164,6 +164,8 @@ services:
       SERVER_PORT: '4000'
       DATABASE_URL: *database-url
       KLOCKR_PUBLIC_URL: https://acc.klockr.live
+      # Demo Events (ADR-0015): portal section Demos and demo links. Only on ACC for now.
+      KLOCKR_DEMOS: 'true'
       # V1.1 platform portal (/platform, ADR-0014): e-mail address(es) that may set themselves
       # up as the FIRST platform Owner while no Owner exists. Remove once an Owner exists.
       KLOCKR_PLATFORM_ADMINS: ''

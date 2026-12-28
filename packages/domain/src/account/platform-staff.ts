@@ -26,6 +26,8 @@ export const PLATFORM_CAPABILITIES = [
   'platform.ownership.transfer',
   /** Maintenance banner, emergency switches (V1.1 slice 11e). */
   'platform.settings',
+  /** Make demo Events for customers (ADR-0015; only where demos are switched on). */
+  'platform.demo.manage',
   /** Invite / remove staff, change staff roles, reset a staff member's second factor. */
   'platform.staff.manage',
 ] as const;
@@ -42,6 +44,7 @@ const ADMIN: readonly PlatformCapability[] = [
   'platform.account.manage',
   'platform.ownership.transfer',
   'platform.settings',
+  'platform.demo.manage',
 ];
 const BUNDLES: Readonly<Record<StaffRole, readonly PlatformCapability[]>> = {
   support: SUPPORT,

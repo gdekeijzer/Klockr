@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt } from 'node:crypto';
 import type { TokenKind, TokenService } from '@klockr/application';
 
 const PREFIX: Readonly<Record<TokenKind, string>> = {
@@ -24,6 +24,12 @@ const PREFIX: Readonly<Record<TokenKind, string>> = {
 export class NodeTokenService implements TokenService {
   issue(kind: TokenKind): { token: string; hash: string } {
     const token = PREFIX[kind] + randomBytes(32).toString('base64url');
+    return { token, hash: this.hash(token) };
+  }
+
+  derive(secret: string, purpose: string, kind: TokenKind): { token: string; hash: string } {
+    const mac = createHmac('sha256', secret).update(`${kind}:${purpose}`, 'utf8');
+    const token = PREFIX[kind] + mac.digest('base64url');
     return { token, hash: this.hash(token) };
   }
 

@@ -26,6 +26,11 @@ const envSchema = z.object({
    * environment, never in the repository. Without it nobody can enrol or sign in to /platform.
    */
   KLOCKR_SECRET_KEY: z.string().optional(),
+  /**
+   * ADR-0015: offer demo Events (portal page, demo links). Off unless explicitly on: ACC and PRD
+   * run the same images. Without it the demo routes do not exist.
+   */
+  KLOCKR_DEMOS: z.stringbool().default(false),
 });
 
 export type ServerConfig = z.infer<typeof envSchema>;

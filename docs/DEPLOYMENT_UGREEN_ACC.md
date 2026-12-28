@@ -79,6 +79,7 @@ Notes:
 | `KLOCKR_ALLOW_INDEXING` | web                   | `false`                                         | search engines: only `true` on PRD (landing page `/` indexable); off = robots.txt disallows everything |
 | `KLOCKR_PLATFORM_ADMINS` | server                | your own e-mail address                         | V1.1: bootstrap of the first platform Owner only; remove once one exists |
 | `KLOCKR_SECRET_KEY`   | server                   | `openssl rand -base64 32`                       | V1.1: seals staff authenticator secrets; own value per environment, never in Git |
+| `KLOCKR_DEMOS`        | server                   | `true`                                          | demo Events (ADR-0015): portal section Demos and demo links; off = none of it exists. PRD: `false` |
 | `COOKIE_SECURE`       | server                   | `true`                                          | HTTPS via Cloudflare → Secure credential cookies                      |
 | `MIGRATE_ON_START`    | server                   | `false`                                         | migrations only via `migrate`                                         |
 | `LOG_LEVEL`           | server, worker           | `info`                                          |                                                                       |
@@ -265,3 +266,8 @@ No configuration change.
 
 The web container serves its own `/robots.txt` and `/sitemap.xml`. With `KLOCKR_ALLOW_INDEXING: 'false'` (ACC) robots.txt disallows everything and the landing page is `noindex`. Product routes (`/show`, `/b`, `/event`, `/platform`, sign-in, …) are always `noindex` (`X-Robots-Tag` header and meta tag), on every environment. In Cloudflare, turn **off** "Manage your robots.txt" (AI Crawl Control / Security → Bots) for the hostname, otherwise Cloudflare answers `/robots.txt` itself.
 
+## Demo Events (ADR-0015)
+
+1. Add `KLOCKR_DEMOS: 'true'` to service `server` and deploy; `migrate` applies `0020_demos`.
+2. Sign in to `/platform` as Admin or Owner, open **Demos**, enter a customer name and choose **Create and copy link**. The link is shown only once and works for 14 days.
+3. Open the link in another browser (or a private window) and choose **Open the demo**. The demo day is planned around that moment.

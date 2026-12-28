@@ -1,4 +1,8 @@
 import type {
+  CreateDemoResponse,
+  DemoState,
+  OpenDemoResponse,
+  PlatformDemosResponse,
   PlatformAbuseResponse,
   PlatformSettingsDto,
   PublicNotice,
@@ -764,4 +768,29 @@ export function setAnonymousCreation(
 /** Public: the maintenance banner and whether creating without an account is paused. */
 export function fetchNotice(): Promise<PublicNotice> {
   return request('/notice');
+}
+
+// --- Demo Events (ADR-0015) ------------------------------------------------------------------------
+
+export function fetchPlatformDemos(): Promise<PlatformDemosResponse> {
+  return request('/platform/demos');
+}
+
+export function createPlatformDemo(customer: string): Promise<CreateDemoResponse> {
+  return request('/platform/demos', { method: 'POST', body: JSON.stringify({ customer }) });
+}
+
+/** The secret travels in the fragment: never sent to a server, never logged. */
+export const demoUrl = (token: string): string => `${window.location.origin}/demo#token=${token}`;
+
+export function openDemo(token: string): Promise<OpenDemoResponse> {
+  return request('/demos/open', { method: 'POST', body: JSON.stringify({ token }) });
+}
+
+export function fetchDemo(eventId: string): Promise<DemoState> {
+  return request(`/demos/${eventId}`);
+}
+
+export function restartDemo(eventId: string): Promise<DemoState> {
+  return request(`/demos/${eventId}/restart`, { method: 'POST', body: '{}' });
 }

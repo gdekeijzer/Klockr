@@ -1,6 +1,7 @@
 export * from './account';
 export * from './auth';
 export * from './command';
+export * from './demo';
 export * from './device';
 export * from './errors';
 export * from './event';

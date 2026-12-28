@@ -22,3 +22,4 @@ If a future decision changes an Accepted ADR, add a new ADR and mark the old one
 - ADR-0012 — accounts, role bundles, temporary role links and API credentials
 - ADR-0013 — anonymous lifecycle cleanup: grace, soft delete, purge
 - ADR-0014 — platform staff login, roles and second factor (V1.1)
+- ADR-0015 — demo Events: marked anonymous Event, 14-day link, restart in place

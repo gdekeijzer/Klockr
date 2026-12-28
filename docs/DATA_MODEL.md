@@ -269,3 +269,7 @@ Additive.
 - `platform_audit_events` (id, seq, at, admin account id (set null on delete) + copied admin e-mail, action, target kind/id, details): append-only support trail.
 
 Additive.
+
+## Demo Events (migration `0020_demos`, ADR-0015)
+
+- `demos` (id PK, event_id unique → events, cascade, grant_id, customer, created_by, created_at, expires_at, day_starts_at, opened_at, last_opened_at, revision, ids jsonb): the marking of a demo Event. `ids` maps template keys to object ids, so that a restart reuses them. Additive; no existing table changes.

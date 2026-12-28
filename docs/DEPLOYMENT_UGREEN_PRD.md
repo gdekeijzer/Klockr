@@ -16,6 +16,7 @@ PRD is changed only deliberately, by a person, outside a live show. Claude and C
 | Database password | ACC's own                             | PRD's own (never reused)                   |
 | SMTP sender       | `KLOCKR ACC <…>`                      | `KLOCKR <…>`                               |
 | Platform Admins   | testers                               | only the people doing production support   |
+| Demo Events       | `KLOCKR_DEMOS: 'true'`                | `'false'` until the product owner decides (ADR-0015, step 2) |
 | Search engines    | `KLOCKR_ALLOW_INDEXING: 'false'`      | `'true'`: landing page `/` indexable, product routes never |
 
 Both stacks run the same `backup` service (nightly 03:30, 14 days, Sunday restore test; [`RUNBOOK_BACKUP_RESTORE.md`](RUNBOOK_BACKUP_RESTORE.md)).

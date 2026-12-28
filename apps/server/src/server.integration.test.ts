@@ -7,12 +7,15 @@ import {
   PgScopeAdminStore,
   PgAbuseAuditStore,
   PgSystemStore,
+  PgDemoStore,
   PgPlatformStaffStore,
   PgPlatformStore,
   PgShowStore,
   runMigrations,
 } from '@klockr/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ManualClock } from '@klockr/domain';
+import { runDemoFlow } from './testing/demo-flow';
 import { cookieFrom, nextEvent, startTestServer } from './testing/harness';
 
 const url = process.env.DATABASE_URL ?? 'postgres://klockr:klockr@localhost:54329/klockr_dev';
@@ -28,6 +31,7 @@ const persistence = () => ({
   scopeAdmin: new PgScopeAdminStore(handle.db),
   signals: new PgAbuseAuditStore(handle.db),
   system: new PgSystemStore(handle.db),
+  demos: new PgDemoStore(handle.db),
 });
 
 beforeAll(async () => {
@@ -38,6 +42,16 @@ afterAll(async () => {
 });
 
 describe('server + PostgreSQL (requires PostgreSQL)', () => {
+  it('runs a demo Event from making it to its expiry (ADR-0015)', async () => {
+    const clock = new ManualClock(Date.UTC(2011, 2, 3, 9, 42));
+    const server = await startTestServer({ persistence: persistence(), clock, demos: true });
+    try {
+      await runDemoFlow(server, clock);
+    } finally {
+      await server.close();
+    }
+  });
+
   it('a Quick Timer survives a server restart; board token reads but cannot mutate', async () => {
     const first = await startTestServer({ persistence: persistence() });
     const created = await fetch(`${first.baseUrl}/api/v1/shows`, {

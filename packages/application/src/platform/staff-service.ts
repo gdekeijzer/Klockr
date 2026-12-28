@@ -255,6 +255,7 @@ export async function getPlatformMe(
   own: AuthenticatedAccount | null,
   platformToken: string | undefined,
   deps: StaffDeps,
+  demos = false,
 ): Promise<PlatformMeResponse> {
   const configured = deps.secretBox !== null;
   if (!own || own.impersonator !== null) {
@@ -265,6 +266,7 @@ export async function getPlatformMe(
       bootstrap: false,
       session: null,
       configured,
+      demos,
     };
   }
   const record = await deps.staff.findStaff(own.account.id);
@@ -306,6 +308,7 @@ export async function getPlatformMe(
         }
       : null,
     configured,
+    demos,
   };
 }
 
