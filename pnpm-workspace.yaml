@@ -16,3 +16,5 @@ overrides:
   # V1.1 slice 11f: dev-only advisories (drizzle-kit's esbuild loader, eslint's minimatch).
   'esbuild@<0.25.0': '^0.25.0'
   'minimatch@>=7.0.0 <11.0.8': '^11.0.8'
+  # Dev-only (Vitest): GHSA-p4f5-76q4-ffq7, code execution through an exposed dev server.
+  'vite@>=8.3.0 <8.3.7': '8.3.7'

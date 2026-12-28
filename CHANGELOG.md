@@ -1,5 +1,9 @@
 # Changelog
 
+## Dependencies — 2026-12-28
+
+- dev only: `vite` (through Vitest) to 8.3.7 with an override, for GHSA-p4f5-76q4-ffq7 (critical; only with a dev server exposed to the network). Not part of the images' runtime code.
+
 ## Demo Events, step 1 — 2026-12-28 — ACC only
 
 - domain: template "Lichtspoor 2027" (four rooms, four Shows, parallel Queues for sound, light and crew, Boards for speaker, FOH, backstage, room sign and hall; fictional names) that plans itself around the moment of opening; ADR-0015;
