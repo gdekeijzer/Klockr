@@ -48,6 +48,9 @@ export function OpenDemo() {
           A trade day in full swing: four rooms, running timers and every screen that goes with
           them. Change anything you like. It is your own copy, and nothing is real.
         </p>
+        <p className={styles.note}>
+          Your changes stay for 48 hours. Open this link after that, and the day starts again.
+        </p>
         {token === null ? (
           <p role="alert" className={styles.error}>
             This link is incomplete. Copy the whole link, or ask for a new one.

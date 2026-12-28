@@ -14,8 +14,9 @@ import {
   runMigrations,
 } from '@klockr/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_RETENTION } from '@klockr/application';
 import { ManualClock } from '@klockr/domain';
-import { runDemoFlow } from './testing/demo-flow';
+import { runDemoFlow, runDemoOffer } from './testing/demo-flow';
 import { cookieFrom, nextEvent, startTestServer } from './testing/harness';
 
 const url = process.env.DATABASE_URL ?? 'postgres://klockr:klockr@localhost:54329/klockr_dev';
@@ -48,6 +49,36 @@ describe('server + PostgreSQL (requires PostgreSQL)', () => {
     try {
       await runDemoFlow(server, clock);
     } finally {
+      await server.close();
+    }
+  });
+
+  it('offers a demo by mail, renews, extends and withdraws it; the address is erased', async () => {
+    const start = Date.UTC(2012, 2, 3, 9, 42);
+    const clock = new ManualClock(start);
+    const server = await startTestServer({ persistence: persistence(), clock, demos: true });
+    let address = '';
+    const count = async () =>
+      (await handle.pool.query('select 1 from demos where customer_email = $1', [address]))
+        .rowCount;
+    try {
+      await runDemoOffer(server, clock, async (to) => {
+        address = to;
+        const { rows } = await handle.pool.query<{ body: string }>(
+          'select body from email_outbox where recipient = $1',
+          [to],
+        );
+        return rows.map((r) => r.body);
+      });
+      const policy = { ...DEFAULT_RETENTION };
+      const day = 86_400_000;
+      const lifecycle = new PgLifecycleStore(handle.db);
+      await lifecycle.purgeExpiredRecords(clock.now() + 29 * day, policy);
+      expect(await count()).toBe(1);
+      await lifecycle.purgeExpiredRecords(clock.now() + 31 * day, policy);
+      expect(await count()).toBe(0);
+    } finally {
+      await handle.pool.query('delete from email_outbox where recipient = $1', [address]);
       await server.close();
     }
   });

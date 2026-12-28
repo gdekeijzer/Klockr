@@ -1,5 +1,12 @@
 # Changelog
 
+## Demo Events, step 2 — 2026-12-28 — offer to customers
+
+- domain/application: opening a demo link 48 hours after the last start begins the day again (never while someone is using it); mail the link (Dutch), new link for the same demo, extend to 14 days from now, withdraw at once; audited without the customer's address;
+- db: `demos.customer_email` (migration `0021_demo_customer`), erased 30 days after the end; the cleanup leaves a running demo alone;
+- web: portal page Demos with mail, new link, extend and withdraw; the open page and demo page mention the 48 hours;
+- docs: how to switch demos on in PRD (still off).
+
 ## Dependencies — 2026-12-28
 
 - dev only: `vite` (through Vitest) to 8.3.7 with an override, for GHSA-p4f5-76q4-ffq7 (critical; only with a dev server exposed to the network). Not part of the images' runtime code.

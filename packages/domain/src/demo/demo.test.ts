@@ -4,7 +4,7 @@ import { EventId } from '../ids';
 import { calculateShowSchedule } from '../schedule';
 import { deriveTimer } from '../timer';
 import { buildDemo, restartEvent, restartShow } from './build';
-import { demoDayStart, normalizeDemoCustomer } from './demo';
+import { demoBoardIds, demoDayStart, isDemoResetDue, normalizeDemoCustomer } from './demo';
 
 const MIN = 60_000;
 const OPENED = Date.UTC(2026, 11, 28, 9, 42, 18); // 10:42:18 in Amsterdam
@@ -138,6 +138,22 @@ describe('restart', () => {
     expect(next.shows).toEqual(first.shows);
     expect(next.boards).toHaveLength(2);
   });
+});
+
+it('knows its Boards from the ids', () => {
+  const known: Record<string, string> = {};
+  const next = ids();
+  const built = build(OPENED, (key) => (known[key] ??= next(key)));
+  const boards = [...built.shows.flatMap((s) => s.show.boards), ...built.event.boards];
+  expect(demoBoardIds({ ids: known }).sort()).toEqual(boards.map((b) => b.id).sort());
+});
+
+it('begins again at the first opening and 48 hours after the last start', () => {
+  const dayStartsAt = demoDayStart(OPENED);
+  const HOURS = 60 * MIN;
+  expect(isDemoResetDue({ openedAt: null, dayStartsAt }, OPENED)).toBe(true);
+  expect(isDemoResetDue({ openedAt: OPENED, dayStartsAt }, OPENED + 47 * HOURS)).toBe(false);
+  expect(isDemoResetDue({ openedAt: OPENED, dayStartsAt }, OPENED + 48 * HOURS)).toBe(true);
 });
 
 it('normalizes the customer name', () => {

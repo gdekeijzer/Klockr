@@ -148,6 +148,13 @@
       "when": 1798469570777,
       "tag": "0020_demos",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798471486995,
+      "tag": "0021_demo_customer",
+      "breakpoints": true
     }
   ]
 }

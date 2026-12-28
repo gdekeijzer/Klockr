@@ -271,3 +271,4 @@ The web container serves its own `/robots.txt` and `/sitemap.xml`. With `KLOCKR_
 1. Add `KLOCKR_DEMOS: 'true'` to service `server` and deploy; `migrate` applies `0020_demos`.
 2. Sign in to `/platform` as Admin or Owner, open **Demos**, enter a customer name and choose **Create and copy link**. The link is shown only once and works for 14 days.
 3. Open the link in another browser (or a private window) and choose **Open the demo**. The demo day is planned around that moment.
+4. Step 2 (migration `0021_demo_customer`): fill in an e-mail address to mail the link; try **New link…**, **Extend** and **Withdraw…** in the list.

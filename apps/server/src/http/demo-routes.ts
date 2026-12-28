@@ -1,9 +1,12 @@
 import {
   createDemo,
+  extendDemo,
   getDemoState,
   listDemos,
   openDemo,
+  renewDemoLink,
   restartDemo,
+  withdrawDemo,
   type AppError,
   type StaffContext,
 } from '@klockr/application';
@@ -11,6 +14,7 @@ import {
   createDemoRequestSchema,
   idSchema,
   openDemoRequestSchema,
+  renewDemoLinkRequestSchema,
   type OpenDemoResponse,
 } from '@klockr/contracts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -22,6 +26,7 @@ import { badRequest, type ApiOptions } from './routes';
 const fail = (reply: FastifyReply, error: AppError) =>
   reply.code(httpStatusOf(error)).send(errorBody(error));
 
+const demoParams = z.object({ demoId: idSchema });
 const eventParams = z.object({ eventId: idSchema });
 
 /**
@@ -51,6 +56,35 @@ export function registerDemoRoutes(
     if (!staff) return reply;
     const result = await createDemo(staff, body.data, services);
     return result.ok ? reply.code(201).send(result.value) : fail(reply, result.error);
+  });
+
+  app.post('/api/v1/platform/demos/:demoId/extend', async (request, reply) => {
+    const params = demoParams.safeParse(request.params);
+    if (!params.success) return badRequest(reply, params.error);
+    const staff = await staffOf(request, reply);
+    if (!staff) return reply;
+    const result = await extendDemo(staff, params.data.demoId, services);
+    return result.ok ? result.value : fail(reply, result.error);
+  });
+
+  app.post('/api/v1/platform/demos/:demoId/link', async (request, reply) => {
+    const params = demoParams.safeParse(request.params);
+    if (!params.success) return badRequest(reply, params.error);
+    const body = renewDemoLinkRequestSchema.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    const staff = await staffOf(request, reply);
+    if (!staff) return reply;
+    const result = await renewDemoLink(staff, params.data.demoId, body.data, services);
+    return result.ok ? result.value : fail(reply, result.error);
+  });
+
+  app.post('/api/v1/platform/demos/:demoId/withdraw', async (request, reply) => {
+    const params = demoParams.safeParse(request.params);
+    if (!params.success) return badRequest(reply, params.error);
+    const staff = await staffOf(request, reply);
+    if (!staff) return reply;
+    const result = await withdrawDemo(staff, params.data.demoId, services);
+    return result.ok ? reply.code(204).send() : fail(reply, result.error);
   });
 
   const limit = { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } };

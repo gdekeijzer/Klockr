@@ -1,13 +1,23 @@
 import { z } from 'zod';
 import { epochMsSchema, idSchema } from './common';
 
+/** Where to mail the demo link; without it staff copies the link. */
+const demoEmailSchema = z.string().trim().min(3).max(254).nullish();
+
 /** POST /api/v1/platform/demos */
-export const createDemoRequestSchema = z.object({ customer: z.string().trim().min(1).max(80) });
+export const createDemoRequestSchema = z.object({
+  customer: z.string().trim().min(1).max(80),
+  email: demoEmailSchema,
+});
+
+/** POST /api/v1/platform/demos/:demoId/link — a new link; the previous one stops working. */
+export const renewDemoLinkRequestSchema = z.object({ email: demoEmailSchema });
 
 export const platformDemoSchema = z.object({
   id: idSchema,
   eventId: idSchema,
   customer: z.string(),
+  customerEmail: z.string().nullable(),
   createdAt: epochMsSchema,
   createdBy: z.string(),
   expiresAt: epochMsSchema,
@@ -22,6 +32,10 @@ export type PlatformDemosResponse = z.infer<typeof platformDemosResponseSchema>;
 /** The link secret is returned once. */
 export const createDemoResponseSchema = z.object({ demo: platformDemoSchema, token: z.string() });
 export type CreateDemoResponse = z.infer<typeof createDemoResponseSchema>;
+
+/** POST /api/v1/platform/demos/:demoId/extend */
+export const extendDemoResponseSchema = z.object({ demo: platformDemoSchema });
+export type ExtendDemoResponse = z.infer<typeof extendDemoResponseSchema>;
 
 /** POST /api/v1/demos/open — the secret moves into the scoped HttpOnly role cookie. */
 export const openDemoRequestSchema = z.object({ token: z.string().min(20).max(200) });

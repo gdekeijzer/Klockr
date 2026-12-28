@@ -87,6 +87,7 @@ Slice 11e (2026-12-10): **System** adds the last backup and weekly restore test 
 
 Slice 11f (2026-12-10): changing a Setting asks for a fresh second factor; after five wrong authenticator codes in a row a staff member's code entry is locked for 15 minutes (audited, cleared by a 2FA reset); every step-up appears in the platform audit. Security review: `docs/reviews/2026-12-10-v1-1-security-review.md`.
 
-## Demos (ADR-0015, step 1)
+## Demos (ADR-0015)
 
 `/platform/demos`, only where `KLOCKR_DEMOS` is on: make a demo Event for a customer and copy its link (shown once, valid 14 days); the list shows when each demo was last opened and when its link ends.
+Step 2: mail the link instead of copying it, make a new link (the old one stops), extend to 14 days from now, or withdraw at once.

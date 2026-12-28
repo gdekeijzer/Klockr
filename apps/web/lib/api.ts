@@ -1,6 +1,7 @@
 import type {
   CreateDemoResponse,
   DemoState,
+  ExtendDemoResponse,
   OpenDemoResponse,
   PlatformDemosResponse,
   PlatformAbuseResponse,
@@ -776,8 +777,27 @@ export function fetchPlatformDemos(): Promise<PlatformDemosResponse> {
   return request('/platform/demos');
 }
 
-export function createPlatformDemo(customer: string): Promise<CreateDemoResponse> {
-  return request('/platform/demos', { method: 'POST', body: JSON.stringify({ customer }) });
+export function createPlatformDemo(
+  customer: string,
+  email: string | null,
+): Promise<CreateDemoResponse> {
+  return request('/platform/demos', { method: 'POST', body: JSON.stringify({ customer, email }) });
+}
+
+/** A new link for the same demo; the previous one stops working. */
+export function renewPlatformDemoLink(
+  id: string,
+  email: string | null,
+): Promise<CreateDemoResponse> {
+  return request(`/platform/demos/${id}/link`, { method: 'POST', body: JSON.stringify({ email }) });
+}
+
+export function extendPlatformDemo(id: string): Promise<ExtendDemoResponse> {
+  return request(`/platform/demos/${id}/extend`, { method: 'POST', body: '{}' });
+}
+
+export function withdrawPlatformDemo(id: string): Promise<void> {
+  return request(`/platform/demos/${id}/withdraw`, { method: 'POST', body: '{}' });
 }
 
 /** The secret travels in the fragment: never sent to a server, never logged. */

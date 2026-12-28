@@ -1,0 +1,1 @@
+ALTER TABLE "demos" ADD COLUMN "customer_email" text;

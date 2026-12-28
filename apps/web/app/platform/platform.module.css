@@ -67,6 +67,19 @@
   border-radius: var(--k-radius-control);
 }
 
+.form button,
+.confirm button {
+  flex: none;
+  padding-inline: var(--k-spacing-4);
+}
+
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--k-spacing-2);
+  margin-left: auto;
+}
+
 .confirm p {
   margin: 0;
   flex-basis: 100%;

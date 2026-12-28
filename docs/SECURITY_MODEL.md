@@ -233,3 +233,4 @@ Review: `docs/reviews/2026-12-09-m7-security-review.md`.
 - The link secret is in the URL fragment, stored as a hash, and shown once. Board links are derived from it with HMAC-SHA256 per Board; only their hashes are stored. QR codes are drawn in the browser, without another service.
 - A restart is refused for every Event without a demo marking and for every other role link; it never deletes a Show and never writes to one outside the Event.
 - Open and restart are limited to 30 requests a minute per client. The marker cookie `klockr_demo_…` is readable and holds no secret. Demo pages are noindex.
+- Step 2: a new link revokes the previous secret and the Board links derived from it, and cuts off their connections; withdrawing does the same and deletes the Event. The mail with the link goes through the outbox (body erased on delivery). The customer's address is not in the audit trail.

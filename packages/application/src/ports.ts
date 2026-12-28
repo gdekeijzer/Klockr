@@ -122,7 +122,9 @@ export interface EventRepository {
 
 /** ADR-0015: the markings of demo Events and the credentials that belong to them. */
 export interface DemoRepository {
-  createDemo(demo: Demo, audit: PlatformAuditRecord): Promise<void>;
+  /** The marking, its audit record and (when mailed) the customer's e-mail, in one transaction. */
+  createDemo(demo: Demo, audit: PlatformAuditRecord, email: OutgoingEmail | null): Promise<void>;
+  findDemo(id: string): Promise<Demo | null>;
   findDemoByEvent(eventId: EventId): Promise<Demo | null>;
   /** Newest first. Demos whose Event was deleted are left out. */
   listDemos(limit: number): Promise<readonly Demo[]>;
@@ -134,6 +136,29 @@ export interface DemoRepository {
    * deleted Board). Matched on the token hash.
    */
   putDemoShares(records: readonly NewGrantRecord[]): Promise<void>;
+  /**
+   * A later end for the demo, its link, its Board shares and the Shows in its Event. False when
+   * the demo changed meanwhile, or its link was revoked.
+   */
+  extendDemo(prev: Demo, next: Demo, audit: PlatformAuditRecord): Promise<boolean>;
+  /**
+   * Replace the link secret: the previous link and the Board shares derived from it stop. The
+   * revoked grant ids (their connections must end), or null when the demo changed meanwhile.
+   */
+  renewDemoLink(input: {
+    readonly prev: Demo;
+    readonly next: Demo;
+    readonly tokenHash: string;
+    readonly at: EpochMs;
+    readonly audit: PlatformAuditRecord;
+    readonly email: OutgoingEmail | null;
+  }): Promise<readonly GrantId[] | null>;
+  /** Revoke the link and soft-delete the Event with its Shows. Null when it was already gone. */
+  withdrawDemo(
+    demo: Demo,
+    at: EpochMs,
+    audit: PlatformAuditRecord,
+  ): Promise<DeletedScopesEffect | null>;
 }
 
 /** M5: Devices and pairing sessions. Only hashes of codes, secrets and credentials are stored. */

@@ -4,6 +4,7 @@ import {
   buildDemo,
   commitEvent,
   DEMO_CUSTOMER_MAX,
+  DEMO_SHARE_LABEL,
   DEMO_DAY_MS,
   DEMO_TTL_MS,
   demoBoardKey,
@@ -12,8 +13,10 @@ import {
   EventId,
   GrantId,
   isDemoExpired,
+  isDemoResetDue,
   LICHTSPOOR,
   normalizeDemoCustomer,
+  normalizeEmail,
   ok,
   restartEvent,
   restartShow,
@@ -29,11 +32,11 @@ import {
 } from '@klockr/domain';
 import { authenticateToken } from '../auth';
 import type { Actor } from '../command';
-import { appError, type CommandResult } from '../errors';
+import { appError, type AppError, type CommandResult } from '../errors';
 import type { PlatformDeps } from '../event';
 import { platformAuditRecord } from '../platform/platform-audit';
 import { requirePlatform, type StaffContext, type StaffDeps } from '../platform/staff-service';
-import type { ApplicationEvent, DemoRepository, NewGrantRecord } from '../ports';
+import type { ApplicationEvent, DemoRepository, NewGrantRecord, OutgoingEmail } from '../ports';
 
 /**
  * Demo Events (ADR-0015). A demo is an ordinary anonymous Event with four Shows plus a marking
@@ -59,6 +62,7 @@ const toPlatformDemo = (d: Demo): PlatformDemo => ({
   id: d.id,
   eventId: d.eventId,
   customer: d.customer,
+  customerEmail: d.customerEmail,
   createdAt: d.createdAt,
   createdBy: d.createdBy,
   expiresAt: d.expiresAt,
@@ -90,7 +94,7 @@ function shareRecords(demo: Demo, secret: string, deps: DemoDeps): NewGrantRecor
           showId: showId === null ? null : ShowId(showId),
           eventId: showId === null ? demo.eventId : null,
           boardId: BoardId(boardId),
-          label: 'Demo',
+          label: DEMO_SHARE_LABEL,
           accountId: null,
           role: null,
           createdAt: now,
@@ -120,10 +124,76 @@ const newShow = (aggregate: ShowAggregate, expiresAt: EpochMs, now: EpochMs): Sh
 
 // --- Staff -------------------------------------------------------------------------------------
 
-/** Make a demo for a customer. The link secret is returned once. */
+/** The mail that brings a customer their demo. In Dutch, like the content of the demo. */
+function demoMail(
+  demo: Pick<Demo, 'customer' | 'expiresAt'>,
+  to: string,
+  token: string,
+  publicUrl: string,
+  deps: DemoDeps,
+): OutgoingEmail {
+  const until = new Date(demo.expiresAt).toLocaleDateString('nl-NL', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: LICHTSPOOR.timeZone,
+  });
+  return {
+    id: deps.ids.uuid(),
+    to,
+    subject: 'Je KLOCKR-demo staat klaar',
+    text: [
+      'Hallo,',
+      '',
+      `Voor ${demo.customer} staat een demo-event klaar: een vakdag met vier zalen, sprekers en`,
+      'workshops. De show loopt al als je binnenkomt.',
+      '',
+      'Open de demo:',
+      `${publicUrl}/demo#token=${token}`,
+      '',
+      'Je kunt alles aanpassen, er gaat niets stuk. Open je de link na 48 uur opnieuw, dan begint',
+      `de demo weer schoon. De link werkt tot ${until}. Iedereen met deze link kan`,
+      'jullie demo openen.',
+      '',
+      'Tip: open het sprekersbord op je telefoon en bedien de timer op je laptop.',
+    ].join('\n'),
+    createdAt: deps.clock.now(),
+  };
+}
+
+/** Where to mail the link: null = nowhere. */
+function mailTarget(
+  raw: string | null | undefined,
+  deps: DemoDeps,
+): { readonly to: string; readonly publicUrl: string } | AppError | null {
+  if (!raw?.trim()) return null;
+  const to = normalizeEmail(raw);
+  if (!to) return { code: 'validation_failed', message: 'Enter a valid e-mail address' };
+  if (!deps.publicUrl) {
+    return { code: 'validation_failed', message: 'E-mail needs KLOCKR_PUBLIC_URL on the server' };
+  }
+  return { to, publicUrl: deps.publicUrl.replace(/\/+$/, '') };
+}
+
+const auditOf = (
+  ctx: StaffContext,
+  demo: Pick<Demo, 'eventId'>,
+  action: string,
+  details: Record<string, unknown>,
+  deps: DemoDeps,
+) =>
+  platformAuditRecord(
+    deps,
+    { id: ctx.account.id, email: ctx.account.email },
+    action,
+    { kind: 'event', id: demo.eventId },
+    details,
+  );
+
+/** Make a demo for a customer. The link secret is returned once, and mailed when asked. */
 export async function createDemo(
   ctx: StaffContext,
-  input: { readonly customer: string },
+  input: { readonly customer: string; readonly email?: string | null | undefined },
   deps: DemoDeps,
 ): Promise<CommandResult<{ demo: PlatformDemo; token: string }>> {
   const refused = requirePlatform(ctx, 'platform.demo.manage', deps);
@@ -132,6 +202,8 @@ export async function createDemo(
   if (!customer) {
     return appError('validation_failed', `Name: 1–${String(DEMO_CUSTOMER_MAX)} characters`);
   }
+  const target = mailTarget(input.email, deps);
+  if (target && 'code' in target) return appError(target.code, target.message);
   const now = deps.clock.now();
   const eventId = EventId(deps.ids.uuid());
   const expiresAt = now + DEMO_TTL_MS;
@@ -158,6 +230,7 @@ export async function createDemo(
     eventId,
     grantId: grant.id,
     customer,
+    customerEmail: target?.to ?? null,
     createdAt: now,
     createdBy: ctx.account.email,
     expiresAt,
@@ -180,13 +253,9 @@ export async function createDemo(
   // Event is unreachable and is removed by the anonymous cleanup.
   await deps.demos.createDemo(
     demo,
-    platformAuditRecord(
-      deps,
-      { id: ctx.account.id, email: ctx.account.email },
-      'demo.create',
-      { kind: 'event', id: eventId },
-      { customer, expiresAt },
-    ),
+    // The customer's address stays out of the audit trail, which is kept longer.
+    auditOf(ctx, demo, 'demo.create', { customer, expiresAt, mailed: target !== null }, deps),
+    target ? demoMail(demo, target.to, issued.token, target.publicUrl, deps) : null,
   );
   await deps.demos.putDemoShares(shareRecords(demo, issued.token, deps));
   return ok({ demo: toPlatformDemo(demo), token: issued.token });
@@ -199,6 +268,109 @@ export async function listDemos(
   const refused = requirePlatform(ctx, 'platform.read', deps);
   if (refused) return appError(refused.code, refused.message);
   return ok({ demos: (await deps.demos.listDemos(LIST_LIMIT)).map(toPlatformDemo) });
+}
+
+/** A demo that staff may still change: known, and its Event not deleted. */
+async function manageable(
+  ctx: StaffContext,
+  id: string,
+  deps: DemoDeps,
+): Promise<CommandResult<Demo>> {
+  const refused = requirePlatform(ctx, 'platform.demo.manage', deps);
+  if (refused) return appError(refused.code, refused.message);
+  const demo = await deps.demos.findDemo(id);
+  if (!demo || !(await deps.eventStore.loadEvent(demo.eventId))) {
+    return appError('not_found', 'Demo not found');
+  }
+  return ok(demo);
+}
+
+/** Fourteen days from now, for the link, its Boards and its Shows. Never earlier than it was. */
+export async function extendDemo(
+  ctx: StaffContext,
+  id: string,
+  deps: DemoDeps,
+): Promise<CommandResult<{ demo: PlatformDemo }>> {
+  const found = await manageable(ctx, id, deps);
+  if (!found.ok) return found;
+  const demo = found.value;
+  const next: Demo = {
+    ...demo,
+    expiresAt: Math.max(demo.expiresAt, deps.clock.now() + DEMO_TTL_MS),
+    revision: demo.revision + 1,
+  };
+  const audit = auditOf(
+    ctx,
+    demo,
+    'demo.extend',
+    { customer: demo.customer, from: demo.expiresAt, to: next.expiresAt },
+    deps,
+  );
+  if (!(await deps.demos.extendDemo(demo, next, audit))) return conflict();
+  return ok({ demo: toPlatformDemo(next) });
+}
+
+/**
+ * A new link for the same demo, to copy or to mail: for a link that got lost or never arrived.
+ * The secret is not stored, so the previous link and its QR codes stop working.
+ */
+export async function renewDemoLink(
+  ctx: StaffContext,
+  id: string,
+  input: { readonly email?: string | null | undefined },
+  deps: DemoDeps,
+): Promise<CommandResult<{ demo: PlatformDemo; token: string }>> {
+  const found = await manageable(ctx, id, deps);
+  if (!found.ok) return found;
+  const demo = found.value;
+  const now = deps.clock.now();
+  if (isDemoExpired(demo, now)) {
+    return appError('validation_failed', 'This demo has ended. Extend it first.');
+  }
+  const target = mailTarget(input.email, deps);
+  if (target && 'code' in target) return appError(target.code, target.message);
+  const issued = deps.tokens.issue('role');
+  const next: Demo = {
+    ...demo,
+    customerEmail: target?.to ?? demo.customerEmail,
+    revision: demo.revision + 1,
+  };
+  const revoked = await deps.demos.renewDemoLink({
+    prev: demo,
+    next,
+    tokenHash: issued.hash,
+    at: now,
+    audit: auditOf(
+      ctx,
+      demo,
+      'demo.link',
+      { customer: demo.customer, mailed: target !== null },
+      deps,
+    ),
+    email: target ? demoMail(next, target.to, issued.token, target.publicUrl, deps) : null,
+  });
+  if (!revoked) return conflict();
+  await deps.demos.putDemoShares(shareRecords(next, issued.token, deps));
+  for (const grantId of revoked) {
+    await publish({ type: 'access.revoked', grantId, occurredAt: now }, deps);
+  }
+  return ok({ demo: toPlatformDemo(next), token: issued.token });
+}
+
+/** Stop a demo now: the link and every screen end, and the Event goes to the clean-up. */
+export async function withdrawDemo(
+  ctx: StaffContext,
+  id: string,
+  deps: DemoDeps,
+): Promise<CommandResult<null>> {
+  const found = await manageable(ctx, id, deps);
+  if (!found.ok) return found;
+  const demo = found.value;
+  const now = deps.clock.now();
+  const audit = auditOf(ctx, demo, 'demo.withdraw', { customer: demo.customer }, deps);
+  const effect = await deps.demos.withdrawDemo(demo, now, audit);
+  if (effect) await publish({ type: 'scopes.deleted', effect, occurredAt: now }, deps);
+  return ok(null);
 }
 
 // --- Visitor -----------------------------------------------------------------------------------
@@ -351,13 +523,13 @@ export interface OpenedDemo {
   readonly expiresAt: EpochMs;
 }
 
-/** Follow a demo link. The first opening plans the day around that moment. */
+/** Follow a demo link. The first opening, and one after 48 hours, plans the day around now. */
 export async function openDemo(token: string, deps: DemoDeps): Promise<CommandResult<OpenedDemo>> {
   const found = await demoOf(token, deps);
   if (!found) return appError('expired', GONE);
   const { demo, actor } = found;
   if (!(await deps.eventStore.loadEvent(demo.eventId))) return appError('expired', GONE);
-  if (demo.openedAt === null) {
+  if (isDemoResetDue(demo, deps.clock.now())) {
     const restarted = await restart(demo, actor, token, deps);
     if (!restarted.ok) return restarted;
   } else {

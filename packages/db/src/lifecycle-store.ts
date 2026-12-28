@@ -21,6 +21,7 @@ import type { Database } from './client';
 import {
   accounts,
   accountSessions,
+  demos,
   platformSessions,
   devicePairings,
   devices,
@@ -72,6 +73,9 @@ function eventEligible(now: EpochMs): SQL {
     and ${events.ownership} = 'anonymous'
     and ${events.createdAt} + ${TTL} <= ${expiry}
     and ${events.lastActiveAt} <= ${activity}
+    and not exists (
+      select 1 from ${demos} dm where dm.event_id = ${events.id} and dm.expires_at > ${expiry}
+    )
     and not exists (
       select 1 from ${shows} s
       where s.event_id = ${events.id}
@@ -326,6 +330,13 @@ export class PgLifecycleStore implements LifecycleRepository {
         ),
       )
       .returning({ id: platformSessions.id });
+    // ADR-0015: a customer's address goes 30 days after the demo ended.
+    await this.db
+      .update(demos)
+      .set({ customerEmail: null })
+      .where(
+        and(isNotNull(demos.customerEmail), lt(demos.expiresAt, before(policy.invitationsMs))),
+      );
     // Delivered, or given up (body erased, never sent).
     const outbox = await this.db
       .delete(emailOutbox)

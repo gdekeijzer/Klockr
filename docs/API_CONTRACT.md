@@ -321,3 +321,6 @@ Behind the platform session, `platform.read`.
 - `POST /api/v1/demos/open` `{ token }` → `{ eventId }` and the role link cookie; the first opening plans the day around now. Dead link → `410 expired`.
 - `GET /api/v1/demos/{eventId}` (demo link cookie) → `{ eventId, name, customer, expiresAt, dayStartsAt, dayEndsAt, timeZone, mainShowId, boards: [{ key, name, token }] }`; any other Event or role link → `404`.
 - `POST /api/v1/demos/{eventId}/restart` (demo link cookie) → the same state, planned around now.
+- Step 2: `POST /api/v1/platform/demos` also takes `email` (optional): the link is mailed; `demo` has `customerEmail`.
+- `POST /api/v1/platform/demos/{demoId}/link` `{ email? }` → `{ demo, token }`; the previous link stops. `POST …/extend` → `{ demo }`; `POST …/withdraw` → `204` (all `platform.demo.manage`). Changed meanwhile → `409 revision_conflict`.
+- `POST /api/v1/demos/open` 48 hours or more after the last start begins the day again.

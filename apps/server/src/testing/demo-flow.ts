@@ -1,4 +1,11 @@
-import { createDemo, type StaffContext } from '@klockr/application';
+import {
+  createDemo,
+  extendDemo,
+  listDemos,
+  renewDemoLink,
+  withdrawDemo,
+  type StaffContext,
+} from '@klockr/application';
 import {
   boardStateSnapshotSchema,
   demoStateSchema,
@@ -31,20 +38,136 @@ export function staffContext(
 const cookies = (headers: string | string[] | undefined) =>
   [headers ?? []].flat().map((h) => h.split(';')[0]);
 
-/**
- * The whole life of a demo through the public API, against any persistence: open it later than
- * it was made, look at the Boards, change and break things as the visitor, start the day again.
- */
-export async function runDemoFlow(server: Server, clock: ManualClock): Promise<void> {
-  const { app, services } = server;
-  // The audit trail refers to a real Account.
-  const staff = await services.staff.ensureAccount({
+/** The audit trail refers to a real Account. */
+const staffAccount = (server: Server, clock: ManualClock) =>
+  server.services.staff.ensureAccount({
     id: AccountId(randomUUID()),
     email: `demo-staff-${randomUUID()}@klockr.example`,
     displayName: null,
     createdAt: clock.now(),
     lastLoginAt: null,
   });
+
+/**
+ * Step 2, against any persistence: mail the link, replace it, begin again after 48 hours,
+ * extend and withdraw.
+ */
+export async function runDemoOffer(
+  server: Server,
+  clock: ManualClock,
+  mailsTo: (address: string) => Promise<readonly string[]>,
+): Promise<void> {
+  const { app, services } = server;
+  const HOUR = 60 * MIN;
+  const DAY = 24 * HOUR;
+  const staff = await staffAccount(server, clock);
+  const as = () => staffContext(clock.now(), 'admin', staff.id);
+  const to = `techniek-${randomUUID()}@dekade.example`;
+  const made = await createDemo(as(), { customer: 'Theater De Kade', email: ` ${to} ` }, services);
+  if (!made.ok) throw new Error(made.error.message);
+  const { demo } = made.value;
+  expect(demo.customerEmail).toBe(to);
+  const [mail] = await mailsTo(to);
+  expect(mail).toContain(`/demo#token=${made.value.token}`);
+  expect(mail).toContain('Theater De Kade');
+
+  const open = async (token: string) => {
+    const res = await app.inject({ method: 'POST', url: '/api/v1/demos/open', payload: { token } });
+    return {
+      status: res.statusCode,
+      cookie: cookies(res.headers['set-cookie']).join('; '),
+    };
+  };
+  const stateWith = async (cookie: string) => {
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/v1/demos/${demo.eventId}`,
+      headers: { cookie },
+    });
+    return res.statusCode === 200 ? demoStateSchema.parse(res.json()) : null;
+  };
+  const boardStatus = async (token: string | undefined) =>
+    (
+      await app.inject({
+        method: 'GET',
+        url: '/api/v1/board/state',
+        headers: { authorization: `Bearer ${token ?? ''}` },
+      })
+    ).statusCode;
+
+  const first = await open(made.value.token);
+  expect(first.status).toBe(200);
+  const oldState = await stateWith(first.cookie);
+  expect(await boardStatus(oldState?.boards[0]?.token)).toBe(200);
+
+  // A new link: everything of the previous one ends, open screens included.
+  const screen = server.connect(
+    { role: 'operator', showId: oldState?.mainShowId ?? '' },
+    first.cookie,
+  );
+  await nextEvent(screen, 'show.snapshot');
+  const cut = nextEvent(screen, 'access.revoked');
+  const renewed = await renewDemoLink(as(), demo.id, { email: to }, services);
+  if (!renewed.ok) throw new Error(renewed.error.message);
+  await cut;
+  expect(await mailsTo(to)).toHaveLength(2);
+  expect((await open(made.value.token)).status).toBe(410);
+  expect(await stateWith(first.cookie)).toBeNull();
+  expect(await boardStatus(oldState?.boards[0]?.token)).toBe(401);
+  const second = await open(renewed.value.token);
+  const state = await stateWith(second.cookie);
+  expect(state?.dayStartsAt).toBe(oldState?.dayStartsAt);
+  expect(state?.boards).toHaveLength(5);
+  for (const b of state?.boards ?? []) expect(await boardStatus(b.token)).toBe(200);
+
+  // 48 hours: looking does nothing, opening the link begins again.
+  clock.advance(47 * HOUR);
+  await open(renewed.value.token);
+  expect((await stateWith(second.cookie))?.dayStartsAt).toBe(oldState?.dayStartsAt);
+  clock.advance(2 * HOUR);
+  expect((await stateWith(second.cookie))?.dayStartsAt).toBe(oldState?.dayStartsAt);
+  await open(renewed.value.token);
+  const fresh = await stateWith(second.cookie);
+  expect(fresh?.dayStartsAt).toBeGreaterThan((oldState?.dayStartsAt ?? 0) + 2 * DAY - 10 * MIN);
+  expect(fresh?.boards).toEqual(state?.boards);
+
+  // After the end the same link works again once staff extends the demo.
+  clock.advance(13 * DAY);
+  expect((await open(renewed.value.token)).status).toBe(410);
+  expect(await renewDemoLink(as(), demo.id, {}, services)).toMatchObject({ ok: false });
+  const extended = await extendDemo(as(), demo.id, services);
+  expect(extended).toMatchObject({
+    ok: true,
+    value: { demo: { expiresAt: clock.now() + 14 * DAY } },
+  });
+  const third = await open(renewed.value.token);
+  expect(third.status).toBe(200);
+  expect(await boardStatus(state?.boards[4]?.token)).toBe(200);
+
+  // Withdrawn: link, page, Boards and open screens end, and it leaves the list.
+  const last = server.connect({ role: 'board', boardShareToken: state?.boards[0]?.token ?? '' });
+  await nextEvent(last, 'board.snapshot');
+  const ended = nextEvent(last, 'access.revoked');
+  expect(await withdrawDemo(as(), demo.id, services)).toMatchObject({ ok: true });
+  await ended;
+  expect((await open(renewed.value.token)).status).toBe(410);
+  expect(await stateWith(third.cookie)).toBeNull();
+  expect(await boardStatus(state?.boards[4]?.token)).toBe(401);
+  const left = await listDemos(as(), services);
+  expect(left.ok && left.value.demos.map((d) => d.id)).not.toContain(demo.id);
+  expect(await extendDemo(as(), demo.id, services)).toMatchObject({
+    ok: false,
+    error: { code: 'not_found' },
+  });
+}
+
+/**
+ * The whole life of a demo through the public API, against any persistence: open it later than
+ * it was made, look at the Boards, change and break things as the visitor, start the day again.
+ */
+export async function runDemoFlow(server: Server, clock: ManualClock): Promise<void> {
+  const { app, services } = server;
+  const staff = await staffAccount(server, clock);
   const made = await createDemo(
     staffContext(clock.now(), 'admin', staff.id),
     { customer: 'Theater De Kade' },

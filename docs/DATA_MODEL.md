@@ -273,3 +273,4 @@ Additive.
 ## Demo Events (migration `0020_demos`, ADR-0015)
 
 - `demos` (id PK, event_id unique → events, cascade, grant_id, customer, created_by, created_at, expires_at, day_starts_at, opened_at, last_opened_at, revision, ids jsonb): the marking of a demo Event. `ids` maps template keys to object ids, so that a restart reuses them. Additive; no existing table changes.
+- Migration `0021_demo_customer`: `demos.customer_email` (nullable), erased by housekeeping 30 days after `expires_at`.

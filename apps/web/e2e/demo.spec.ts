@@ -128,6 +128,39 @@ test('a demo for a customer: make, open, operate, start the day again', async ({
   await expect(visitor.getByTestId('demo-bar')).toHaveCount(0);
   await page.reload();
   await expect(page.getByTestId('demo-list')).toContainText('Last opened');
+
+  // Mail a new link: the old one ends, the mailed one opens the same demo.
+  const row = page.getByTestId('demo-row').first();
+  await expect(row).toContainText('Theater De Kade');
+  const to = `techniek-${String(Date.now())}@dekade.example`;
+  await row.getByRole('button', { name: /^New link/ }).click();
+  await row.getByLabel('Send the new link to (optional)').fill(to);
+  await row.getByRole('button', { name: 'Send new link' }).click();
+  await expect(page.getByTestId('demo-issued')).toContainText(to);
+  await expectAccessible(page);
+  const { rows } = await db.query<{ body: string }>(
+    'select body from email_outbox where recipient = $1',
+    [to],
+  );
+  const mailed = /(https?:\/\/\S+\/demo#token=\S+)/.exec(rows[0]?.body ?? '')?.[1] ?? '';
+  await expect(phonePage.getByTestId('board-revoked')).toBeVisible();
+  await visitor.goto(link);
+  await visitor.getByTestId('open-demo').click();
+  await expect(visitor.getByTestId('demo-error')).toContainText('expired');
+  await visitor.goto('/');
+  await visitor.goto(mailed);
+  await visitor.getByTestId('open-demo').click();
+  await expect(visitor.getByTestId('demo-tile-speaker')).toContainText('Rust op de vloer');
+
+  // Extend keeps it; withdraw ends it for everyone.
+  await row.getByRole('button', { name: /^Extend/ }).click();
+  await expect(row.getByRole('button', { name: /^Extend/ })).toBeEnabled();
+  await row.getByRole('button', { name: /^Withdraw/ }).click();
+  await row.getByRole('button', { name: 'Withdraw demo' }).click();
+  await expect(page.getByTestId('demo-list')).not.toContainText(to);
+  await visitor.reload();
+  await expect(visitor.getByTestId('demo-closed')).toBeVisible();
+  await db.query('delete from email_outbox where recipient = $1', [to]);
   await phone.close();
   await customer.close();
 });

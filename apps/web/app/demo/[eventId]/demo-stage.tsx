@@ -125,7 +125,8 @@ export function DemoStage({ eventId }: { readonly eventId: string }) {
         </span>
       </section>
       <p className={styles.muted}>
-        All names in this demo are fictional. The link works until{' '}
+        All names in this demo are fictional. Your changes stay for 48 hours; open your link after
+        that, and the day starts again. The link works until{' '}
         {new Date(demo.expiresAt).toLocaleDateString([], { dateStyle: 'long' })}.
       </p>
     </main>

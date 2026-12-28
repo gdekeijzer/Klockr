@@ -16,7 +16,7 @@ PRD is changed only deliberately, by a person, outside a live show. Claude and C
 | Database password | ACC's own                             | PRD's own (never reused)                   |
 | SMTP sender       | `KLOCKR ACC <…>`                      | `KLOCKR <…>`                               |
 | Platform Admins   | testers                               | only the people doing production support   |
-| Demo Events       | `KLOCKR_DEMOS: 'true'`                | `'false'` until the product owner decides (ADR-0015, step 2) |
+| Demo Events       | `KLOCKR_DEMOS: 'true'`                | `'false'` until the product owner decides; see "Demo Events" below |
 | Search engines    | `KLOCKR_ALLOW_INDEXING: 'false'`      | `'true'`: landing page `/` indexable, product routes never |
 
 Both stacks run the same `backup` service (nightly 03:30, 14 days, Sunday restore test; [`RUNBOOK_BACKUP_RESTORE.md`](RUNBOOK_BACKUP_RESTORE.md)).
@@ -64,3 +64,13 @@ The `/platform` System panel on `https://klockr.live/platform` shows the server,
 - Allow only the Cloudflare Tunnel (`cloudflared`) to reach host ports 3200/4200 (NAS firewall). The server trusts `CF-Connecting-IP` for rate limiting; a LAN client reaching the ports directly could set it itself (security review 2026-12-09).
 - PRD secrets (database password, SMTP password) live only in the Composer project on the NAS: never in the repository, a ticket, a chat or a prompt.
 - `docker compose down -v` and deleting `/volume1/docker/klockr-prd/db/data` destroy production data. Never do either.
+
+## Demo Events (ADR-0015)
+
+Off by default. To offer demos to customers, after acceptance on ACC:
+
+1. Check that mail works (System panel) and that `KLOCKR_PUBLIC_URL` is `https://klockr.live`: the mail and the QR codes use the public address.
+2. Set `KLOCKR_DEMOS: 'true'` on service `server` in the Composer and deploy, outside a live show.
+3. Make a demo for yourself in `/platform` → **Demos**, open it in a private window, and withdraw it.
+
+To stop: set it back to `'false'` and deploy. Demo links and the demo page then stop working; Board and role links that are already open keep working until their demo ends, so withdraw the demos first.
